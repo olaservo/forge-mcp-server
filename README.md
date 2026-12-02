@@ -72,6 +72,7 @@ A seat with `FORGE_AUTO_JOIN` set to the hosted port sits down by itself, and so
 - [Events](docs/events.md): `forge.your_move` and `forge.chat` over MCP Events, by poll or webhook, and the settings for both.
 - [Claude Code](docs/claude-code.md): the `mcp-events` mod that starts a turn when an event fires.
 - [ChatGPT](docs/chatgpt.md): connecting ChatGPT, which takes events by webhook and signs in with OAuth.
+- [Tested clients](docs/tested-clients.md): the MCP clients that have taken Forge's events, by build and delivery mode, with the result.
 - [Sign-in proxy](docs/sign-in-proxy.md): the Cloudflare Worker in `worker/` that puts the server behind Google sign-in.
 
 ## Test

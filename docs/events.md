@@ -19,7 +19,7 @@ There are two event types:
 
 Both are delivered by poll and push, and by webhook when the HTTP endpoint has a token. Events are kept in memory (1000 entries), cursors are per process, and a cursor from before a restart polls as `truncated`. Over HTTP, a 2026-07-28 request that names an event must carry the same name in the `Mcp-Name` header, or it gets 400 `HeaderMismatch` (`-32020`).
 
-[Claude Code](claude-code.md) describes the mod that polls for Claude Code, and [ChatGPT](chatgpt.md) describes webhook delivery to ChatGPT.
+[Claude Code](claude-code.md) describes the mod that polls for Claude Code, and [ChatGPT](chatgpt.md) describes webhook delivery to ChatGPT. [Tested clients](tested-clients.md) lists every client that has taken these events.
 
 ## Push
 
