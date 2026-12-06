@@ -58,6 +58,15 @@ const storeKey = (url: string, name: string) => `mcp-events:cursor:${url}:${name
 
 const list = (value: unknown, fallback = '') => String(value ?? fallback).split(',').map(s => s.trim()).filter(Boolean)
 
+/** A tool's name without the server prefix, when it is one of `server`'s. A plugin's server has its tools named mcp__plugin_<plugin>_<server>__<tool>. */
+function toolOf(server: string, tool: string): string | undefined {
+  const direct = `mcp__${server}__`
+  if (tool.startsWith(direct)) return tool.slice(direct.length)
+  const viaPlugin = 'mcp__plugin_'
+  const at = tool.startsWith(viaPlugin) ? tool.indexOf(`_${server}__`, viaPlugin.length) : -1
+  return at < 0 ? undefined : tool.slice(at + server.length + 3)
+}
+
 /** Lists the server's poll events. A subscription already held keeps its cursor. */
 async function subscribe($: EngineInterface, url: string, wanted: readonly string[], current: readonly Subscription[] = []): Promise<Subscription[]> {
   const { events } = await rpc<{ events: EventType[] }>($, url, 'events/list', {})
@@ -226,7 +235,6 @@ export const register: Register = (on, options) => {
   const wanted = list(options.events)
   const superseded = list(options.superseded, 'forge.your_move')
   latestOnly = superseded
-  const toolPrefix = `mcp__${server}__`
   // Only a tool whose result shows the server's state counts as the model having seen it. A chat or lobby
   // call returns no game state, and counting it dropped an event the model had not seen.
   // `tool:kind` counts only for events whose data has that `kind`: a lobby tool shows the lobby, not a game.
@@ -284,8 +292,7 @@ export const register: Register = (on, options) => {
   })
 
   on('tool.call', async ($, e, next) => {
-    const tool = String(e.tool)
-    const name = tool.startsWith(toolPrefix) ? tool.slice(toolPrefix.length) : undefined
+    const name = toolOf(server, String(e.tool))
     // The system prompt's note is not there on a session's first turn, before its status tool has been called.
     const names = name !== undefined && waitTools.includes(name) ? following(url, ownOnly) : []
     if (names.length) return { deny: waitDenied(server, names) }
@@ -296,7 +303,7 @@ export const register: Register = (on, options) => {
       if (kind) lastKindAt.set(kind, Date.now() - TOOL_MARGIN_MS)
       else lastToolAt = Date.now() - TOOL_MARGIN_MS
     }
-    if (tool === toolPrefix + statusTool && result.deny === undefined && result.isError !== true) {
+    if (name === statusTool && result.deny === undefined && result.isError !== true) {
       own = eventsOf(result.result, result.text) ?? own
       if (own) await update($, savedOwn, () => own ?? null)
     }
