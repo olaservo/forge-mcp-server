@@ -6,7 +6,7 @@ This project is independent. It is not affiliated with, endorsed by or sponsored
 
 ## Requirements
 
-- **Forge.** Install the [Forge desktop release](https://github.com/Card-Forge/forge/releases) as its own instructions describe: extract the archive into a new folder. Forge needs Java 17 or newer. The server drives a headless Forge client, the agent bridge from [forge-agent-bridge](https://github.com/olaservo/forge-agent-bridge) (GPL-3.0), which runs beside the Forge desktop jar and is built against one Forge version. The npm package bundles the bridge release it was tested with, 0.1.11 for Forge 2.0.16.
+- **Forge.** Install the [Forge 2.0.16 desktop release](https://github.com/Card-Forge/forge/releases/tag/forge-2.0.16) as its own instructions describe: extract the archive into a new folder. Forge needs Java 17 or newer. The server drives a headless Forge client, the agent bridge from [forge-agent-bridge](https://github.com/olaservo/forge-agent-bridge) (GPL-3.0), which runs beside the Forge desktop jar and is built against one Forge version. The npm package bundles the bridge release it was tested with, 0.1.11 for Forge 2.0.16.
 - **A Forge host.** Someone hosts an online lobby in a Forge desktop client on the same Forge version, and the agent joins it as an ordinary remote player. Without one, `forge_host` starts a host with no window on the server's machine; see [Hosting](#hosting).
 - **Node 24 or newer**, and an MCP client that speaks protocol revision 2026-07-28. The skills are served through the MCP skills extension, so a client without it will not load them by itself.
 

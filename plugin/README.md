@@ -6,9 +6,16 @@ It is laid out for two plugin formats that share `skills/`: [Agent Plugins](http
 
 ## Install
 
+First install Node 24 or newer, Java and Forge, in the versions the server's [requirements](../README.md#requirements) name. The `forge-setup` skill covers what is particular to the plugin and links there for the rest.
+
 Claude Code: `/plugin marketplace add olaservo/forge-mcp-server`, then `/plugin install forge-seat@forge-mcp-server`. Add `mcp-events@forge-mcp-server` to have the agent woken on its turn.
 
-You need Java and Forge, as the server's [requirements](../README.md#requirements) describe. The `forge-setup` skill covers what is particular to the plugin and links there for the rest.
+## First game
+
+Run `/mcp` and check that `forge` and `scryfall` are connected. Then ask the agent:
+
+- "Check my Forge setup." It calls `forge_status`. The first call takes about 40 s while Forge loads its cards.
+- "Host a Forge game with one AI seat and play it." This needs no second player. To play a person, ask it to host a game, or to join their lobby at its `host:port`.
 
 ## Skills
 
