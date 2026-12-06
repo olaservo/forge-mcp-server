@@ -106,6 +106,15 @@ test('a wait tool is refused once the session will be woken, and not before', as
   expect(refused.deny).toContain('forge.your_move')
 })
 
+test('a server attached by a plugin is followed under its plugin tool names', async ($, on) => {
+  session(on, [{ events: [], cursor: 'c:0' }])
+  await $.command.run({ command: 'mcp-events' })
+  await $.tool.call({ tool: 'mcp__plugin_forge-seat_scryfall__forge_status' } as never)
+  expect((await $.tool.call({ tool: 'mcp__plugin_forge-seat_forge__forge_wait' } as never)).deny).toBeUndefined()
+  await $.tool.call({ tool: 'mcp__plugin_forge-seat_forge__forge_status' } as never)
+  expect((await $.tool.call({ tool: 'mcp__plugin_forge-seat_forge__forge_wait' } as never)).deny).toContain('End your turn now')
+})
+
 test('the status bar names the events once the session will be woken', async ($, on) => {
   const { shown } = session(on, [{ events: [], cursor: 'c:0' }])
   await $.command.run({ command: 'mcp-events' })
