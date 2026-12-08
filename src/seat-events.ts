@@ -10,6 +10,9 @@ export type SeatStatus = z.infer<typeof Status>;
 
 type Move = { key: string; data: Record<string, unknown> };
 
+/** The bridge serialises nulls, and the payload schema gives each field one type: a field with no value is left out. */
+const present = (data: Record<string, unknown>) => Object.fromEntries(Object.entries(data).filter(([, value]) => value !== null && value !== undefined));
+
 function gameOver(game: NonNullable<SeatStatus["game"]>, revision: SeatStatus["revision"]): Move {
   // Bridge 0.1.11 says where the match stands. Without it the seat cannot tell whether another game follows.
   const match = game.match;
@@ -127,7 +130,7 @@ export class MoveTracker {
 
   observe(status: SeatStatus): EventOccurrence | undefined {
     const move = this.take(status);
-    return move && (this.lastEvent = this.log.emit(YOUR_MOVE, move.data));
+    return move && (this.lastEvent = this.log.emit(YOUR_MOVE, present(move.data)));
   }
 
   /** Like `observe`, and the event also carries what `more` returns for it. An ask is reported with or without it. */
@@ -137,7 +140,7 @@ export class MoveTracker {
     // Until the event exists, the earlier one no longer reports what is pending.
     this.lastEvent = undefined;
     const extra = await more(move.data).catch(() => undefined);
-    return (this.lastEvent = this.log.emit(YOUR_MOVE, { ...move.data, ...extra }));
+    return (this.lastEvent = this.log.emit(YOUR_MOVE, present({ ...move.data, ...extra })));
   }
 
   /** The event that reported the ask pending at the last status, or undefined when there is none. A game result is not an ask here. */

@@ -3,7 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { EventLog } from "../src/event-log.js";
-import { CHAT, ChatTracker, MoveTracker, waitForAsk, YOUR_MOVE } from "../src/seat-events.js";
+import { CHAT, ChatTracker, EVENT_TYPES, MoveTracker, waitForAsk, YOUR_MOVE } from "../src/seat-events.js";
 import { createServer, skillCatalog } from "../src/server.js";
 import { connect, fakeBridge } from "./helpers.js";
 
@@ -45,6 +45,16 @@ describe("events", () => {
     expect(moves.observe(priority(8, { priorityPrompt: false, hasPriority: false }))?.data).toMatchObject({ revision: 8 });
     const pick = { revision: 7, game: { inGame: false }, draft: { pickPending: true, packNumber: 1, pickNumber: 2 } };
     expect(moves.observe(pick)?.data).toMatchObject({ kind: "draft_pick" });
+  });
+
+  it("leaves a field with no value out of the payload, so it matches its payload schema", () => {
+    // The bridge sends a null phase with the keep or mulligan prompt, before the first turn.
+    const moves = new MoveTracker(new EventLog());
+    const keep = "Do you want to keep your hand?";
+    const data = moves.observe(priority(1, { turn: 0, phase: null, prompt: keep }))?.data;
+    expect(data).toEqual({ kind: "priority", prompt: keep, revision: 1, turn: 0 });
+    const schema = z.fromJSONSchema(EVENT_TYPES[0].payloadSchema as unknown as z.core.JSONSchema.JSONSchema);
+    expect(schema.safeParse(data).success).toBe(true);
   });
 
   it("stays quiet for the prompts of a seat waiting on its opponent, and wakes it for the next one", () => {
