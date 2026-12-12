@@ -294,7 +294,10 @@ export class LobbyHost {
       });
       child.stderr?.on("data", (d: Buffer) => {
         process.stderr.write(`[forge-host] ${d}`);
-        errors = (errors + errText.write(d)).slice(-2000);
+        errors += errText.write(d);
+        // The host's reason for a refusal is its last line, and it can be longer than the rest is worth keeping.
+        const reason = errors.lastIndexOf("[match-host] ");
+        errors = errors.slice(Math.max(0, Math.min(errors.length - 2000, reason < 0 ? errors.length : reason), errors.length - 20_000));
       });
       child.on("error", (e) => fail(`The Forge host could not be started: ${e.message}`));
       child.on("exit", (code) => {

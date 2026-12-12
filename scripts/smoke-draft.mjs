@@ -354,19 +354,27 @@ async function play(seats, decks) {
     console.log(`${s.name} game: cardText for ${textSent.get(s).size} names, ${own.length} of them in its own deck ${JSON.stringify(own)}`);
     check(own.length === 0, `${s.name}: the game sends no text for the cards of its deck`);
   }
-  // The game ends when one player is left. Against an AI seat that is the AI, so every seat here concedes.
-  const conceding = (options.host?.ai ?? 0) > 0 ? seats : seats.slice(0, -1);
+  // The game ends when one player is left. A seat that is alone here, or beside an AI seat, plays someone this
+  // script does not drive, so every seat concedes.
+  const conceding = seats.length === 1 || (options.host?.ai ?? 0) > 0 ? seats : seats.slice(0, -1);
   for (const s of conceding) {
     show(s.name, "concede", await s.call("forge_game_act", { action: "concede" }));
     await sleep(1000);
   }
   await sleep(3000);
-  for (const s of seats) console.log(`${s.name} quit -> ${JSON.stringify(await s.call("forge_game_act", { action: "quit" })).slice(0, 120)}`);
+  for (const s of seats) {
+    // With two AI seats still playing the game goes on, and the bridge refuses to quit a running game.
+    if (!(await s.call("forge_status")).game?.gameOver) {
+      console.log(`${s.name}: the game is still running, left to the disconnect`);
+      continue;
+    }
+    console.log(`${s.name} quit -> ${JSON.stringify(await s.call("forge_game_act", { action: "quit" })).slice(0, 120)}`);
+  }
 }
 
 const seats = await Promise.all(urls.map((url, i) => seat(i, url)));
 if (options.host) {
-  const hosted = await seats[0].call("forge_host", { port: Number(hostPort), seats: urls.length + (options.host.ai ?? 0), ...options.host });
+  const hosted = await seats[0].call("forge_host", { seats: urls.length + (options.host.ai ?? 0), ...options.host, port: Number(hostPort) });
   console.log(`hosting: ${JSON.stringify(hosted)}`);
   check(hosted.running === true && hosted.event?.format === options.host.event?.format && typeof hosted.event?.product === "string", "forge_host answers with the event as Forge set it up");
 }

@@ -158,6 +158,12 @@ describe("LobbyHost", () => {
     await expect(host.start({ ...settings, event: { format: "draft", cube: "Best of Inistrad" } })).rejects.toThrow('exited with code 2. Forge could not set up the draft. "Best of Inistrad" is not among Forge\'s choices');
   });
 
+  it("keeps a refusal longer than the rest of the host's log", async () => {
+    const choices = Array.from({ length: 12 }, (_, i) => `A cube with a long name, number ${i}, ${"x".repeat(200)}`).join("; ");
+    const { host } = fakeHost("", `${"[match-host] loading card database\n".repeat(40)}[match-host] Forge could not set up the draft. The choices are: ${choices}.\n`, 2);
+    await expect(host.start({ ...settings, event: { format: "draft", cube: "No such cube" } })).rejects.toThrow(/exited with code 2\. Forge could not set up the draft\. The choices are: A cube.*number 11, x+\.$/);
+  });
+
   it("says when the bridge jar is too old to host", async () => {
     const { host } = fakeHost("", "Error: Could not find or load main class forge.agent.MatchHost\nCaused by: java.lang.ClassNotFoundException: forge.agent.MatchHost\n");
     await expect(host.start(settings)).rejects.toThrow("needs forge-agent-bridge 0.1.7 or later");
