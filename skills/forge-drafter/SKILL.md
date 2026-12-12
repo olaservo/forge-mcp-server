@@ -30,7 +30,7 @@ A client with no events calls `forge_wait` where this guide says to end the turn
 5. Pick with `forge_draft_pick {card: "<exact name>", at: "<the pack's at>"}`. `picked` confirms the card. A pick without `at` is not made. If the clock ran out and another pack is waiting, nothing is picked and the answer has `stale: true` with that pack: pick from it. If it has `stale: true` and `waiting: true`, the host picked for you and the next pack has not come: end your turn.
 6. The answer has what you are asked next. If it has a `pack`, the next pack was already waiting: pick from it in the same turn. If it has `waiting: true`, another seat is still picking: end your turn, and the next event brings the pack. After the last pick it has `poolReceived: true`, with `pool` when the pool has arrived.
 
-A pick made from the event's pack needs no other call. When you have the pack, do not call `forge_draft_pack` or `forge_status` before the pick.
+A pick made from the event's pack needs no other call. When you have the pack, do not call `forge_draft_pack` or `forge_status` before the pick. The one exception is the first pick of a draft from a cube, which can be a two-player draft (below).
 
 If the clock runs out the host takes the first card of the pack for you. Those picks are listed in `autoPicks`. The clock runs from when the pack arrived. `secondsLeft` was read when the event was made, so an event that waited while you were busy has less left than it says. Decide from the pack you have, and do not look cards up on the clock unless `secondsLeft` is generous.
 
@@ -67,7 +67,7 @@ The answer has `cards`: each pool card of the main deck with its count, cost, ty
 
 ## Two-player drafts
 
-A host can run a two-player draft from a cube: Rochester, Glimpse, Double Rochester or Pancake. The event's product ends with its name, as in `Custom Cube: Best of Innistrad, Glimpse`. The host also says the rules in chat when you join, and a line from the host starts no turn. So before your first pick, call `forge_status` and read `lobby.event.product`. The name alone is not proof, since a cube can be called anything: the first pack you are sent in Glimpse, Double Rochester or Pancake has that draft's pack size or one card fewer, and a booster draft's has 15. The tools are the same. What differs:
+A host can run a two-player draft from a cube: Rochester, Glimpse, Double Rochester or Pancake. The event's product ends with its name, as in `Custom Cube: Best of Innistrad, Glimpse`. The host also says the rules in chat when you join, and a line from the host starts no turn. So before the first pick of a draft from a cube, call `forge_status` once. It is a two-player draft when a line from the host in `chat` begins `This lobby hosts a two-player draft`. That line names the draft and gives its rules, and `lobby.event.product` names it too. A cube's name or the size of a pack is not proof, since a cube can have any name and any pack size. With no such line, draft it as a booster draft. The tools are the same. What differs:
 
 - There is one pack at a time and both seats draw from it. You are sent it only when it is your turn. The seat that goes first changes with each pack.
 - `packNumber` counts the packs of the whole draft, and `pickNumber` counts the cards both seats have taken from this pack, plus one.
