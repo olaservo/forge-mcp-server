@@ -1,4 +1,4 @@
-// Drafts one or two seats through a real draft or sealed event with a fixed policy and no model, each seat using only
+// Drafts one or more seats through a real draft or sealed event with a fixed policy and no model, each seat using only
 // what a seat woken by events has: the forge.your_move events and the answers to its own picks. It checks the wiring
 // between this server and the bridge: the pack in the draft_pick event, the next pack in a pick's answer, rules text
 // once per card name, the counts of the picks, `at` and a stale pick, the pool, the deck built from it, and the first
@@ -8,8 +8,11 @@
 //     --clock-out P   the slow seat, or seat 0, sits on its pick P until the host's pick clock has run out
 //     --sealed        the host runs a sealed event: no picks, the pool arrives at once
 //     --turns T       after the decks, play until turn T with the policy of smoke-two-seats.mjs. Default 0
-// Start a host first (DraftHost in forge-agent-bridge's test sources) and each server over HTTP with FORGE_JAR,
-// FORGE_HOME and FORGE_BRIDGE_JAR, so that each has a bridge of its own.
+//     --host JSON     the first seat's server hosts the event with forge_host on <host port>, with these arguments,
+//                     for example '{"event":{"format":"draft","set":"M11","pod":4}}'. `seats` defaults to the number of servers
+//     --play N        only the first N seats ready for the match. The others leave the lobby once their deck is built
+// Without --host, start a host first (DraftHost in forge-agent-bridge's test sources). Start each server over HTTP with
+// FORGE_JAR, FORGE_HOME and FORGE_BRIDGE_JAR, so that each has a bridge of its own.
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { z } from "zod";
 
@@ -18,6 +21,7 @@ const options = {};
 const positional = [];
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--sealed") options.sealed = true;
+  else if (args[i] === "--host") options.host = JSON.parse(args[++i]);
   else if (args[i].startsWith("--")) options[args[i].slice(2)] = Number(args[++i]);
   else positional.push(args[i]);
 }
@@ -39,7 +43,7 @@ const check = (ok, what) => {
 const isLand = (type) => /\bLand\b/.test(String(type ?? ""));
 
 async function seat(index, url) {
-  const name = urls.length > 1 ? `Smoke${"AB"[index]}` : "SmokeDrafter";
+  const name = urls.length > 1 ? `Smoke${"ABCDEFGH"[index]}` : "SmokeDrafter";
   const withHeaders = (target, init) => {
     const headers = new globalThis.Headers(init?.headers);
     if (String(init?.body ?? "").includes('"events/poll"')) headers.set("Mcp-Name", "forge.your_move");
@@ -249,7 +253,9 @@ async function build(s, pool) {
   const deck = await s.call("forge_draft_deck", { main, lands: { Plains: 17 } });
   console.log(`${s.name} deck: size ${deck.size}, lands ${deck.lands}, sideboard ${deck.sideboardSize}, problem ${deck.problem}, ready ${deck.ready}, ${deck.cards?.length} card rows, ${deck.cards?.filter((c) => c.text).length} with text`);
   check(deck.size === 40 && deck.lands === 17 && deck.problem === null && deck.sideboardSize === names.length - 23, `${s.name}: the deck of 23 pool cards and 17 basic lands is legal`);
-  check(deck.ready === true, `${s.name}: the seat is still ready from before the event`);
+  // A desktop host leaves a seat ready from before the event. MatchHost unreadies it when the pools are out,
+  // which a deck set at once can come before: the lobby event checked below is what tells the seat.
+  if (!options.host) check(deck.ready === true, `${s.name}: the seat is still ready from before the event`);
   check(deck.counts?.count === 23 && deck.cards?.reduce((sum, c) => sum + c.count, 0) === 23, `${s.name}: the deck answer describes the 23 pool cards`);
   return new Set(main);
 }
@@ -352,6 +358,11 @@ async function play(seats, decks) {
 }
 
 const seats = await Promise.all(urls.map((url, i) => seat(i, url)));
+if (options.host) {
+  const hosted = await seats[0].call("forge_host", { port: Number(hostPort), seats: urls.length, ...options.host });
+  console.log(`hosting: ${JSON.stringify(hosted)}`);
+  check(hosted.running === true && hosted.event?.format === options.host.event?.format && typeof hosted.event?.product === "string", "forge_host answers with the event as Forge set it up");
+}
 for (const s of seats) {
   await s.call("forge_status");
   await s.call("forge_connect", { host: "127.0.0.1", port: Number(hostPort), name: s.name });
@@ -374,14 +385,28 @@ if (seats.length > 1 && !options.sealed) {
 }
 const decks = new Map();
 for (const [i, s] of seats.entries()) decks.set(s, await build(s, pools[i]));
-if (lastTurn > 0) await play(seats, decks);
+const playing = seats.slice(0, options.play ?? seats.length);
+for (const s of seats.slice(playing.length)) {
+  await s.call("forge_disconnect");
+  console.log(`${s.name} left the lobby with its deck built`);
+}
+if (options.host) {
+  for (const s of playing) {
+    const ask = await s.nextEvent((e) => e.kind === "lobby", 20);
+    console.log(`${s.name} lobby event after the deck: ${ask.prompt}`);
+    check(/deck .* is set and you are not ready/i.test(ask.prompt), `${s.name}: with the deck set, the seat is asked to ready`);
+    await s.call("forge_lobby_ready", { ready: true });
+  }
+}
+if (lastTurn > 0) await play(playing, decks);
 
 for (const s of seats) {
-  await s.call("forge_disconnect");
+  if (playing.includes(s)) await s.call("forge_disconnect");
   console.log(`${s.name} events: ${JSON.stringify(s.eventKinds)}`);
   console.log(`${s.name} calls: ${JSON.stringify(s.counts)}`);
-  await s.close();
 }
+if (options.host) console.log(`host stopped: ${JSON.stringify(await seats[0].call("forge_host_stop"))}`);
+for (const s of seats) await s.close();
 for (const what of failures) console.log(`FAILED: ${what}`);
 console.log(failures.length ? `${failures.length} check(s) failed` : "all checks passed");
 process.exit(failures.length ? 1 : 0);

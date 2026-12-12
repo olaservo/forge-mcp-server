@@ -17,6 +17,41 @@ export interface HostSettings {
   aiDecks?: string[];
   /** The lobby name of a seat the host watches for an advising agent. Needs forge-agent-bridge 0.1.11. */
   copilot?: string;
+  /** A draft or sealed event the host runs before the matches. Needs forge-agent-bridge 0.1.12. */
+  event?: EventSettings;
+}
+
+/** The pool types of Forge's own event setup. */
+export const EVENT_POOLS = ["full", "block", "fantasy", "cube", "chaos", "cubecobra", "prerelease"] as const;
+
+/** A draft or sealed event, named the way Forge's event setup asks for it. */
+export interface EventSettings {
+  format: "draft" | "sealed";
+  /** A set code. Every pack is from this set. */
+  set?: string;
+  /** The name of a cube in Forge's `res/draft`. */
+  cube?: string;
+  /** For the other products: Forge's pool type, with `choose` answering what Forge then asks. */
+  pool?: (typeof EVENT_POOLS)[number];
+  /** One answer for each choice Forge asks for after the pool type, in order. */
+  choose?: string[];
+  /** Drafters in the pod, Forge's AI drafters among them. Default: the size Forge recommends for the product. */
+  pod?: number;
+  /** Seconds per pick. 0 is no clock. */
+  timer?: number;
+  /** Seconds a seat that lost its connection has to come back before the host picks for it. */
+  grace?: number;
+}
+
+/** The event as the host set it up. */
+export interface EventState {
+  format: string;
+  /** Forge's id for the event. The pools carry it in their tags. */
+  id?: string;
+  pod?: number;
+  timer?: number;
+  /** Forge's description of the product, for example "Custom Cube: Best of Innistrad". */
+  product?: string;
 }
 
 /** Where the host serves the watched seat's view, and the token it asks for. */
@@ -33,9 +68,10 @@ export interface AiSeat {
   deck: string;
 }
 
-export interface HostState extends Partial<Omit<HostSettings, "aiDecks">> {
+export interface HostState extends Partial<Omit<HostSettings, "aiDecks" | "event">> {
   running: boolean;
   aiSeats?: AiSeat[];
+  event?: EventState;
   /** This machine's IPv4 addresses, for a player on another device to connect to. */
   addresses: string[];
 }
@@ -55,6 +91,21 @@ export interface LobbyHostOptions {
 
 const READY = "MATCH_HOST_READY";
 const AI_SEAT = /^MATCH_HOST_AI slot=(\d+) name=(.*?) deck=(.*?)\r?$/gm;
+const EVENT = /^MATCH_HOST_EVENT format=(\w+) id=(\S+)(?: pod=(\d+) timer=(\d+))? product=(.*?)\r?$/m;
+
+/** The host's arguments for an event. */
+function eventArgs(event: EventSettings): string[] {
+  return [
+    `--${event.format}`,
+    ...(event.set !== undefined ? ["--set", event.set] : []),
+    ...(event.cube !== undefined ? ["--cube", event.cube] : []),
+    ...(event.pool !== undefined ? ["--pool", event.pool] : []),
+    ...(event.choose ?? []).flatMap((answer) => ["--choose", answer]),
+    ...(event.pod !== undefined ? ["--pod", String(event.pod)] : []),
+    ...(event.timer !== undefined ? ["--timer", String(event.timer)] : []),
+    ...(event.grace !== undefined ? ["--grace", String(event.grace)] : []),
+  ];
+}
 
 function freeLoopbackPort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -76,12 +127,14 @@ function lanAddresses(): string[] {
 
 /**
  * The bridge jar's `MatchHost`: a Forge host with no window and no seat of its own, run as a child process.
+ * With an event it runs a draft or sealed event for the seats before the matches.
  * One per server process.
  */
 export class LobbyHost {
   private child?: ChildProcess;
   private settings?: HostSettings;
   private aiSeats?: AiSeat[];
+  private event?: EventState;
   private starting?: Promise<HostState>;
   private access?: CopilotAccess;
 
@@ -90,8 +143,8 @@ export class LobbyHost {
   state(): HostState {
     const addresses = (this.opts.addresses ?? lanAddresses)();
     if (!this.child || !this.settings) return { running: false, addresses };
-    const { aiDecks: _files, ...settings } = this.settings;
-    return { running: true, ...settings, ...(this.aiSeats && { aiSeats: this.aiSeats }), addresses };
+    const { aiDecks: _files, event: _asked, ...settings } = this.settings;
+    return { running: true, ...settings, ...(this.aiSeats && { aiSeats: this.aiSeats }), ...(this.event && { event: this.event }), addresses };
   }
 
   /** How to read the watched seat, when the host was started with one. The token is never part of the state. */
@@ -105,11 +158,12 @@ export class LobbyHost {
       const same =
         this.settings.port === settings.port &&
         this.settings.seats === settings.seats &&
-        this.settings.limited === settings.limited &&
+        this.settings.limited === (settings.limited || settings.event !== undefined) &&
         this.settings.games === settings.games &&
         (this.settings.ai ?? 0) === (settings.ai ?? 0) &&
         (this.settings.aiDecks ?? []).join("\n") === (settings.aiDecks ?? []).join("\n") &&
-        this.settings.copilot === settings.copilot;
+        this.settings.copilot === settings.copilot &&
+        (this.settings.event ? eventArgs(this.settings.event) : []).join("\n") === (settings.event ? eventArgs(settings.event) : []).join("\n");
       if (!same) {
         return Promise.reject(new Error(`Already hosting on port ${this.settings.port} with other settings. Stop it with forge_host_stop first.`));
       }
@@ -118,10 +172,20 @@ export class LobbyHost {
     const ai = settings.ai ?? 0;
     const aiDecks = settings.aiDecks ?? [];
     if (ai >= settings.seats) return Promise.reject(new Error(`forge_host with ${settings.seats} seats takes at most ${settings.seats - 1} AI seats, so that one is left for a player.`));
-    if (ai > 0 && settings.limited) return Promise.reject(new Error("forge_host has no AI seats in a Limited lobby."));
+    const event = settings.event;
+    if (ai > 0 && settings.limited && !event) return Promise.reject(new Error("forge_host has no AI seats in a Limited lobby without an event."));
     if (aiDecks.length > ai) return Promise.reject(new Error(`forge_host was given ${aiDecks.length} AI decks for ${ai} AI seats.`));
-    this.settings = settings;
-    this.starting = this.launch(settings, timeoutMs).finally(() => (this.starting = undefined));
+    if (event) {
+      const products = [event.set, event.cube, event.pool].filter((p) => p !== undefined).length;
+      if (products !== 1) return Promise.reject(new Error("forge_host with an event takes one of `set`, `cube` and `pool` for the product."));
+      if (aiDecks.length > 0) return Promise.reject(new Error("forge_host takes no AI decks with an event: an AI seat plays the deck it builds from its pool."));
+      if (event.pod !== undefined && event.format === "sealed") return Promise.reject(new Error("forge_host takes `pod` for a draft. A sealed event has no pod."));
+      if (event.pod !== undefined && event.pod < settings.seats) return Promise.reject(new Error(`forge_host with a pod of ${event.pod} cannot seat ${settings.seats} players.`));
+    }
+    // An event is played in a Limited lobby.
+    const hosted = event ? { ...settings, limited: true } : settings;
+    this.settings = hosted;
+    this.starting = this.launch(hosted, timeoutMs).finally(() => (this.starting = undefined));
     return this.starting;
   }
 
@@ -159,6 +223,7 @@ export class LobbyHost {
       ...(settings.games !== 1 ? ["--games", String(settings.games)] : []),
       ...(settings.ai ? ["--ai", String(settings.ai), ...(settings.aiDecks ?? []).flatMap((file) => ["--ai-deck", file])] : []),
       ...(settings.limited ? ["--limited"] : []),
+      ...(settings.event ? eventArgs(settings.event) : []),
       ...(access ? ["--copilot", access.seat, "--copilot-port", String(copilotPort)] : []),
       "--exit-with-parent",
     ];
@@ -198,8 +263,19 @@ export class LobbyHost {
         if (access && !line.includes(` copilotPort=${copilotPort}`)) {
           return fail("forge_host with copilot needs forge-agent-bridge 0.1.11 or later. The host was stopped.");
         }
+        // A MatchHost before 0.1.12 ignores the event's arguments and opens a plain Limited lobby.
+        if (settings.event && !line.includes(` event=${settings.event.format}`)) {
+          return fail("forge_host with an event needs forge-agent-bridge 0.1.12 or later. The host was stopped.");
+        }
         if (settings.ai) {
           this.aiSeats = [...output.matchAll(AI_SEAT)].map((m) => ({ slot: Number(m[1]), name: m[2], deck: m[3] }));
+        }
+        if (settings.event) {
+          const m = EVENT.exec(output);
+          this.event = {
+            format: settings.event.format,
+            ...(m && { id: m[2], ...(m[3] !== undefined && { pod: Number(m[3]), timer: Number(m[4]) }), product: m[5] }),
+          };
         }
         clearTimeout(timer);
         resolve(this.state());
@@ -225,6 +301,7 @@ export class LobbyHost {
     this.child = undefined;
     this.settings = undefined;
     this.aiSeats = undefined;
+    this.event = undefined;
     this.access = undefined;
     child?.kill();
     return this.state();

@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { DeckLibrary } from "../decks/library.js";
 import type { Bridge } from "../bridge.js";
 import { copilotView, seatAt, WATCHES_ONLY } from "../copilot.js";
-import type { LobbyHost } from "../host.js";
+import { EVENT_POOLS, type LobbyHost } from "../host.js";
 import * as out from "../schemas.js";
 import { acting, failure, readOnly, run, type RegisterTool } from "./common.js";
 
@@ -18,6 +18,9 @@ export function registerHostTools(tool: RegisterTool, host: LobbyHost, decks: De
         "every slot is open, and it starts the match once every slot is taken and each seat is ready with a legal deck. " +
         "Take your own seat with forge_connect at 127.0.0.1 and the port, and set its deck and avatar before forge_lobby_ready: the match starts 3 seconds after the last seat is ready. Other players join from a Forge client at one of `addresses` and the port. " +
         "A match is one game, or the best of 3 or 5 with `games`. " +
+        "With `event` the host first runs a booster draft or a sealed event for the seats: it starts once every seat is taken and ready, with no deck needed, and Forge's AI drafters fill the rest of the pod. " +
+        "When the pools are out the host unreadies every seat. Each player builds a deck from the pool and readies again, and a match starts between the players still in the lobby, so a pod of more than two leaves and pairs up in other lobbies. " +
+        "A product Forge does not have is refused with the choices Forge offers. `event` in the answer has the product and pod as Forge set them up. " +
         "`ai` gives that many of the seats to Forge's AI, which needs no one to join or ready. `aiSeats` in the answer names each AI and its deck. " +
         "With `copilot` the host watches that seat for forge_copilot_view, and tells each player in the lobby so in chat. A session that hosts with `copilot` takes no seat in that game: forge_connect to it and forge_copilot_view with a seat there are refused. " +
         "The port is open to the local network with no password. Loading cards takes about 40 seconds. " +
@@ -27,9 +30,22 @@ export function registerHostTools(tool: RegisterTool, host: LobbyHost, decks: De
         seats: z.number().int().min(2).max(8).default(2).describe("Number of players, your own seat and the AI seats included"),
         limited: z.boolean().default(false).describe("Limited lobby, for 40-card decks"),
         games: z.literal([1, 3, 5]).default(1).describe("Games per match: 1, or the best of 3 or 5, which needs forge-agent-bridge 0.1.11"),
-        ai: z.number().int().min(0).max(7).default(0).describe("Seats played by Forge's AI, fewer than `seats`. Not in a Limited lobby. Needs forge-agent-bridge 0.1.11"),
+        ai: z.number().int().min(0).max(7).default(0).describe("Seats played by Forge's AI, fewer than `seats`. In a Limited lobby only with `event`. Needs forge-agent-bridge 0.1.11"),
         aiDecks: z.array(z.string()).default([]).describe("A deck id from forge_decks for each AI seat, in order. An AI seat with none plays a precon picked at random"),
         copilot: z.string().min(1).optional().describe("The lobby name of a seat to watch for forge_copilot_view, a human player you advise. Needs forge-agent-bridge 0.1.11"),
+        event: z
+          .object({
+            format: z.enum(["draft", "sealed"]),
+            set: z.string().min(1).optional().describe("A set code such as ISD: every pack is from this set"),
+            cube: z.string().min(1).optional().describe("The name of a cube in Forge's res/draft folder, such as Best of Innistrad"),
+            pool: z.enum(EVENT_POOLS).optional().describe("For any other product: Forge's pool type, with `choose` for what Forge asks next. One of `set`, `cube` and `pool` is needed"),
+            choose: z.array(z.string()).default([]).describe("With `pool`: an answer for each choice Forge then asks for, in order. For block: the block name, then the packs as A/B/C. For chaos: the theme. For cubecobra: the cube id"),
+            pod: z.number().int().min(2).max(8).optional().describe("Drafters in the pod, AI drafters included, at least `seats`. Default: the size Forge recommends, usually 8"),
+            timer: z.number().int().min(0).max(3600).default(0).describe("Seconds per pick. 0 is no clock. When it runs out the host picks the first card of the pack"),
+            grace: z.number().int().min(0).max(3600).optional().describe("Seconds a player who lost the connection has to come back before the host picks for them. Default 120"),
+          })
+          .optional()
+          .describe("A draft or sealed event before the matches, in a Limited lobby. `ai` seats take part and play the deck they build. Needs forge-agent-bridge 0.1.12"),
       }),
       outputSchema: out.Host,
       annotations: acting,

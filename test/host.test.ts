@@ -95,6 +95,62 @@ describe("LobbyHost", () => {
     expect(host.state().running).toBe(false);
   });
 
+  it("passes a draft with its product and answers with the event as the host set it up", async () => {
+    const { host, spawned } = fakeHost("MATCH_HOST_EVENT format=draft id=b90bbaf1 pod=8 timer=60 product=Custom Cube: Best of Innistrad\r\nMATCH_HOST_READY port=36750 games=1 event=draft\r\n");
+    const event = { format: "draft" as const, cube: "Best of Innistrad", timer: 60 };
+    const state = await host.start({ ...settings, limited: false, seats: 4, event });
+    expect(state).toEqual({
+      running: true,
+      ...settings,
+      seats: 4,
+      event: { format: "draft", id: "b90bbaf1", pod: 8, timer: 60, product: "Custom Cube: Best of Innistrad" },
+      addresses: ["192.0.2.10"],
+    });
+    const args = spawned[0];
+    expect(args.slice(args.indexOf("--seats"))).toEqual(["--seats", "4", "--limited", "--draft", "--cube", "Best of Innistrad", "--timer", "60", "--exit-with-parent"]);
+    expect((await host.start({ ...settings, limited: false, seats: 4, event })).running).toBe(true);
+    await expect(host.start({ ...settings, seats: 4, event: { ...event, timer: 90 } })).rejects.toThrow("Already hosting on port 36750");
+    await expect(host.start({ ...settings, seats: 4 })).rejects.toThrow("Already hosting on port 36750");
+    expect(host.stop()).toEqual({ running: false, addresses: ["192.0.2.10"] });
+  });
+
+  it("passes a sealed event with an AI seat and the answers to Forge's choices", async () => {
+    const { host, spawned } = fakeHost("MATCH_HOST_AI slot=1 name=Melvin deck=\nMATCH_HOST_EVENT format=sealed id=a3a6443a product=Block / Set: Innistrad (6 ISD)\nMATCH_HOST_READY port=36750 games=1 ai=1 event=sealed\n");
+    const state = await host.start({ ...settings, ai: 1, event: { format: "sealed", pool: "block", choose: ["Innistrad", "6 ISD"], grace: 30 } });
+    expect(state).toMatchObject({
+      limited: true,
+      ai: 1,
+      aiSeats: [{ slot: 1, name: "Melvin", deck: "" }],
+      event: { format: "sealed", id: "a3a6443a", product: "Block / Set: Innistrad (6 ISD)" },
+    });
+    expect(state.event).not.toHaveProperty("pod");
+    const args = spawned[0];
+    expect(args.slice(args.indexOf("--seats"))).toEqual(["--seats", "2", "--ai", "1", "--limited", "--sealed", "--pool", "block", "--choose", "Innistrad", "--choose", "6 ISD", "--grace", "30", "--exit-with-parent"]);
+  });
+
+  it("refuses an event it cannot host before it starts anything", async () => {
+    const { host, spawned } = fakeHost();
+    await expect(host.start({ ...settings, event: { format: "draft" } })).rejects.toThrow("one of `set`, `cube` and `pool`");
+    await expect(host.start({ ...settings, event: { format: "draft", set: "ISD", cube: "Best of Innistrad" } })).rejects.toThrow("one of `set`, `cube` and `pool`");
+    await expect(host.start({ ...settings, event: { format: "sealed", set: "ISD", pod: 4 } })).rejects.toThrow("A sealed event has no pod");
+    await expect(host.start({ ...settings, seats: 4, event: { format: "draft", set: "ISD", pod: 2 } })).rejects.toThrow("pod of 2 cannot seat 4 players");
+    await expect(host.start({ ...settings, ai: 1, aiDecks: ["a.dck"], event: { format: "draft", set: "ISD" } })).rejects.toThrow("no AI decks with an event");
+    expect(spawned).toHaveLength(0);
+    expect(host.state().running).toBe(false);
+  });
+
+  it("refuses an event on a bridge jar that ignores it", async () => {
+    const { host, killed } = fakeHost("MATCH_HOST_READY port=36750 games=1\n");
+    await expect(host.start({ ...settings, event: { format: "draft", set: "ISD" } })).rejects.toThrow("forge_host with an event needs forge-agent-bridge 0.1.12 or later");
+    expect(killed).toEqual([1]);
+    expect(host.state().running).toBe(false);
+  });
+
+  it("says why the host refused the product", async () => {
+    const { host } = fakeHost("", '[match-host] loading card database\n[match-host] Forge could not set up the draft. "Best of Inistrad" is not among Forge\'s choices for "Choose Custom Draft". The choices are: Best of Innistrad.\n', 2);
+    await expect(host.start({ ...settings, event: { format: "draft", cube: "Best of Inistrad" } })).rejects.toThrow('exited with code 2. Forge could not set up the draft. "Best of Inistrad" is not among Forge\'s choices');
+  });
+
   it("says when the bridge jar is too old to host", async () => {
     const { host } = fakeHost("", "Error: Could not find or load main class forge.agent.MatchHost\nCaused by: java.lang.ClassNotFoundException: forge.agent.MatchHost\n");
     await expect(host.start(settings)).rejects.toThrow("needs forge-agent-bridge 0.1.7 or later");
