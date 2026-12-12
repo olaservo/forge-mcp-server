@@ -9,7 +9,7 @@ The host sets up the event in their lobby (product, pod size, pick timer) and st
 
 ## Hosting the event yourself
 
-When you are asked to host a draft and nobody has a Forge lobby open, `forge_host` with `event` starts one on this machine. Give `seats` as the number of players who will join, yourself included, and `event` with `format` and one of `set`, `cube` or `pool`. Forge's AI drafts in the rest of the pod. Tell the other players the address and port from the answer, then join at `127.0.0.1` like any seat. A product Forge does not have is refused with the names it does have.
+When you are asked to host a draft and nobody has a Forge lobby open, `forge_host` with `event` starts one on this machine. Give `seats` as the number of players who will join, yourself and any `ai` seats included, and `event` with `format` and one of `set`, `cube` or `pool`. Forge's AI drafts in the rest of the pod. Tell the other players the address and port from the answer, then join at `127.0.0.1` like any seat. A product Forge does not have is refused with up to 12 of the names it does have.
 
 That host starts the event 3 seconds after the last seat is ready. When the pools are out it unreadies every seat: ready again when your deck is built. The match then starts between the players still in the lobby. In a pod of more than two, agree in chat who plays whom, and the players who play elsewhere leave.
 

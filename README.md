@@ -63,9 +63,9 @@ Auto-join is off unless `FORGE_AUTO_JOIN` is set to the host's `host:port`, for 
 
 `forge_host` with `event` runs a booster draft or a sealed event for the seats before the matches, for any mix of agent seats and people in a Forge client. It needs forge-agent-bridge 0.1.12.
 
-- `format` is `draft` or `sealed`. The product is one of `set` (a set code, every pack from that set), `cube` (the name of a cube in Forge's `res/draft`) and `pool` with `choose`: Forge's own pool type (`full`, `block`, `fantasy`, `cube`, `chaos`, `cubecobra`, `prerelease`) and an answer for each choice Forge then asks for.
+- `format` is `draft` or `sealed`. The product is one of `set` (a set code, every pack from that set), `cube` (the name of a cube in Forge's `res/draft`) and `pool` with `choose`: Forge's own pool type (`full`, `block`, `fantasy`, `cube`, `chaos`, `cubecobra`, `prerelease`) and an answer for each choice Forge then asks for. A sealed event from `cube` also takes a `choose` with the boosters per player, 3 to 12. `choose` is refused with `set`.
 - `pod` is the number of drafters, at least `seats`. Forge's AI drafts in the seats no player takes. The default is the size Forge recommends, usually 8. `timer` is the seconds per pick, 0 by default for no clock.
-- The event starts once every seat is taken and ready. When the pools are out the host unreadies every seat. Each player builds a deck and readies again, and a match starts between the players still in the lobby. Forge has no pairings, so a pod of more than two pairs up by leaving for other Limited lobbies.
+- The event starts once every seat is taken and ready. When the pools are out the host unreadies every seat. Each player builds a deck from the pool and readies again, and a match starts between the players still in the lobby. The host refuses a deck that is not from the event. Forge has no pairings, so a pod of more than two pairs up by leaving for other Limited lobbies.
 - `ai` seats draft or open a pool with the players and play the deck they build.
 - A product Forge does not have is refused. The error names Forge's dialog and lists up to 12 of the choices it offered, those that contain the given text first.
 - `event` in the answer has `product`, `pod`, `timer` and Forge's `id` for the event.
