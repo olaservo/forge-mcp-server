@@ -89,7 +89,7 @@ A host can run a two-player draft from a cube: Rochester, Glimpse, Double Roches
 | | 6, 5 | keep, 2 in a row, and the 4 left go to nobody |
 
 - A burned card goes to nobody. Burn the two cards you least want the other seat to have. `drafted` counts them until the pool arrives, and the pool does not have them.
-- `autoPicks` lists a pick the clock made with its place in the pack, as in `(pack 3 pick 4)`. In Pancake picks 4 and 5 of a pack are the burns. With a clock, pick with seconds to spare: a pick that reaches the host after the clock has picked is taken as your next pick from the same pack, which can be a burn.
+- `autoPicks` lists a pick the clock made with its place in the pack, as in `(pack 3 pick 4)`. In Pancake picks 4 and 5 of a pack are the burns. With a clock, pick with seconds to spare: a pick that reaches the host after the clock has picked is taken as your next pick from the same pack. A host runs Pancake without a clock, so a late pick is never burned.
 - The other seat gets what you leave, or you get it back, so a card you cannot play can still be worth taking from them. The last turn of a Pancake pack is the exception: what you leave of the 6 goes to nobody, so take the two cards best for your deck.
 - A pool is 42 to 45 cards, so about half of it is in the deck. Settle on colors later than in a booster draft, and take lands and artifacts that fit any deck.
 

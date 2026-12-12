@@ -196,6 +196,8 @@ export class LobbyHost {
       if (event.variant !== undefined) {
         if (event.format !== "draft" || event.cube === undefined) return Promise.reject(new Error("forge_host takes `variant` with a draft from a `cube`: a two-player draft is dealt from the cube."));
         if (settings.seats !== 2 || (event.pod !== undefined && event.pod !== 2)) return Promise.reject(new Error(`forge_host with the variant ${event.variant} takes 2 seats, of which one can be an AI seat.`));
+        // Forge's pick names a card and no place in the pack, so a pick that arrives after the clock's can land on a burn.
+        if (event.variant === "pancake" && (event.timer ?? 0) > 0) return Promise.reject(new Error("forge_host takes no `timer` with the variant pancake: a pick that reaches the host after its clock has picked is taken as the seat's next pick, which can burn a card the seat meant to keep."));
       }
       if (event.pod !== undefined && event.pod < settings.seats) return Promise.reject(new Error(`forge_host with a pod of ${event.pod} cannot seat ${settings.seats} players.`));
     }

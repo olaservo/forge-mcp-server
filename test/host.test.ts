@@ -126,6 +126,7 @@ describe("LobbyHost", () => {
 
     await expect(host.start({ ...settings, seats: 4, event })).rejects.toThrow("takes 2 seats");
     await expect(host.start({ ...settings, event: { ...event, pod: 4 } })).rejects.toThrow("takes 2 seats");
+    await expect(host.start({ ...settings, event: { ...event, variant: "pancake", timer: 30 } })).rejects.toThrow("takes no `timer` with the variant pancake");
     await expect(host.start({ ...settings, event: { format: "draft", set: "ISD", variant: "glimpse" } })).rejects.toThrow("with a draft from a `cube`");
     await expect(host.start({ ...settings, event: { format: "sealed", cube: "Best of Innistrad", variant: "glimpse" } })).rejects.toThrow("with a draft from a `cube`");
     expect(spawned).toHaveLength(1);
