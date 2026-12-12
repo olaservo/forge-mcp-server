@@ -201,9 +201,9 @@ export class LobbyHost {
       if (event.variant !== undefined) {
         if (event.format !== "draft" || event.cube === undefined) return Promise.reject(new Error("forge_host takes `variant` with a draft from a `cube`: a two-player draft is dealt from the cube."));
         if (settings.seats !== 2 || (event.pod !== undefined && event.pod !== 2)) return Promise.reject(new Error(`forge_host with the variant ${event.variant} takes 2 seats, of which one can be an AI seat.`));
-        // Forge's pick names a card and no place in the pack, so where a seat picks twice in a row a pick that arrives
-        // after the clock's is taken as the next one. In Rochester the pack has gone to the other seat by then.
-        if (event.variant !== "rochester" && (event.timer ?? 0) > 0) return Promise.reject(new Error(`forge_host takes no \`timer\` with the variant ${event.variant}: a seat picks twice in a row from one pack, and a pick that reaches the host after its clock has picked is taken as the seat's next pick. Only rochester takes a clock.`));
+        // Forge's pick names a card and no place in the pack, and the same pack comes back to a seat. So a pick that
+        // arrives after the clock's would be taken as the seat's next pick from it.
+        if ((event.timer ?? 0) > 0) return Promise.reject(new Error("forge_host takes no `timer` with a `variant`: the same pack comes back to a seat, and a pick that reaches the host after its clock has picked is taken as the seat's next pick from it."));
       }
       if (event.pod !== undefined && event.pod < settings.seats) return Promise.reject(new Error(`forge_host with a pod of ${event.pod} cannot seat ${settings.seats} players.`));
     }

@@ -1,5 +1,6 @@
 import { delimiter } from "node:path";
 import { describe, expect, it } from "vitest";
+import { DRAFT_VARIANTS } from "../src/host.js";
 import { fakeHost } from "./helpers.js";
 
 const settings = { port: 36750, seats: 2, limited: true, games: 1 };
@@ -126,9 +127,9 @@ describe("LobbyHost", () => {
 
     await expect(host.start({ ...settings, seats: 4, event })).rejects.toThrow("takes 2 seats");
     await expect(host.start({ ...settings, event: { ...event, pod: 4 } })).rejects.toThrow("takes 2 seats");
-    await expect(host.start({ ...settings, event: { ...event, variant: "pancake", timer: 30 } })).rejects.toThrow("takes no `timer` with the variant pancake");
-    await expect(host.start({ ...settings, event: { ...event, timer: 30 } })).rejects.toThrow("takes no `timer` with the variant glimpse");
-    await expect(host.start({ ...settings, event: { ...event, variant: "double-rochester", timer: 30 } })).rejects.toThrow("Only rochester takes a clock");
+    for (const variant of DRAFT_VARIANTS) {
+      await expect(host.start({ ...settings, event: { ...event, variant, timer: 30 } })).rejects.toThrow("takes no `timer` with a `variant`");
+    }
     await expect(host.start({ ...settings, event: { format: "draft", set: "ISD", variant: "glimpse" } })).rejects.toThrow("with a draft from a `cube`");
     await expect(host.start({ ...settings, event: { format: "sealed", cube: "Best of Innistrad", variant: "glimpse" } })).rejects.toThrow("with a draft from a `cube`");
     expect(spawned).toHaveLength(1);

@@ -72,7 +72,7 @@ A host can run a two-player draft from a cube: Rochester, Glimpse, Double Roches
 - There is one pack at a time and both seats draw from it. You are sent it only when it is your turn. The seat that goes first changes with each pack.
 - `packNumber` counts the packs of the whole draft, and `pickNumber` counts the cards both seats have taken from this pack, plus one.
 - When the next card is yours too, the answer to your pick has the same pack with one card fewer. Pick again in the same turn.
-- What a pick is depends on how many cards the pack has when you make it. Count the cards in `pack` before every pick, also after a pick the host's clock made for you:
+- What a pick is depends on how many cards the pack has when you make it. Count the cards in `pack` before every pick, also after a pick the host made for you:
 
 | Draft | Cards in the pack | Your pick |
 |---|---|---|
@@ -89,7 +89,7 @@ A host can run a two-player draft from a cube: Rochester, Glimpse, Double Roches
 | | 6, 5 | keep, 2 in a row, and the 4 left go to nobody |
 
 - A burned card goes to nobody. Burn the two cards you least want the other seat to have. `drafted` counts them until the pool arrives, and the pool does not have them.
-- `autoPicks` lists a pick the host made for you with its place in the pack, as in `(pack 3 pick 4)`. In Pancake picks 4 and 5 of a pack are the burns. A host gives a pick clock to Rochester only, where no seat picks twice in a row. In the other three the host picks for a seat only when it has left and not come back in time.
+- `autoPicks` lists a pick the host made for you with its place in the pack, as in `(pack 3 pick 4)`. In Pancake picks 4 and 5 of a pack are the burns. A host gives a two-player draft no pick clock, so the host picks for a seat only when it has left and not come back in time.
 - The other seat gets what you leave, or you get it back, so a card you cannot play can still be worth taking from them. The last turn of a Pancake pack is the exception: what you leave of the 6 goes to nobody, so take the two cards best for your deck.
 - A pool is 42 to 45 cards, so about half of it is in the deck. Settle on colors later than in a booster draft, and take lands and artifacts that fit any deck.
 
