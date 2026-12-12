@@ -115,11 +115,11 @@ describe("LobbyHost", () => {
   });
 
   it("passes a two-player draft and refuses one it cannot host", async () => {
-    const line = "MATCH_HOST_EVENT format=draft id=3a099b0f pod=2 timer=0 variant=glimpse product=Custom Cube: Best of Innistrad, Glimpse\r\nMATCH_HOST_READY port=36750 games=1 event=draft\r\n";
+    const line = "MATCH_HOST_EVENT format=draft id=3a099b0f pod=2 timer=0 variant=glimpse product=Two-player draft, Glimpse: Best of Innistrad\r\nMATCH_HOST_READY port=36750 games=1 event=draft\r\n";
     const { host, spawned } = fakeHost(line);
     const event = { format: "draft" as const, cube: "Best of Innistrad", variant: "glimpse" as const };
     const state = await host.start({ ...settings, limited: false, event });
-    expect(state.event).toEqual({ format: "draft", id: "3a099b0f", pod: 2, timer: 0, variant: "glimpse", product: "Custom Cube: Best of Innistrad, Glimpse" });
+    expect(state.event).toEqual({ format: "draft", id: "3a099b0f", pod: 2, timer: 0, variant: "glimpse", product: "Two-player draft, Glimpse: Best of Innistrad" });
     const args = spawned[0];
     expect(args.slice(args.indexOf("--draft"))).toEqual(["--draft", "--cube", "Best of Innistrad", "--variant", "glimpse", "--exit-with-parent"]);
     host.stop();
@@ -127,6 +127,8 @@ describe("LobbyHost", () => {
     await expect(host.start({ ...settings, seats: 4, event })).rejects.toThrow("takes 2 seats");
     await expect(host.start({ ...settings, event: { ...event, pod: 4 } })).rejects.toThrow("takes 2 seats");
     await expect(host.start({ ...settings, event: { ...event, variant: "pancake", timer: 30 } })).rejects.toThrow("takes no `timer` with the variant pancake");
+    await expect(host.start({ ...settings, event: { ...event, timer: 30 } })).rejects.toThrow("takes no `timer` with the variant glimpse");
+    await expect(host.start({ ...settings, event: { ...event, variant: "double-rochester", timer: 30 } })).rejects.toThrow("Only rochester takes a clock");
     await expect(host.start({ ...settings, event: { format: "draft", set: "ISD", variant: "glimpse" } })).rejects.toThrow("with a draft from a `cube`");
     await expect(host.start({ ...settings, event: { format: "sealed", cube: "Best of Innistrad", variant: "glimpse" } })).rejects.toThrow("with a draft from a `cube`");
     expect(spawned).toHaveLength(1);
