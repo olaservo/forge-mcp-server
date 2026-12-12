@@ -63,6 +63,32 @@ The answer has `cards`: each pool card of the main deck with its count, cost, ty
 
 `ready` in the answer is your ready flag. On a desktop host it stays set from before the draft. A host started with `forge_host` clears it when the pools are out. If it is false, call `forge_lobby_ready`. Then load the `forge-player` skill and end your turn. The host starts the match, and the first game event brings your opening hand.
 
+## Two-player drafts
+
+A host can run a two-player draft from a cube: Rochester, Glimpse, Double Rochester or Pancake. The event's product names it, and the host says the rules in chat when the draft starts. The tools are the same. What differs:
+
+- There is one pack at a time and both seats draw from it. You are sent it only when it is your turn. The seat that goes first changes with each pack.
+- `packNumber` counts the packs of the whole draft, and `pickNumber` counts the cards both seats have taken from this pack, plus one.
+- When the next card is yours too, the answer to your pick has the same pack with one card fewer. Pick again in the same turn.
+- What you do depends on how many cards the pack has when it reaches you:
+
+| Draft | Cards in the pack | You |
+|---|---|---|
+| Rochester (packs of 15) | any | pick 1 |
+| Glimpse (packs of 4) | 4 | pick 1 |
+| | 3 | pick 2 |
+| | 1 | pick it |
+| Double Rochester (packs of 7) | 7 | pick 1 |
+| | 6 | pick 2 |
+| | 4 | pick all 4, one at a time |
+| Pancake (packs of 11) | 11 | pick 1 |
+| | 10 | pick 2 to keep, then pick 2 to burn |
+| | 6 | pick 2 |
+
+- A burned card goes to nobody. Burn the two cards you least want the other seat to have. `drafted` counts them until the pool arrives, and the pool does not have them.
+- The other seat gets what you leave, or you get it back, so a card you cannot play can still be worth taking from them.
+- A pool is 42 to 45 cards, so about half of it is in the deck. Settle on colors later than in a booster draft, and take lands and artifacts that fit any deck.
+
 ## Sealed
 
 A sealed event has no picks. Ready up, and when the host starts it the pool arrives at once (six boosters, 84 to 90 cards) with the text of every card. Build the deck from it the same way.
