@@ -100,6 +100,11 @@ const READY = "MATCH_HOST_READY";
 const AI_SEAT = /^MATCH_HOST_AI slot=(\d+) name=(.*?) deck=(.*?)\r?$/gm;
 const EVENT = /^MATCH_HOST_EVENT format=(\w+) id=(\S+)(?: pod=(\d+) timer=(\d+))?(?: variant=(\S+))? product=(.*?)\r?$/m;
 
+/** What to say when the bridge jar's host ran no two-player draft for the variant asked for. */
+function needsVariant(variant: string): string {
+  return `forge_host with the variant ${variant} needs a forge-agent-bridge that hosts two-player drafts, which is later than 0.1.12. The host was stopped.`;
+}
+
 /** The host's arguments for an event. */
 function eventArgs(event: EventSettings): string[] {
   return [
@@ -277,7 +282,7 @@ export class LobbyHost {
         }
         // A MatchHost before 0.1.12 ignores the event's arguments and opens a plain Limited lobby.
         if (settings.event && !line.includes(` event=${settings.event.format}`)) {
-          return fail("forge_host with an event needs forge-agent-bridge 0.1.12 or later. The host was stopped.");
+          return fail(settings.event.variant !== undefined ? needsVariant(settings.event.variant) : "forge_host with an event needs forge-agent-bridge 0.1.12 or later. The host was stopped.");
         }
         if (settings.ai) {
           this.aiSeats = [...output.matchAll(AI_SEAT)].map((m) => ({ slot: Number(m[1]), name: m[2], deck: m[3] }));
@@ -290,7 +295,7 @@ export class LobbyHost {
           };
           // A MatchHost that does not know --variant ignores it and runs a booster draft from the cube.
           if (settings.event.variant !== undefined && this.event.variant !== settings.event.variant) {
-            return fail(`forge_host with the variant ${settings.event.variant} needs a forge-agent-bridge that hosts two-player drafts. The host was stopped.`);
+            return fail(needsVariant(settings.event.variant));
           }
         }
         clearTimeout(timer);

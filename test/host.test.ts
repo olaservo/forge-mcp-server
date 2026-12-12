@@ -134,6 +134,9 @@ describe("LobbyHost", () => {
     const old = fakeHost("MATCH_HOST_EVENT format=draft id=3a099b0f pod=2 timer=0 product=Custom Cube: Best of Innistrad\nMATCH_HOST_READY port=36750 games=1 event=draft\n");
     await expect(old.host.start({ ...settings, event })).rejects.toThrow("needs a forge-agent-bridge that hosts two-player drafts");
     expect(old.host.state().running).toBe(false);
+    // A bridge with no events at all is told the same, and not to get 0.1.12.
+    const older = fakeHost("MATCH_HOST_READY port=36750 games=1\n");
+    await expect(older.host.start({ ...settings, event })).rejects.toThrow("needs a forge-agent-bridge that hosts two-player drafts, which is later than 0.1.12");
   });
 
   it("passes a sealed event with an AI seat and the answers to Forge's choices", async () => {
