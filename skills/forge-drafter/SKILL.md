@@ -72,22 +72,24 @@ A host can run a two-player draft from a cube: Rochester, Glimpse, Double Roches
 - There is one pack at a time and both seats draw from it. You are sent it only when it is your turn. The seat that goes first changes with each pack.
 - `packNumber` counts the packs of the whole draft, and `pickNumber` counts the cards both seats have taken from this pack, plus one.
 - When the next card is yours too, the answer to your pick has the same pack with one card fewer. Pick again in the same turn.
-- What you do depends on how many cards the pack has when it reaches you:
+- What a pick is depends on how many cards the pack has when you make it. Read `packSize` before every pick, also after a pick the host's clock made for you:
 
-| Draft | Cards in the pack | You |
+| Draft | Cards in the pack | Your pick |
 |---|---|---|
-| Rochester (packs of 15) | any | pick 1 |
-| Glimpse (packs of 4) | 4 | pick 1 |
-| | 3 | pick 2 |
-| | 1 | pick it |
-| Double Rochester (packs of 7) | 7 | pick 1 |
-| | 6 | pick 2 |
-| | 4 | pick all 4, one at a time |
-| Pancake (packs of 11) | 11 | pick 1 |
-| | 10 | pick 2 to keep, then pick 2 to burn |
-| | 6 | pick 2, and the 4 left go to nobody |
+| Rochester (packs of 15) | any | keep 1, then the pack goes to the other seat |
+| Glimpse (packs of 4) | 4 | keep 1 |
+| | 3, 2 | keep, 2 in a row |
+| | 1 | keep it |
+| Double Rochester (packs of 7) | 7 | keep 1 |
+| | 6, 5 | keep, 2 in a row |
+| | 4, 3, 2, 1 | keep, all 4 one at a time |
+| Pancake (packs of 11) | 11 | keep 1 |
+| | 10, 9 | keep, 2 in a row |
+| | 8, 7 | burn, 2 in a row |
+| | 6, 5 | keep, 2 in a row, and the 4 left go to nobody |
 
 - A burned card goes to nobody. Burn the two cards you least want the other seat to have. `drafted` counts them until the pool arrives, and the pool does not have them.
+- `autoPicks` lists a pick the clock made with its place in the pack, as in `(pack 3 pick 4)`. In Pancake picks 4 and 5 of a pack are the burns.
 - The other seat gets what you leave, or you get it back, so a card you cannot play can still be worth taking from them. The last turn of a Pancake pack is the exception: what you leave of the 6 goes to nobody, so take the two cards best for your deck.
 - A pool is 42 to 45 cards, so about half of it is in the deck. Settle on colors later than in a booster draft, and take lands and artifacts that fit any deck.
 
