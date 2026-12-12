@@ -91,6 +91,8 @@ export class DraftMemory {
   private deckTold = new Set<string>();
   private pickCount = 0;
   private poolEvent: string | undefined;
+  /** The draft event the bridge named last. A bridge that hosts two-player drafts names it, and 0.1.12 does not. */
+  private draftEvent: string | undefined;
   /** The latest pack seen waiting, as pack number times 100 plus pick number. */
   private lastPack = 0;
   /** Whether the bridge checks a pick's `at` with the pick, known once a draft answer of its has been read. Bridge 0.1.11. */
@@ -143,7 +145,12 @@ export class DraftMemory {
     const order = pending ? Number(draft.packNumber) * 100 + Number(draft.pickNumber) : 0;
     // A new draft: the bridge has cleared the pick list, or a pack waits though the last thing seen was a pool, as
     // after a sealed event, or a pack waits that comes before the last one seen, as when a draft ended without pools.
-    if (picks.length < this.pickCount || (pending && (this.poolEvent !== undefined || order < this.lastPack))) this.reset();
+    // Or the bridge names another event: a seat that left a draft before its first pick and picks second in the next
+    // one has no smaller pick list and no earlier pack.
+    const event = typeof draft.eventId === "string" ? draft.eventId : undefined;
+    const another = event !== undefined && this.draftEvent !== undefined && event !== this.draftEvent;
+    if (another || picks.length < this.pickCount || (pending && (this.poolEvent !== undefined || order < this.lastPack))) this.reset();
+    if (event !== undefined) this.draftEvent = event;
     this.pickCount = picks.length;
     if (pending) this.lastPack = order;
     const cards = list(draft.pack);
