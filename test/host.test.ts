@@ -127,6 +127,7 @@ describe("LobbyHost", () => {
 
     await expect(host.start({ ...settings, seats: 4, event })).rejects.toThrow("takes 2 seats");
     await expect(host.start({ ...settings, event: { ...event, pod: 4 } })).rejects.toThrow("takes 2 seats");
+    await expect(host.start({ ...settings, event: { ...event, choose: ["Innistrad"] } })).rejects.toThrow("takes no `choose` with a `variant`");
     for (const variant of DRAFT_VARIANTS) {
       await expect(host.start({ ...settings, event: { ...event, variant, timer: 30 } })).rejects.toThrow("takes no `timer` with a `variant`");
     }

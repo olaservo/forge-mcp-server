@@ -200,6 +200,7 @@ export class LobbyHost {
       if (event.pod !== undefined && event.format === "sealed") return Promise.reject(new Error("forge_host takes `pod` for a draft. A sealed event has no pod."));
       if (event.variant !== undefined) {
         if (event.format !== "draft" || event.cube === undefined) return Promise.reject(new Error("forge_host takes `variant` with a draft from a `cube`: a two-player draft is dealt from the cube."));
+        if ((event.choose ?? []).length > 0) return Promise.reject(new Error("forge_host takes no `choose` with a `variant`: the cube is the whole product of a two-player draft."));
         if (settings.seats !== 2 || (event.pod !== undefined && event.pod !== 2)) return Promise.reject(new Error(`forge_host with the variant ${event.variant} takes 2 seats, of which one can be an AI seat.`));
         // Forge's pick names a card and no place in the pack, and the same pack comes back to a seat. So a pick that
         // arrives after the clock's would be taken as the seat's next pick from it.
