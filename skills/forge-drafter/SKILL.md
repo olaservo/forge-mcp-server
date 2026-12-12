@@ -67,7 +67,7 @@ The answer has `cards`: each pool card of the main deck with its count, cost, ty
 
 ## Two-player drafts
 
-A host can run a two-player draft from a cube: Rochester, Glimpse, Double Rochester or Pancake. The event's product ends with its name, as in `Custom Cube: Best of Innistrad, Glimpse`. The host also says the rules in chat when you join, and a line from the host starts no turn. So before your first pick, call `forge_status` and read `lobby.event.product`. The tools are the same. What differs:
+A host can run a two-player draft from a cube: Rochester, Glimpse, Double Rochester or Pancake. The event's product ends with its name, as in `Custom Cube: Best of Innistrad, Glimpse`. The host also says the rules in chat when you join, and a line from the host starts no turn. So before your first pick, call `forge_status` and read `lobby.event.product`. The name alone is not proof, since a cube can be called anything: the first pack you are sent in Glimpse, Double Rochester or Pancake has that draft's pack size or one card fewer, and a booster draft's has 15. The tools are the same. What differs:
 
 - There is one pack at a time and both seats draw from it. You are sent it only when it is your turn. The seat that goes first changes with each pack.
 - `packNumber` counts the packs of the whole draft, and `pickNumber` counts the cards both seats have taken from this pack, plus one.
