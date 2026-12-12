@@ -72,7 +72,7 @@ A host can run a two-player draft from a cube: Rochester, Glimpse, Double Roches
 - There is one pack at a time and both seats draw from it. You are sent it only when it is your turn. The seat that goes first changes with each pack.
 - `packNumber` counts the packs of the whole draft, and `pickNumber` counts the cards both seats have taken from this pack, plus one.
 - When the next card is yours too, the answer to your pick has the same pack with one card fewer. Pick again in the same turn.
-- What a pick is depends on how many cards the pack has when you make it. Read `packSize` before every pick, also after a pick the host's clock made for you:
+- What a pick is depends on how many cards the pack has when you make it. Count the cards in `pack` before every pick, also after a pick the host's clock made for you:
 
 | Draft | Cards in the pack | Your pick |
 |---|---|---|
