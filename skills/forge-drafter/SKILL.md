@@ -9,7 +9,7 @@ The host sets up the event in their lobby (product, pod size, pick timer) and st
 
 ## Hosting the event yourself
 
-When you are asked to host a draft and nobody has a Forge lobby open, `forge_host` with `event` starts one on this machine. Give `seats` as the number of players who will join, yourself included, and `event` with `format` and one of `set`, `cube` or `pool`. Forge's AI drafts in the rest of the pod. Tell the other players the address and port from the answer, then join at `127.0.0.1` like any seat. A product Forge does not have is refused with the names it does have.
+When you are asked to host a draft and nobody has a Forge lobby open, `forge_host` with `event` starts one on this machine. Give `seats` as the number of players who will join, yourself and any `ai` seats included, and `event` with `format` and one of `set`, `cube` or `pool`. Forge's AI drafts in the rest of the pod. Tell the other players the address and port from the answer, then join at `127.0.0.1` like any seat. A product Forge does not have is refused with up to 12 of the names it does have.
 
 For a two-player draft, give `seats: 2` and an `event` with `format: "draft"`, a `cube` and `variant`: `rochester`, `glimpse`, `double-rochester` or `pancake`. The second seat is another player, or Forge's AI with `ai: 1`. See Two-player drafts below.
 

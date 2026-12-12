@@ -44,7 +44,7 @@ export function registerHostTools(tool: RegisterTool, host: LobbyHost, decks: De
               .optional()
               .describe("With `cube` and 2 `seats`: a two-player draft in place of a booster draft. Both seats draw from one pack at a time. The forge-drafter skill has the rules of each. `pancake` takes no `timer`. Needs a forge-agent-bridge jar that hosts two-player drafts, which is later than 0.1.12"),
             pool: z.enum(EVENT_POOLS).optional().describe("For any other product: Forge's pool type, with `choose` for what Forge asks next. One of `set`, `cube` and `pool` is needed"),
-            choose: z.array(z.string()).default([]).describe("With `pool`: an answer for each choice Forge then asks for, in order. For block: the block name, then the packs as A/B/C. For chaos: the theme. For cubecobra: the cube id"),
+            choose: z.array(z.string()).default([]).describe("An answer for each choice Forge then asks for, in order. With `pool` block: the block name, then the packs as A/B/C. Chaos: the theme. Cubecobra: the cube id. A sealed event from `cube` or cubecobra: then the boosters per player, 3 to 12. Not with `set`"),
             pod: z.number().int().min(2).max(8).optional().describe("Drafters in the pod, AI drafters included, at least `seats`. Default: the size Forge recommends, usually 8"),
             timer: z.number().int().min(0).max(3600).default(0).describe("Seconds per pick. 0 is no clock. When it runs out the host picks the first card of the pack"),
             grace: z.number().int().min(0).max(3600).optional().describe("Seconds a player who lost the connection has to come back before the host picks for them. Default 120"),

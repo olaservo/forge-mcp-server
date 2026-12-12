@@ -107,7 +107,7 @@ describe("LobbyHost", () => {
       addresses: ["192.0.2.10"],
     });
     const args = spawned[0];
-    expect(args.slice(args.indexOf("--seats"))).toEqual(["--seats", "4", "--limited", "--draft", "--cube", "Best of Innistrad", "--timer", "60", "--exit-with-parent"]);
+    expect(args.slice(args.indexOf("--seats"))).toEqual(["--seats", "4", "--draft", "--cube", "Best of Innistrad", "--timer", "60", "--exit-with-parent"]);
     expect((await host.start({ ...settings, limited: false, seats: 4, event })).running).toBe(true);
     await expect(host.start({ ...settings, seats: 4, event: { ...event, timer: 90 } })).rejects.toThrow("Already hosting on port 36750");
     await expect(host.start({ ...settings, seats: 4 })).rejects.toThrow("Already hosting on port 36750");
@@ -151,7 +151,7 @@ describe("LobbyHost", () => {
     });
     expect(state.event).not.toHaveProperty("pod");
     const args = spawned[0];
-    expect(args.slice(args.indexOf("--seats"))).toEqual(["--seats", "2", "--ai", "1", "--limited", "--sealed", "--pool", "block", "--choose", "Innistrad", "--choose", "6 ISD", "--grace", "30", "--exit-with-parent"]);
+    expect(args.slice(args.indexOf("--seats"))).toEqual(["--seats", "2", "--ai", "1", "--sealed", "--pool", "block", "--choose", "Innistrad", "--choose", "6 ISD", "--grace", "30", "--exit-with-parent"]);
   });
 
   it("refuses an event it cannot host before it starts anything", async () => {
@@ -159,6 +159,7 @@ describe("LobbyHost", () => {
     await expect(host.start({ ...settings, event: { format: "draft" } })).rejects.toThrow("one of `set`, `cube` and `pool`");
     await expect(host.start({ ...settings, event: { format: "draft", set: "ISD", cube: "Best of Innistrad" } })).rejects.toThrow("one of `set`, `cube` and `pool`");
     await expect(host.start({ ...settings, event: { format: "sealed", set: "ISD", pod: 4 } })).rejects.toThrow("A sealed event has no pod");
+    await expect(host.start({ ...settings, event: { format: "draft", set: "ISD", choose: ["DKA/DKA/DKA"] } })).rejects.toThrow("no `choose` with `set`");
     await expect(host.start({ ...settings, seats: 4, event: { format: "draft", set: "ISD", pod: 2 } })).rejects.toThrow("pod of 2 cannot seat 4 players");
     await expect(host.start({ ...settings, ai: 1, aiDecks: ["a.dck"], event: { format: "draft", set: "ISD" } })).rejects.toThrow("no AI decks with an event");
     expect(spawned).toHaveLength(0);
@@ -170,6 +171,12 @@ describe("LobbyHost", () => {
     await expect(host.start({ ...settings, event: { format: "draft", set: "ISD" } })).rejects.toThrow("forge_host with an event needs forge-agent-bridge 0.1.12 or later");
     expect(killed).toEqual([1]);
     expect(host.state().running).toBe(false);
+  });
+
+  it("reads the event from the ready line before the watched seat's name", async () => {
+    const { host, killed } = fakeHost("MATCH_HOST_READY port=36750 games=1 copilotPort=40123 copilot=Alice event=draft\n", undefined, 1, async () => 40123);
+    await expect(host.start({ ...settings, copilot: "Alice event=draft", event: { format: "draft", set: "ISD" } })).rejects.toThrow("forge_host with an event needs forge-agent-bridge 0.1.12 or later");
+    expect(killed).toEqual([1]);
   });
 
   it("says why the host refused the product", async () => {

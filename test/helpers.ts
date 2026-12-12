@@ -25,7 +25,7 @@ export const noDecksFound: SearchIo = { get: async () => "[]", sleep: async () =
  * A host whose Java process is a stand-in: `spawned` records each command line, and the process prints `output`
  * on its standard output, or exits with code 1 after writing `errors` when given.
  */
-export function fakeHost(output = "MATCH_HOST_READY port=36743\n", errors?: string, exitCode = 1) {
+export function fakeHost(output = "MATCH_HOST_READY port=36743\n", errors?: string, exitCode = 1, freePort?: () => Promise<number>) {
   const spawned: string[][] = [];
   const killed: number[] = [];
   const fakeSpawn = ((_command: string, args: string[]) => {
@@ -38,7 +38,7 @@ export function fakeHost(output = "MATCH_HOST_READY port=36743\n", errors?: stri
     });
     return child;
   }) as unknown as typeof spawn;
-  const host = new LobbyHost({ jar: "forge.jar", bridgeJar: "bridge.jar", cwd: ".", spawn: fakeSpawn, addresses: () => ["192.0.2.10"] });
+  const host = new LobbyHost({ jar: "forge.jar", bridgeJar: "bridge.jar", cwd: ".", spawn: fakeSpawn, addresses: () => ["192.0.2.10"], freePort });
   return { host, spawned, killed };
 }
 

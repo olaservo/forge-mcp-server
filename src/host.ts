@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { createServer } from "node:net";
 import { networkInterfaces } from "node:os";
 import { delimiter } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { SETUP_HINT, bridgeJar as defaultBridgeJar, forgeJar, versionMismatch } from "./forge-paths.js";
 
 export interface HostSettings {
@@ -191,6 +192,10 @@ export class LobbyHost {
     if (event) {
       const products = [event.set, event.cube, event.pool].filter((p) => p !== undefined).length;
       if (products !== 1) return Promise.reject(new Error("forge_host with an event takes one of `set`, `cube` and `pool` for the product."));
+      // The one choice Forge asks for after a set's block is the packs, and an answer to it would name other sets.
+      if (event.set !== undefined && (event.choose ?? []).length > 0) {
+        return Promise.reject(new Error('forge_host takes no `choose` with `set`, where every pack is from the set. For other packs give `pool: "block"` with the block\'s name and the packs in `choose`.'));
+      }
       if (aiDecks.length > 0) return Promise.reject(new Error("forge_host takes no AI decks with an event: an AI seat plays the deck it builds from its pool."));
       if (event.pod !== undefined && event.format === "sealed") return Promise.reject(new Error("forge_host takes `pod` for a draft. A sealed event has no pod."));
       if (event.variant !== undefined) {
@@ -241,7 +246,9 @@ export class LobbyHost {
       String(settings.seats),
       ...(settings.games !== 1 ? ["--games", String(settings.games)] : []),
       ...(settings.ai ? ["--ai", String(settings.ai), ...(settings.aiDecks ?? []).flatMap((file) => ["--ai-deck", file])] : []),
-      ...(settings.limited ? ["--limited"] : []),
+      // An event makes the lobby a Limited one by itself. A MatchHost before 0.1.12 refuses --ai with --limited,
+      // and without the flag it comes up and is told apart by its ready line.
+      ...(settings.limited && !settings.event ? ["--limited"] : []),
       ...(settings.event ? eventArgs(settings.event) : []),
       ...(access ? ["--copilot", access.seat, "--copilot-port", String(copilotPort)] : []),
       "--exit-with-parent",
@@ -256,6 +263,9 @@ export class LobbyHost {
       let errors = "";
       let output = "";
       let ready = false;
+      // A product name may hold a character whose bytes arrive in two chunks.
+      const outText = new StringDecoder("utf8");
+      const errText = new StringDecoder("utf8");
       const fail = (message: string) => {
         clearTimeout(timer);
         if (this.child === child) this.stop();
@@ -265,11 +275,13 @@ export class LobbyHost {
       child.stdout?.on("data", (d: Buffer) => {
         process.stderr.write(`[forge-host] ${d}`);
         if (ready) return;
-        output = (output + String(d)).slice(-2000);
+        output = (output + outText.write(d)).slice(-2000);
         // Java ends the line with a carriage return and a line feed on Windows, and "." stops at the first.
-        const line = new RegExp(`${READY}[^\\n]*\\n`).exec(output)?.[0];
-        if (line === undefined) return;
+        const whole = new RegExp(`${READY}[^\\n]*\\n`).exec(output)?.[0];
+        if (whole === undefined) return;
         ready = true;
+        // The watched seat's name ends the line and is the player's own text, so the fields are read before it.
+        const line = whole.split(" copilot=")[0];
         // A MatchHost before 0.1.11 ignores --games and does not name the games in this line.
         if (settings.games !== 1 && !line.includes(` games=${settings.games}`)) {
           return fail(`forge_host with games ${settings.games} needs forge-agent-bridge 0.1.11 or later. The host was stopped.`);
@@ -305,7 +317,7 @@ export class LobbyHost {
       });
       child.stderr?.on("data", (d: Buffer) => {
         process.stderr.write(`[forge-host] ${d}`);
-        errors = (errors + String(d)).slice(-2000);
+        errors = (errors + errText.write(d)).slice(-2000);
       });
       child.on("error", (e) => fail(`The Forge host could not be started: ${e.message}`));
       child.on("exit", (code) => {
