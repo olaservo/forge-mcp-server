@@ -67,7 +67,7 @@ Auto-join is off unless `FORGE_AUTO_JOIN` is set to the host's `host:port`, for 
 - `pod` is the number of drafters, at least `seats`. Forge's AI drafts in the seats no player takes. The default is the size Forge recommends, usually 8. `timer` is the seconds per pick, 0 by default for no clock.
 - The event starts once every seat is taken and ready. When the pools are out the host unreadies every seat. Each player builds a deck and readies again, and a match starts between the players still in the lobby. Forge has no pairings, so a pod of more than two pairs up by leaving for other Limited lobbies.
 - `ai` seats draft or open a pool with the players and play the deck they build.
-- A product Forge does not have is refused, and the error lists what Forge offered, so a wrong `cube` name returns the cube names.
+- A product Forge does not have is refused. The error names Forge's dialog and lists up to 12 of the choices it offered, those that contain the given text first.
 - `event` in the answer has `product`, `pod`, `timer` and Forge's `id` for the event.
 
 Run on 2026-12-11 with `scripts/smoke-draft.mjs`: three scripted seats on three servers, the first hosting a cube draft in a pod of four, then a match between two of them. A Forge client as a player and a model on a seat have not been run on such a host.
