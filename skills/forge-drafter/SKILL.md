@@ -11,6 +11,8 @@ The host sets up the event in their lobby (product, pod size, pick timer) and st
 
 When you are asked to host a draft and nobody has a Forge lobby open, `forge_host` with `event` starts one on this machine. Give `seats` as the number of players who will join, yourself included, and `event` with `format` and one of `set`, `cube` or `pool`. Forge's AI drafts in the rest of the pod. Tell the other players the address and port from the answer, then join at `127.0.0.1` like any seat. A product Forge does not have is refused with the names it does have.
 
+For a two-player draft, give `seats: 2` and an `event` with `format: "draft"`, a `cube` and `variant`: `rochester`, `glimpse`, `double-rochester` or `pancake`. The second seat is another player, or Forge's AI with `ai: 1`. See Two-player drafts below.
+
 That host starts the event 3 seconds after the last seat is ready. When the pools are out it unreadies every seat: ready again when your deck is built. The match then starts between the players still in the lobby. In a pod of more than two, agree in chat who plays whom, and the players who play elsewhere leave.
 
 ## How you are told
@@ -65,7 +67,7 @@ The answer has `cards`: each pool card of the main deck with its count, cost, ty
 
 ## Two-player drafts
 
-A host can run a two-player draft from a cube: Rochester, Glimpse, Double Rochester or Pancake. The event's product names it, and the host says the rules in chat when the draft starts. The tools are the same. What differs:
+A host can run a two-player draft from a cube: Rochester, Glimpse, Double Rochester or Pancake. The event's product names it, and the host tells you the rules in chat when you join. The tools are the same. What differs:
 
 - There is one pack at a time and both seats draw from it. You are sent it only when it is your turn. The seat that goes first changes with each pack.
 - `packNumber` counts the packs of the whole draft, and `pickNumber` counts the cards both seats have taken from this pack, plus one.

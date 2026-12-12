@@ -114,6 +114,28 @@ describe("LobbyHost", () => {
     expect(host.stop()).toEqual({ running: false, addresses: ["192.0.2.10"] });
   });
 
+  it("passes a two-player draft and refuses one it cannot host", async () => {
+    const line = "MATCH_HOST_EVENT format=draft id=3a099b0f pod=2 timer=0 variant=glimpse product=Custom Cube: Best of Innistrad, Glimpse\r\nMATCH_HOST_READY port=36750 games=1 event=draft\r\n";
+    const { host, spawned } = fakeHost(line);
+    const event = { format: "draft" as const, cube: "Best of Innistrad", variant: "glimpse" as const };
+    const state = await host.start({ ...settings, limited: false, event });
+    expect(state.event).toEqual({ format: "draft", id: "3a099b0f", pod: 2, timer: 0, variant: "glimpse", product: "Custom Cube: Best of Innistrad, Glimpse" });
+    const args = spawned[0];
+    expect(args.slice(args.indexOf("--draft"))).toEqual(["--draft", "--cube", "Best of Innistrad", "--variant", "glimpse", "--exit-with-parent"]);
+    host.stop();
+
+    await expect(host.start({ ...settings, seats: 4, event })).rejects.toThrow("takes 2 seats");
+    await expect(host.start({ ...settings, event: { ...event, pod: 4 } })).rejects.toThrow("takes 2 seats");
+    await expect(host.start({ ...settings, event: { format: "draft", set: "ISD", variant: "glimpse" } })).rejects.toThrow("with a draft from a `cube`");
+    await expect(host.start({ ...settings, event: { format: "sealed", cube: "Best of Innistrad", variant: "glimpse" } })).rejects.toThrow("with a draft from a `cube`");
+    expect(spawned).toHaveLength(1);
+
+    // A bridge that does not know the option runs a booster draft and names no variant.
+    const old = fakeHost("MATCH_HOST_EVENT format=draft id=3a099b0f pod=2 timer=0 product=Custom Cube: Best of Innistrad\nMATCH_HOST_READY port=36750 games=1 event=draft\n");
+    await expect(old.host.start({ ...settings, event })).rejects.toThrow("needs a forge-agent-bridge that hosts two-player drafts");
+    expect(old.host.state().running).toBe(false);
+  });
+
   it("passes a sealed event with an AI seat and the answers to Forge's choices", async () => {
     const { host, spawned } = fakeHost("MATCH_HOST_AI slot=1 name=Melvin deck=\nMATCH_HOST_EVENT format=sealed id=a3a6443a product=Block / Set: Innistrad (6 ISD)\nMATCH_HOST_READY port=36750 games=1 ai=1 event=sealed\n");
     const state = await host.start({ ...settings, ai: 1, event: { format: "sealed", pool: "block", choose: ["Innistrad", "6 ISD"], grace: 30 } });

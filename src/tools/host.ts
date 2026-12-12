@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { DeckLibrary } from "../decks/library.js";
 import type { Bridge } from "../bridge.js";
 import { copilotView, seatAt, WATCHES_ONLY } from "../copilot.js";
-import { EVENT_POOLS, type LobbyHost } from "../host.js";
+import { DRAFT_VARIANTS, EVENT_POOLS, type LobbyHost } from "../host.js";
 import * as out from "../schemas.js";
 import { acting, failure, readOnly, run, type RegisterTool } from "./common.js";
 
@@ -20,6 +20,7 @@ export function registerHostTools(tool: RegisterTool, host: LobbyHost, decks: De
         "A match is one game, or the best of 3 or 5 with `games`. " +
         "With `event` the host first runs a booster draft or a sealed event for the seats: it starts once every seat is taken and ready, with no deck needed, and Forge's AI drafters fill the rest of the pod. " +
         "When the pools are out the host unreadies every seat. Each player builds a deck from the pool and readies again, and a match starts between the players still in the lobby, so a pod of more than two leaves and pairs up in other lobbies. " +
+        "With `variant` the draft is a two-player draft from a cube, Rochester, Glimpse, Double Rochester or Pancake, for 2 seats. " +
         "A product Forge does not have is refused with the choices Forge offers. `event` in the answer has the product and pod as Forge set them up. " +
         "`ai` gives that many of the seats to Forge's AI, which needs no one to join or ready. `aiSeats` in the answer names each AI and its deck. " +
         "With `copilot` the host watches that seat for forge_copilot_view, and tells each player in the lobby so in chat. A session that hosts with `copilot` takes no seat in that game: forge_connect to it and forge_copilot_view with a seat there are refused. " +
@@ -38,6 +39,10 @@ export function registerHostTools(tool: RegisterTool, host: LobbyHost, decks: De
             format: z.enum(["draft", "sealed"]),
             set: z.string().min(1).optional().describe("A set code such as ISD: every pack is from this set"),
             cube: z.string().min(1).optional().describe("The name of a cube in Forge's res/draft folder, such as Best of Innistrad"),
+            variant: z
+              .enum(DRAFT_VARIANTS)
+              .optional()
+              .describe("With `cube` and 2 `seats`: a two-player draft in place of a booster draft. Both seats draw from one pack at a time. The forge-drafter skill has the rules of each"),
             pool: z.enum(EVENT_POOLS).optional().describe("For any other product: Forge's pool type, with `choose` for what Forge asks next. One of `set`, `cube` and `pool` is needed"),
             choose: z.array(z.string()).default([]).describe("With `pool`: an answer for each choice Forge then asks for, in order. For block: the block name, then the packs as A/B/C. For chaos: the theme. For cubecobra: the cube id"),
             pod: z.number().int().min(2).max(8).optional().describe("Drafters in the pod, AI drafters included, at least `seats`. Default: the size Forge recommends, usually 8"),
