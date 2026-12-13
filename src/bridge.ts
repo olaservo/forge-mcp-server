@@ -83,6 +83,8 @@ export class Bridge {
   }
 
   private notReachable(why: string): BridgeError {
+    // A model can send forge_connect and the call after it together
+    if (this.starting) return new BridgeError("The Forge bridge is still starting. Wait for the answer to forge_connect, then make this call again.");
     if (this.startError) return new BridgeError(`Forge bridge could not be started: ${this.startError}`);
     return new BridgeError(
       `Forge bridge not reachable at ${this.place} (${why}). ` +
