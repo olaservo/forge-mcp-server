@@ -4,6 +4,7 @@ import { createServer } from "node:net";
 import { networkInterfaces } from "node:os";
 import { delimiter } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { draftRules } from "./draft-rules.js";
 import { SETUP_HINT, bridgeJar as defaultBridgeJar, forgeJar, versionMismatch } from "./forge-paths.js";
 
 export interface HostSettings {
@@ -258,6 +259,7 @@ export class LobbyHost {
       // and without the flag it comes up and is told apart by its ready line.
       ...(settings.limited && !settings.event ? ["--limited"] : []),
       ...(settings.event ? eventArgs(settings.event) : []),
+      ...(settings.event?.variant !== undefined ? ["--rules", draftRules(settings.event.variant)] : []),
       ...(access ? ["--copilot", access.seat, "--copilot-port", String(copilotPort)] : []),
       "--exit-with-parent",
     ];
