@@ -367,6 +367,8 @@ const CardText = z.record(z.string(), z.string()).nullish();
 export const PackView = Draft.extend({
   pack: z.array(DraftCard).nullish(),
   waiting: bool,
+  /** In a two-player draft: whether the card picked now is kept or burned, and whose the next pick is. */
+  thisPick: str,
   /** Packs waiting for the seat behind the one shown, when there are any. */
   queued: num,
   cardText: CardText,
@@ -376,7 +378,8 @@ export const PackView = Draft.extend({
 export const PoolView = Pool.extend({ cards: z.array(DraftCard).nullish(), cardText: CardText, counts: DraftTally.nullish() });
 /** What forge_draft_pick returns: the pick, then the pack view of what the seat is asked next, with the pool once it has arrived. */
 export const PickAnswer = PackView.extend({
-  picked: z.looseObject({ name: str, packNumber: num, pickNumber: num }).nullish(),
+  /** `burned` when the card went to nobody, in a two-player draft. */
+  picked: z.looseObject({ name: str, packNumber: num, pickNumber: num, burned: bool }).nullish(),
   pool: PoolView.nullish(),
   /** The pick named a pack that is no longer the one waiting, or named none, and was not sent. */
   stale: bool,

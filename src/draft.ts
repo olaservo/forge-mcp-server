@@ -1,4 +1,5 @@
 import type { Bridge } from "./bridge.js";
+import { burns, stepsOf, thisPick } from "./two-player.js";
 import { plainText } from "./view.js";
 
 type Json = Record<string, unknown>;
@@ -93,6 +94,8 @@ export class DraftMemory {
   private poolEvent: string | undefined;
   /** The draft event the bridge named last. A bridge that hosts two-player drafts names it, and 0.1.12 does not. */
   private draftEvent: string | undefined;
+  /** The order of picks when the lobby's event is a two-player draft. */
+  private steps: string | undefined;
   /** The latest pack seen waiting, as pack number times 100 plus pick number. */
   private lastPack = 0;
   /** Whether the bridge checks a pick's `at` with the pick, known once a draft answer of its has been read. Bridge 0.1.11. */
@@ -106,6 +109,17 @@ export class DraftMemory {
     this.poolEvent = undefined;
     this.lastPack = 0;
     this.pickCount = 0;
+  }
+
+  /** Takes from a status's lobby which draft this is. A draft answer does not say. A lobby that shows no event changes nothing. */
+  lobby(lobby: unknown): void {
+    const event = (lobby as { event?: { product?: unknown } | null } | null | undefined)?.event;
+    if (event) this.steps = stepsOf(event.product);
+  }
+
+  /** Whether the card picked at that place in a pack was burned. */
+  burned(pickNumber: unknown): boolean {
+    return burns(this.steps, pickNumber);
   }
 
   /** Rules text for the names not sent before, or for every name with `all`. Adds them to `told`. */
@@ -161,6 +175,8 @@ export class DraftMemory {
       view.at = packAt(draft)!;
       view.packNumber = draft.packNumber;
       view.pickNumber = draft.pickNumber;
+      const what = thisPick(this.steps, draft.pickNumber);
+      if (what !== undefined) view.thisPick = what;
       if (typeof draft.secondsLeft === "number") view.secondsLeft = draft.secondsLeft;
       // The host counts the packs at each seat when any seat picks. The seat's own count includes the pack shown.
       // Two picks close together can deliver their counts out of order, so this can be a pack off either way.
@@ -262,18 +278,18 @@ export function draftFor(bridge: Bridge): DraftMemory {
  * After a pick: the draft as it stands once the next pack or the pool has arrived, or after `holdMs` with neither.
  * A pack that was queued for the seat arrives at once, so most picks are answered with the next pack.
  */
-export async function afterPick(bridge: Bridge, holdMs = PICK_HOLD_MS): Promise<{ draft: Json; revision?: number }> {
+export async function afterPick(bridge: Bridge, holdMs = PICK_HOLD_MS): Promise<{ draft: Json; revision?: number; lobby?: unknown }> {
   const deadline = Date.now() + holdMs;
-  let status = await bridge.get<{ revision?: number; draft?: Json }>("/wait", { since: -1, timeout: 1 });
+  let status = await bridge.get<{ revision?: number; draft?: Json; lobby?: unknown }>("/wait", { since: -1, timeout: 1 });
   for (;;) {
-    const now = { draft: status.draft ?? {}, revision: status.revision };
+    const now = { draft: status.draft ?? {}, revision: status.revision, lobby: status.lobby };
     // The pick cleared `pickPending`, so a pending pick is the next pack.
     if (now.draft.pickPending === true || now.draft.poolReceived === true) return now;
     const left = Math.ceil((deadline - Date.now()) / 1000);
     if (left <= 0) return now;
     const since = status.revision ?? -1;
-    status = await bridge.get<{ revision?: number; draft?: Json }>("/wait", { since, timeout: left });
+    status = await bridge.get<{ revision?: number; draft?: Json; lobby?: unknown }>("/wait", { since, timeout: left });
     // The bridge answers with an unchanged revision when its own timeout ran out.
-    if ((status.revision ?? since) <= since) return { draft: status.draft ?? {}, revision: status.revision };
+    if ((status.revision ?? since) <= since) return { draft: status.draft ?? {}, revision: status.revision, lobby: status.lobby };
   }
 }

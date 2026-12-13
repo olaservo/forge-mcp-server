@@ -260,7 +260,7 @@ export function registerTools(
       title: "Current draft pack",
       description:
         "The pack in front of us. A forge.your_move event of kind draft_pick and a forge_draft_pick answer carry the same, so call this only when you have neither. " +
-        "`packNumber` and `pickNumber` count from 1, and `at` names the pack: pass it to forge_draft_pick. `secondsLeft` is the pick clock when the host set one. `queued` is the host's last count of packs waiting for you behind this one, when there are any: other seats are waiting on your picks. It can be a pack off. `pack` has each card's name, mana cost, type, `pt` and its `rarity` unless Common. " +
+        "`packNumber` and `pickNumber` count from 1, and `at` names the pack: pass it to forge_draft_pick. `secondsLeft` is the pick clock when the host set one. `queued` is the host's last count of packs waiting for you behind this one, when there are any: other seats are waiting on your picks. It can be a pack off. `thisPick` is there in a two-player draft and says whether the card you pick now is kept or burned, and whose the next pick is. `pack` has each card's name, mana cost, type, `pt` and its `rarity` unless Common. " +
         "Rules text is in `cardText` under the card's name, and only for names this draft has not sent you yet: a pack that comes round again does not repeat it. `allText: true` sends every name's text again. " +
         "`drafted` counts your picks so far: by colour, creatures and other spells, lands, and the mana values of the spells in `curve`. `autoPicks` lists picks the host made for you when the clock ran out. " +
         "`waiting: true` means you have picked and the next pack has not arrived. `poolReceived: true` means the draft is over. `full: true` returns the bridge's own answer, with every card's printing and your pick list by name.",
@@ -274,7 +274,11 @@ export function registerTools(
     async ({ full, allText }) =>
       run(async () => {
         const draft = await bridge.get<Record<string, unknown>>("/draft/pack");
-        return full ? draft : draftFor(bridge).pack(draft, { commit: true, allText });
+        if (full) return draft;
+        const drafts = draftFor(bridge);
+        // Which draft it is stands in the lobby. Without it the pack is shown all the same.
+        drafts.lobby((await bridge.get<{ lobby?: unknown }>("/status").catch(() => undefined))?.lobby);
+        return drafts.pack(draft, { commit: true, allText });
       }),
   );
 
@@ -283,7 +287,7 @@ export function registerTools(
     {
       title: "Draft pick",
       description:
-        "Pick a card from the current pack by exact name (or its 0-based index in the pack). `picked` confirms the card. " +
+        "Pick a card from the current pack by exact name (or its 0-based index in the pack). `picked` confirms the card, with `burned: true` when it went to nobody, as some picks of a two-player draft do. " +
         "`at` is the `at` of the pack you chose from, and it is needed: a pick that names no pack is not sent. " +
         "If the pack you name is no longer the one waiting, because the clock ran out and the host picked for you, nothing is sent either. " +
         "Both answer `stale: true` with no `picked` and what is waiting now: the pack with its `at`, or `waiting: true` when the next pack has not come, in which case you are told when it arrives. " +
@@ -321,12 +325,14 @@ export function registerTools(
         const body = weak ? { card } : { card, at };
         const answer = await bridge.post<{ picked?: { name?: string }; packNumber?: number; pickNumber?: number; stale?: boolean }>("/draft/pick", body);
         if (answer.stale === true) return stale(await bridge.get<Record<string, unknown>>("/draft/pack"));
-        const picked = { name: answer.picked?.name, packNumber: answer.packNumber, pickNumber: answer.pickNumber };
+        const picked: Record<string, unknown> = { name: answer.picked?.name, packNumber: answer.packNumber, pickNumber: answer.pickNumber };
         // The seat picked from this pack, so it has read the event or the answer that showed it.
         drafts.saw(`pack:${answer.packNumber}:${answer.pickNumber}`);
         // The pick is made. What comes next is read on top of it, and a failed read does not fail the pick.
         try {
-          const { draft: next, revision } = await afterPick(bridge);
+          const { draft: next, revision, lobby } = await afterPick(bridge);
+          drafts.lobby(lobby);
+          if (drafts.burned(answer.pickNumber)) picked.burned = true;
           if (next.poolReceived === true) {
             return { picked, ...(weak && { weakCheck: true }), ...drafts.pack(next, { commit: true }), pool: drafts.pool(await bridge.get<Record<string, unknown>>("/draft/pool"), { commit: true }) };
           }
@@ -334,6 +340,7 @@ export function registerTools(
           const view = drafts.pack(pack, { commit: true });
           return { picked, ...(weak && { weakCheck: true }), ...view, ...(view.waiting === true && typeof revision === "number" && { revision }) };
         } catch {
+          if (drafts.burned(answer.pickNumber)) picked.burned = true;
           return { picked, ...(weak && { weakCheck: true }) };
         }
       }),

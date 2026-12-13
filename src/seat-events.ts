@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { EventLog, EventOccurrence } from "./event-log.js";
 import type { Status } from "./schemas.js";
+import { burns, stepsOf } from "./two-player.js";
 
 export const YOUR_MOVE = "forge.your_move";
 export const CHAT = "forge.chat";
@@ -55,7 +56,8 @@ export function pendingMove(status: SeatStatus, awaited?: number): Move | undefi
   }
   if (draft?.pickPending) {
     const clock = typeof draft.secondsLeft === "number" ? { secondsLeft: draft.secondsLeft } : {};
-    const prompt = `Pack ${draft.packNumber}, pick ${draft.pickNumber}` + ("secondsLeft" in clock ? `, ${clock.secondsLeft} s on the clock` : "");
+    const burn = burns(stepsOf(status.lobby?.event?.product), draft.pickNumber) ? ": burn a card" : "";
+    const prompt = `Pack ${draft.packNumber}, pick ${draft.pickNumber}${burn}` + ("secondsLeft" in clock ? `, ${clock.secondsLeft} s on the clock` : "");
     return { key: `draft_pick:${draft.packNumber}:${draft.pickNumber}`, data: { kind: "draft_pick", prompt, revision, ...clock } };
   }
   // The host can return the seat to the lobby as the game ends, so the result arrives with inGame false.
@@ -215,6 +217,7 @@ export const EVENT_TYPES = [
         at: { type: "string", description: "For kind draft_pick: names the pack. Pass it as `at` to forge_draft_pick." },
         packNumber: { type: "integer" },
         pickNumber: { type: "integer" },
+        thisPick: { type: "string", description: "In a two-player draft: whether the card you pick is kept or burned, and whose the next pick is" },
         pack: { type: "array", description: "For kind draft_pick: the cards to pick from" },
         queued: { type: "integer", description: "Packs waiting for the seat behind this one" },
         drafted: { type: "object", description: "Counts of the seat's picks so far" },

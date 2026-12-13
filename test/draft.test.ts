@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import { Bridge } from "../src/bridge.js";
 import { afterPick, draftFor, DraftMemory, manaValue, tally } from "../src/draft.js";
 import { EventLog, type EventOccurrence } from "../src/event-log.js";
-import { createSeat } from "../src/seat.js";
-import { MoveTracker } from "../src/seat-events.js";
+import { createSeat, eventView } from "../src/seat.js";
+import { MoveTracker, pendingMove } from "../src/seat-events.js";
+import { burns, stepsOf, thisPick } from "../src/two-player.js";
 import { memoryFor } from "../src/view.js";
 import { connect, fakeBridge } from "./helpers.js";
 
@@ -275,6 +276,71 @@ describe("forge_draft_pick", () => {
     const { bridge, calls } = fakeBridge({ "GET /wait": idle });
     expect(await afterPick(bridge, 60_000)).toEqual({ draft: idle.draft, revision: 5 });
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe("a two-player draft", () => {
+  const event = (product: string) => ({ event: { eventId: "e1", product } });
+  const pancake = event("Two-player draft, Pancake: Best of Innistrad");
+
+  it("knows which picks of a pack are kept and which are burned", () => {
+    const kinds = (product: string) => Array.from({ length: 15 }, (_, i) => thisPick(stepsOf(product), i + 1)?.slice(0, 4));
+    expect(kinds("Two-player draft, Pancake: A: B")).toEqual(["KEEP", "KEEP", "KEEP", "BURN", "BURN", "KEEP", "KEEP", ...Array<undefined>(8).fill(undefined)]);
+    expect(kinds("Two-player draft, Glimpse: Cube").filter(Boolean)).toEqual(Array(4).fill("KEEP"));
+    expect(kinds("Two-player draft, Double Rochester: Cube").filter(Boolean)).toEqual(Array(7).fill("KEEP"));
+    expect(kinds("Two-player draft, Rochester: Cube").filter(Boolean)).toEqual(Array(15).fill("KEEP"));
+    // Any other event, also one whose cube is named like a two-player draft.
+    for (const other of ["Custom Cube: Two-player draft, Pancake: x", "Two-player draft, Grid: Cube", "Two-player draft, constructor: x", undefined]) expect(stepsOf(other)).toBeUndefined();
+    expect(burns(undefined, 4)).toBe(false);
+    const steps = stepsOf("Two-player draft, Pancake: Cube");
+    expect([1, 2, 3, 4, 5, 6, 7].map((n) => thisPick(steps, n)!.split(". ").slice(-1)[0])).toEqual([
+      "Then the pack goes to the other seat.",
+      "Your next pick, from the same pack, is a keep.",
+      "Your next pick, from the same pack, is a burn.",
+      "Your next pick, from the same pack, is a burn.",
+      "Then the pack goes to the other seat.",
+      "Your next pick, from the same pack, is a keep.",
+      "It is the last pick from this pack.",
+    ]);
+  });
+
+  it("says so in the event, the pack and the answer to a pick", async () => {
+    const at = (n: number) => ({ ...named, at: `3:${n}`, pickNumber: n, pack: packCards.slice(0, 12 - n) });
+    const status = { revision: 7, lobby: pancake, draft: { ...at(4), pack: undefined } };
+    const { bridge } = fakeBridge({
+      "GET /status": status,
+      "GET /draft/pack": at(5),
+      "POST /draft/pick": { picked: { name: "Duress" }, packNumber: 3, pickNumber: 4 },
+      "GET /wait": { revision: 8, lobby: pancake, draft: { ...at(5), pack: undefined } },
+    });
+    expect(pendingMove(status as never)?.data.prompt).toBe("Pack 3, pick 4: burn a card, 120 s on the clock");
+    const client = await connect(bridge);
+    const shown = (await client.callTool({ name: "forge_draft_pack", arguments: {} })).structuredContent as Json;
+    expect(shown.thisPick).toMatch(/^BURN: .* Then the pack goes to the other seat\.$/);
+    const answer = (await client.callTool({ name: "forge_draft_pick", arguments: { card: "Duress", at: "3:4" } })).structuredContent as Json;
+    expect(answer.picked).toEqual({ name: "Duress", packNumber: 3, pickNumber: 4, burned: true });
+    expect(answer.thisPick).toMatch(/^BURN: /);
+    await client.close();
+    const seat = await eventView(bridge, memoryFor(bridge), { ...status, draft: at(5) } as never, { kind: "draft_pick" });
+    expect(seat?.thisPick).toMatch(/^BURN: /);
+  });
+
+  it("says nothing of it in the booster draft that follows, or when the status cannot be read", async () => {
+    const drafts = new DraftMemory();
+    drafts.lobby(pancake);
+    expect(drafts.pack(named, { commit: true }).thisPick).toMatch(/^KEEP: /);
+    // A lobby that shows no event, as while a client reconnects, does not change what the draft is.
+    drafts.lobby(undefined);
+    drafts.lobby({ event: null });
+    expect(drafts.pack(named, { commit: true }).thisPick).toBeDefined();
+    drafts.lobby(event("Custom Cube: Best of Innistrad"));
+    expect(drafts.pack(named, { commit: true })).not.toHaveProperty("thisPick");
+    const { bridge } = fakeBridge({ "GET /draft/pack": named });
+    const client = await connect(bridge);
+    const res = await client.callTool({ name: "forge_draft_pack", arguments: {} });
+    expect(res.isError).toBeFalsy();
+    expect(res.structuredContent).not.toHaveProperty("thisPick");
+    await client.close();
   });
 });
 

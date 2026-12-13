@@ -18,6 +18,7 @@ export async function eventView(bridge: Bridge, memory: SeatMemory, status: Seat
     const draft = await bridge.get<Record<string, unknown>>("/draft/pack");
     // The seat has picked since this status, or the next pack has come. The next status reports it.
     if (draft.pickPending !== true || draft.packNumber !== status.draft?.packNumber || draft.pickNumber !== status.draft?.pickNumber) return undefined;
+    drafts.lobby(status.lobby);
     return drafts.pack(draft, { commit: false });
   }
   if (data.kind === "deck") return { pool: drafts.pool(await bridge.get<Record<string, unknown>>("/draft/pool"), { commit: false }) };
