@@ -1,0 +1,141 @@
+{
+  "revision": 38,
+  "connection": {
+    "connected": true,
+    "host": "127.0.0.1",
+    "port": 33171,
+    "name": "FirstBot",
+    "reconnectState": "CONNECTED",
+    "closeReason": null
+  },
+  "lobby": {
+    "mySlot": 0,
+    "limitedMode": true,
+    "activeEventId": null,
+    "formatName": null,
+    "slots": [
+      {
+        "index": 0,
+        "type": "REMOTE",
+        "name": "FirstBot",
+        "ready": true,
+        "avatar": 0,
+        "team": 0,
+        "deckName": null,
+        "hasDeck": false
+      },
+      {
+        "index": 1,
+        "type": "REMOTE",
+        "name": "SecondBot",
+        "ready": true,
+        "avatar": 0,
+        "team": 1,
+        "deckName": null,
+        "hasDeck": false
+      }
+    ],
+    "event": {
+      "eventId": "e2aeb89f",
+      "format": "BOOSTER_DRAFT",
+      "phase": "DRAFTING",
+      "product": "Two-player draft, Solomon: Cube Tutor 720",
+      "podSize": 0,
+      "numRounds": 3,
+      "pickTimerSeconds": 0,
+      "participants": [
+        {
+          "name": "FirstBot",
+          "type": "HUMAN",
+          "seat": 0,
+          "lobbySlot": 0
+        },
+        {
+          "name": "SecondBot",
+          "type": "HUMAN",
+          "seat": 1,
+          "lobbySlot": 1
+        }
+      ],
+      "notice": "This lobby hosts a two-player draft on a web page, from the cube Cube Tutor 720. Solomon draft. 12 rounds of eight cards, face up. One seat splits the eight into two piles of any size, the other takes the pile it wants, and the first gets the other pile. The seat that splits changes with each round. It starts when 2 players have joined and readied. No deck is needed to ready."
+    }
+  },
+  "draft": {
+    "seatIndex": -1,
+    "packNumber": 0,
+    "pickNumber": 0,
+    "at": null,
+    "timerSeconds": 0,
+    "pickPending": false,
+    "packSize": 0,
+    "seatQueueDepths": [],
+    "picks": [],
+    "autoPicks": [],
+    "poolReceived": false,
+    "poolEventId": null,
+    "poolPath": null,
+    "eventId": null,
+    "awayDuringDraft": false
+  },
+  "table": {
+    "started": true,
+    "variant": "solomon",
+    "over": false,
+    "progress": "Round 11 of 12",
+    "at": "11:1",
+    "yourTurn": true,
+    "prompt": "Split the eight cards into two piles. Select the cards of pile 1, and the rest are pile 2. The other seat takes the pile it wants and you get the other."
+  },
+  "game": {
+    "inGame": false,
+    "finished": false,
+    "prompt": "",
+    "promptCount": 0,
+    "waiting": false,
+    "priorityPrompt": false,
+    "promptCard": null,
+    "buttons": {
+      "ok": "OK",
+      "okEnabled": false,
+      "cancel": "Cancel",
+      "cancelEnabled": false
+    },
+    "incorrectActions": 0,
+    "messages": [],
+    "messageCount": 0,
+    "logCount": 0,
+    "logStart": 0,
+    "gamesOpened": 0
+  },
+  "chat": [
+    {
+      "from": null,
+      "text": "SecondBot joined the lobby."
+    },
+    {
+      "from": null,
+      "text": "This lobby hosts a two-player draft on a web page, from the cube Cube Tutor 720. Solomon draft. 12 rounds of eight cards, face up. One seat splits the eight into two piles of any size, the other takes the pile it wants, and the first gets the other pile. The seat that splits changes with each round. It starts when 2 players have joined and readied. No deck is needed to ready."
+    },
+    {
+      "from": null,
+      "text": "Draft in a web browser at this address. It is for your seat only: http://127.0.0.1:33172/#82EHWHNR"
+    },
+    {
+      "from": null,
+      "text": "FirstBot is ready (1/2 players ready)"
+    },
+    {
+      "from": null,
+      "text": "SecondBot is ready (2/2 players ready)"
+    },
+    {
+      "from": null,
+      "text": "Every seat is ready. The draft starts in 3 seconds."
+    },
+    {
+      "from": null,
+      "text": "The draft has started. Seat 1 is FirstBot and seat 2 is SecondBot. Draft on the web page whose address the host sent you here."
+    }
+  ],
+  "chatCount": 7
+}

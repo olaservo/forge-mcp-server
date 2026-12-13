@@ -1,0 +1,138 @@
+{
+  "revision": 3,
+  "format": "Solomon",
+  "variant": "solomon",
+  "cube": "Cube Tutor 720",
+  "rules": "Solomon draft. 12 rounds of eight cards, face up. One seat splits the eight into two piles of any size, the other takes the pile it wants, and the first gets the other pile. The seat that splits changes with each round.",
+  "started": true,
+  "over": false,
+  "you": "FirstBot",
+  "opponent": "SecondBot",
+  "at": null,
+  "yourTurn": false,
+  "progress": "Round 1 of 12",
+  "prompt": "The other seat takes one of the piles. You get the other.",
+  "zones": [
+    {
+      "name": "Pile 1",
+      "size": 3,
+      "cards": [
+        {
+          "name": "Hypnotic Specter",
+          "set": "M10",
+          "collectorNumber": "100",
+          "rarity": "Rare",
+          "manaCost": "{1}{B}{B}",
+          "type": "Creature - Specter",
+          "colors": "B",
+          "power": "2",
+          "toughness": "2",
+          "oracle": "Flying\\nWhenever Hypnotic Specter deals damage to an opponent, that player discards a card at random."
+        },
+        {
+          "name": "Arc Lightning",
+          "set": "UGF",
+          "collectorNumber": "97",
+          "rarity": "Uncommon",
+          "manaCost": "{2}{R}",
+          "type": "Sorcery",
+          "colors": "R",
+          "power": null,
+          "toughness": null,
+          "oracle": "Arc Lightning deals 3 damage divided as you choose among one, two, or three targets."
+        },
+        {
+          "name": "Indrik Stomphowler",
+          "set": "DIS",
+          "collectorNumber": "86",
+          "rarity": "Uncommon",
+          "manaCost": "{4}{G}",
+          "type": "Creature - Beast",
+          "colors": "G",
+          "power": "4",
+          "toughness": "4",
+          "oracle": "When Indrik Stomphowler enters, destroy target artifact or enchantment."
+        }
+      ]
+    },
+    {
+      "name": "Pile 2",
+      "size": 5,
+      "cards": [
+        {
+          "name": "Glen Elendra Archmage",
+          "set": "UMA",
+          "collectorNumber": "58",
+          "rarity": "Rare",
+          "manaCost": "{3}{U}",
+          "type": "Creature - Faerie Wizard",
+          "colors": "U",
+          "power": "2",
+          "toughness": "2",
+          "oracle": "Flying\\n{U}, Sacrifice Glen Elendra Archmage: Counter target noncreature spell.\\nPersist (When this creature dies, if it had no -1/-1 counters on it, return it to the battlefield under its owner's control with a -1/-1 counter on it.)"
+        },
+        {
+          "name": "Grave Titan",
+          "set": "M12",
+          "collectorNumber": "98",
+          "rarity": "MythicRare",
+          "manaCost": "{4}{B}{B}",
+          "type": "Creature - Giant",
+          "colors": "B",
+          "power": "6",
+          "toughness": "6",
+          "oracle": "Deathtouch\\nWhenever Grave Titan enters or attacks, create two 2/2 black Zombie creature tokens."
+        },
+        {
+          "name": "Squee, Goblin Nabob",
+          "set": "MMA",
+          "collectorNumber": "130",
+          "rarity": "Rare",
+          "manaCost": "{2}{R}",
+          "type": "Legendary Creature - Goblin",
+          "colors": "R",
+          "power": "1",
+          "toughness": "1",
+          "oracle": "At the beginning of your upkeep, you may return Squee, Goblin Nabob from your graveyard to your hand."
+        },
+        {
+          "name": "Solemn Simulacrum",
+          "set": "M21",
+          "collectorNumber": "239",
+          "rarity": "Rare",
+          "manaCost": "{4}",
+          "type": "Artifact Creature - Golem",
+          "colors": "C",
+          "power": "2",
+          "toughness": "2",
+          "oracle": "When Solemn Simulacrum enters, you may search your library for a basic land card, put that card onto the battlefield tapped, then shuffle.\\nWhen Solemn Simulacrum dies, you may draw a card."
+        },
+        {
+          "name": "Devil's Play",
+          "set": "ISD",
+          "collectorNumber": "140",
+          "rarity": "Rare",
+          "manaCost": "{X}{R}",
+          "type": "Sorcery",
+          "colors": "R",
+          "power": null,
+          "toughness": null,
+          "oracle": "Devil's Play deals X damage to any target.\\nFlashback {X}{R}{R}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+        }
+      ]
+    }
+  ],
+  "moves": [],
+  "log": [
+    {
+      "round": "Round 1",
+      "you": true,
+      "text": "split: Hypnotic Specter, Arc Lightning, Indrik Stomphowler / Glen Elendra Archmage, Grave Titan, Squee, Goblin Nabob, Solemn Simulacrum, Devil's Play"
+    }
+  ],
+  "pool": [],
+  "opponentPool": [],
+  "opponentCount": 0,
+  "stale": true,
+  "problem": "It is not your turn."
+}

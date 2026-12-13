@@ -1,0 +1,1352 @@
+{
+  "revision": 26,
+  "format": "Solomon",
+  "variant": "solomon",
+  "cube": "Cube Tutor 720",
+  "rules": "Solomon draft. 12 rounds of eight cards, face up. One seat splits the eight into two piles of any size, the other takes the pile it wants, and the first gets the other pile. The seat that splits changes with each round.",
+  "started": true,
+  "over": true,
+  "you": "FirstBot",
+  "opponent": "SecondBot",
+  "at": null,
+  "yourTurn": false,
+  "log": [
+    {
+      "round": "Round 1",
+      "you": true,
+      "text": "split: Hypnotic Specter, Arc Lightning, Indrik Stomphowler / Glen Elendra Archmage, Grave Titan, Squee, Goblin Nabob, Solemn Simulacrum, Devil's Play"
+    },
+    {
+      "round": "Round 1",
+      "you": false,
+      "text": "took pile 1: Hypnotic Specter, Arc Lightning, Indrik Stomphowler"
+    },
+    {
+      "round": "Round 1",
+      "you": true,
+      "text": "got the other pile: Glen Elendra Archmage, Grave Titan, Squee, Goblin Nabob, Solemn Simulacrum, Devil's Play"
+    },
+    {
+      "round": "Round 2",
+      "you": false,
+      "text": "split: Tamiyo, the Moon Sage, Precursor Golem, Ancient Tomb / Boon Satyr, Deadbridge Goliath, Wall of Roots, Frantic Search, Raging Ravine"
+    },
+    {
+      "round": "Round 2",
+      "you": true,
+      "text": "took pile 1: Tamiyo, the Moon Sage, Precursor Golem, Ancient Tomb"
+    },
+    {
+      "round": "Round 2",
+      "you": false,
+      "text": "got the other pile: Boon Satyr, Deadbridge Goliath, Wall of Roots, Frantic Search, Raging Ravine"
+    },
+    {
+      "round": "Round 3",
+      "you": true,
+      "text": "split: Firedrinker Satyr, Grand Coliseum, Spikeshot Elder / Kiki-Jiki, Mirror Breaker, Zealous Conscripts, Angelic Destiny, Steppe Lynx, Reckless Charge"
+    },
+    {
+      "round": "Round 3",
+      "you": false,
+      "text": "took pile 1: Firedrinker Satyr, Grand Coliseum, Spikeshot Elder"
+    },
+    {
+      "round": "Round 3",
+      "you": true,
+      "text": "got the other pile: Kiki-Jiki, Mirror Breaker, Zealous Conscripts, Angelic Destiny, Steppe Lynx, Reckless Charge"
+    },
+    {
+      "round": "Round 4",
+      "you": false,
+      "text": "split: Vines of Vastwood, Sword of War and Peace, Ral Zarek / Wild Mongrel, Faith's Fetters, Ajani, Caller of the Pride, Cascade Bluffs, Daze"
+    },
+    {
+      "round": "Round 4",
+      "you": true,
+      "text": "took pile 1: Vines of Vastwood, Sword of War and Peace, Ral Zarek"
+    },
+    {
+      "round": "Round 4",
+      "you": false,
+      "text": "got the other pile: Wild Mongrel, Faith's Fetters, Ajani, Caller of the Pride, Cascade Bluffs, Daze"
+    },
+    {
+      "round": "Round 5",
+      "you": true,
+      "text": "split: Mana Leak, Counterspell, Detention Sphere / Phyrexian Metamorph, Verdant Catacombs, Slagstorm, Putrid Leech, Vampire Nighthawk"
+    },
+    {
+      "round": "Round 5",
+      "you": false,
+      "text": "took pile 1: Mana Leak, Counterspell, Detention Sphere"
+    },
+    {
+      "round": "Round 5",
+      "you": true,
+      "text": "got the other pile: Phyrexian Metamorph, Verdant Catacombs, Slagstorm, Putrid Leech, Vampire Nighthawk"
+    },
+    {
+      "round": "Round 6",
+      "you": false,
+      "text": "split: Siege-Gang Commander, Stormblood Berserker, Chandra, the Firebrand / Kird Ape, Flooded Strand, Pact of Negation, Ink-Eyes, Servant of Oni, Keiga, the Tide Star"
+    },
+    {
+      "round": "Round 6",
+      "you": true,
+      "text": "took pile 1: Siege-Gang Commander, Stormblood Berserker, Chandra, the Firebrand"
+    },
+    {
+      "round": "Round 6",
+      "you": false,
+      "text": "got the other pile: Kird Ape, Flooded Strand, Pact of Negation, Ink-Eyes, Servant of Oni, Keiga, the Tide Star"
+    },
+    {
+      "round": "Round 7",
+      "you": true,
+      "text": "split: Elspeth, Sun's Champion, Sphere of the Suns, Jace, Architect of Thought / Harrow, Staggershock, Sower of Temptation, Demonic Tutor, Search for Tomorrow"
+    },
+    {
+      "round": "Round 7",
+      "you": false,
+      "text": "took pile 1: Elspeth, Sun's Champion, Sphere of the Suns, Jace, Architect of Thought"
+    },
+    {
+      "round": "Round 7",
+      "you": true,
+      "text": "got the other pile: Harrow, Staggershock, Sower of Temptation, Demonic Tutor, Search for Tomorrow"
+    },
+    {
+      "round": "Round 8",
+      "you": false,
+      "text": "split: Tragic Slip, Abrupt Decay, Hellspark Elemental / Firebolt, Acidic Slime, Aether Vial, Ranger of Eos, Razormane Masticore"
+    },
+    {
+      "round": "Round 8",
+      "you": true,
+      "text": "took pile 1: Tragic Slip, Abrupt Decay, Hellspark Elemental"
+    },
+    {
+      "round": "Round 8",
+      "you": false,
+      "text": "got the other pile: Firebolt, Acidic Slime, Aether Vial, Ranger of Eos, Razormane Masticore"
+    },
+    {
+      "round": "Round 9",
+      "you": true,
+      "text": "split: Ancestral Vision, Kozilek, Butcher of Truth, Shriekmaw / Cursed Scroll, Mox Pearl, Ankh of Mishra, Thrun, the Last Troll, Channel"
+    },
+    {
+      "round": "Round 9",
+      "you": false,
+      "text": "took pile 1: Ancestral Vision, Kozilek, Butcher of Truth, Shriekmaw"
+    },
+    {
+      "round": "Round 9",
+      "you": true,
+      "text": "got the other pile: Cursed Scroll, Mox Pearl, Ankh of Mishra, Thrun, the Last Troll, Channel"
+    },
+    {
+      "round": "Round 10",
+      "you": false,
+      "text": "split: Regrowth, Godless Shrine, Stonecloaker / Crumbling Necropolis, Molten-Tail Masticore, Volcanic Island, Memory Lapse, Damnation"
+    },
+    {
+      "round": "Round 10",
+      "you": true,
+      "text": "took pile 1: Regrowth, Godless Shrine, Stonecloaker"
+    },
+    {
+      "round": "Round 10",
+      "you": false,
+      "text": "got the other pile: Crumbling Necropolis, Molten-Tail Masticore, Volcanic Island, Memory Lapse, Damnation"
+    },
+    {
+      "round": "Round 11",
+      "you": true,
+      "text": "split: Sea Gate Oracle, Isolated Chapel, Kitchen Finks / Coalition Relic, Selesnya Signet, Thirst for Knowledge, Savage Lands, Sword of Feast and Famine"
+    },
+    {
+      "round": "Round 11",
+      "you": false,
+      "text": "took pile 1: Sea Gate Oracle, Isolated Chapel, Kitchen Finks"
+    },
+    {
+      "round": "Round 11",
+      "you": true,
+      "text": "got the other pile: Coalition Relic, Selesnya Signet, Thirst for Knowledge, Savage Lands, Sword of Feast and Famine"
+    },
+    {
+      "round": "Round 12",
+      "you": false,
+      "text": "split: Tombstalker, Triskelion, Oracle of Mul Daya / Sword of Light and Shadow, Day of Judgment, Gatekeeper of Malakir, Compulsive Research, Oblivion Ring"
+    },
+    {
+      "round": "Round 12",
+      "you": true,
+      "text": "took pile 1: Tombstalker, Triskelion, Oracle of Mul Daya"
+    },
+    {
+      "round": "Round 12",
+      "you": false,
+      "text": "got the other pile: Sword of Light and Shadow, Day of Judgment, Gatekeeper of Malakir, Compulsive Research, Oblivion Ring"
+    }
+  ],
+  "pool": [
+    {
+      "name": "Glen Elendra Archmage",
+      "set": "UMA",
+      "collectorNumber": "58",
+      "rarity": "Rare",
+      "manaCost": "{3}{U}",
+      "type": "Creature - Faerie Wizard",
+      "colors": "U",
+      "power": "2",
+      "toughness": "2",
+      "oracle": "Flying\\n{U}, Sacrifice Glen Elendra Archmage: Counter target noncreature spell.\\nPersist (When this creature dies, if it had no -1/-1 counters on it, return it to the battlefield under its owner's control with a -1/-1 counter on it.)"
+    },
+    {
+      "name": "Grave Titan",
+      "set": "M12",
+      "collectorNumber": "98",
+      "rarity": "MythicRare",
+      "manaCost": "{4}{B}{B}",
+      "type": "Creature - Giant",
+      "colors": "B",
+      "power": "6",
+      "toughness": "6",
+      "oracle": "Deathtouch\\nWhenever Grave Titan enters or attacks, create two 2/2 black Zombie creature tokens."
+    },
+    {
+      "name": "Squee, Goblin Nabob",
+      "set": "MMA",
+      "collectorNumber": "130",
+      "rarity": "Rare",
+      "manaCost": "{2}{R}",
+      "type": "Legendary Creature - Goblin",
+      "colors": "R",
+      "power": "1",
+      "toughness": "1",
+      "oracle": "At the beginning of your upkeep, you may return Squee, Goblin Nabob from your graveyard to your hand."
+    },
+    {
+      "name": "Solemn Simulacrum",
+      "set": "M21",
+      "collectorNumber": "239",
+      "rarity": "Rare",
+      "manaCost": "{4}",
+      "type": "Artifact Creature - Golem",
+      "colors": "C",
+      "power": "2",
+      "toughness": "2",
+      "oracle": "When Solemn Simulacrum enters, you may search your library for a basic land card, put that card onto the battlefield tapped, then shuffle.\\nWhen Solemn Simulacrum dies, you may draw a card."
+    },
+    {
+      "name": "Devil's Play",
+      "set": "ISD",
+      "collectorNumber": "140",
+      "rarity": "Rare",
+      "manaCost": "{X}{R}",
+      "type": "Sorcery",
+      "colors": "R",
+      "power": null,
+      "toughness": null,
+      "oracle": "Devil's Play deals X damage to any target.\\nFlashback {X}{R}{R}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    {
+      "name": "Tamiyo, the Moon Sage",
+      "set": "AVR",
+      "collectorNumber": "79",
+      "rarity": "MythicRare",
+      "manaCost": "{3}{U}{U}",
+      "type": "Legendary Planeswalker - Tamiyo",
+      "colors": "U",
+      "power": null,
+      "toughness": null,
+      "oracle": "[+1]: Tap target permanent. It doesn't untap during its controller's next untap step.\\n[-2]: Draw a card for each tapped creature target player controls.\\n[-8]: You get an emblem with \"You have no maximum hand size\" and \"Whenever a card is put into your graveyard from anywhere, you may return it to your hand.\""
+    },
+    {
+      "name": "Precursor Golem",
+      "set": "MM2",
+      "collectorNumber": "225",
+      "rarity": "Rare",
+      "manaCost": "{5}",
+      "type": "Artifact Creature - Golem",
+      "colors": "C",
+      "power": "3",
+      "toughness": "3",
+      "oracle": "When Precursor Golem enters, create two 3/3 colorless Golem artifact creature tokens.\\nWhenever a player casts an instant or sorcery spell that targets only a single Golem, that player copies that spell for each other Golem that spell could target. Each copy targets a different one of those Golems."
+    },
+    {
+      "name": "Ancient Tomb",
+      "set": "UMA",
+      "collectorNumber": "236",
+      "rarity": "Rare",
+      "manaCost": "no cost",
+      "type": "Land",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "{T}: Add {C}{C}. Ancient Tomb deals 2 damage to you."
+    },
+    {
+      "name": "Kiki-Jiki, Mirror Breaker",
+      "set": "IMA",
+      "collectorNumber": "136",
+      "rarity": "MythicRare",
+      "manaCost": "{2}{R}{R}{R}",
+      "type": "Legendary Creature - Goblin Shaman",
+      "colors": "R",
+      "power": "2",
+      "toughness": "2",
+      "oracle": "Haste\\n{T}: Create a token that's a copy of target nonlegendary creature you control, except it has haste. Sacrifice it at the beginning of the next end step."
+    },
+    {
+      "name": "Zealous Conscripts",
+      "set": "MM3",
+      "collectorNumber": "116",
+      "rarity": "Rare",
+      "manaCost": "{4}{R}",
+      "type": "Creature - Human Warrior",
+      "colors": "R",
+      "power": "3",
+      "toughness": "3",
+      "oracle": "Haste\\nWhen Zealous Conscripts enters, gain control of target permanent until end of turn. Untap that permanent. It gains haste until end of turn."
+    },
+    {
+      "name": "Angelic Destiny",
+      "set": "M12",
+      "collectorNumber": "3",
+      "rarity": "MythicRare",
+      "manaCost": "{2}{W}{W}",
+      "type": "Enchantment - Aura",
+      "colors": "W",
+      "power": null,
+      "toughness": null,
+      "oracle": "Enchant creature\\nEnchanted creature gets +4/+4, has flying and first strike, and is an Angel in addition to its other types.\\nWhen enchanted creature dies, return Angelic Destiny to its owner's hand."
+    },
+    {
+      "name": "Steppe Lynx",
+      "set": "ZEN",
+      "collectorNumber": "36",
+      "rarity": "Common",
+      "manaCost": "{W}",
+      "type": "Creature - Cat",
+      "colors": "W",
+      "power": "0",
+      "toughness": "1",
+      "oracle": "Landfall — Whenever a land you control enters, Steppe Lynx gets +2/+2 until end of turn."
+    },
+    {
+      "name": "Reckless Charge",
+      "set": "MH1",
+      "collectorNumber": "144",
+      "rarity": "Common",
+      "manaCost": "{R}",
+      "type": "Sorcery",
+      "colors": "R",
+      "power": null,
+      "toughness": null,
+      "oracle": "Target creature gets +3/+0 and gains haste until end of turn.\\nFlashback {2}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    {
+      "name": "Vines of Vastwood",
+      "set": "MM2",
+      "collectorNumber": "168",
+      "rarity": "Common",
+      "manaCost": "{G}",
+      "type": "Instant",
+      "colors": "G",
+      "power": null,
+      "toughness": null,
+      "oracle": "Kicker {G} (You may pay an additional {G} as you cast this spell.)\\nTarget creature can't be the target of spells or abilities your opponents control this turn. If this spell was kicked, that creature gets +4/+4 until end of turn."
+    },
+    {
+      "name": "Sword of War and Peace",
+      "set": "2XM",
+      "collectorNumber": "300",
+      "rarity": "MythicRare",
+      "manaCost": "{3}",
+      "type": "Artifact - Equipment",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "Equipped creature gets +2/+2 and has protection from red and from white.\\nWhenever equipped creature deals combat damage to a player, Sword of War and Peace deals damage to that player equal to the number of cards in their hand and you gain 1 life for each card in your hand.\\nEquip {2}"
+    },
+    {
+      "name": "Ral Zarek",
+      "set": "DGM",
+      "collectorNumber": "94",
+      "rarity": "MythicRare",
+      "manaCost": "{2}{U}{R}",
+      "type": "Legendary Planeswalker - Ral",
+      "colors": "UR",
+      "power": null,
+      "toughness": null,
+      "oracle": "[+1]: Tap target permanent, then untap another target permanent.\\n[-2]: Ral Zarek deals 3 damage to any target.\\n[-7]: Flip five coins. Take an extra turn after this one for each coin that comes up heads."
+    },
+    {
+      "name": "Phyrexian Metamorph",
+      "set": "2XM",
+      "collectorNumber": "61",
+      "rarity": "Rare",
+      "manaCost": "{3}{U/P}",
+      "type": "Artifact Creature - Phyrexian Shapeshifter",
+      "colors": "U",
+      "power": "0",
+      "toughness": "0",
+      "oracle": "({U/P} can be paid with either {U} or 2 life.)\\nYou may have Phyrexian Metamorph enter as a copy of any artifact or creature on the battlefield, except it's an artifact in addition to its other types."
+    },
+    {
+      "name": "Verdant Catacombs",
+      "set": "MH2",
+      "collectorNumber": "260",
+      "rarity": "Rare",
+      "manaCost": "no cost",
+      "type": "Land",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "{T}, Pay 1 life, Sacrifice Verdant Catacombs: Search your library for a Swamp or Forest card, put it onto the battlefield, then shuffle."
+    },
+    {
+      "name": "Slagstorm",
+      "set": "MBS",
+      "collectorNumber": "75",
+      "rarity": "Rare",
+      "manaCost": "{1}{R}{R}",
+      "type": "Sorcery",
+      "colors": "R",
+      "power": null,
+      "toughness": null,
+      "oracle": "Choose one —\\n• Slagstorm deals 3 damage to each creature.\\n• Slagstorm deals 3 damage to each player."
+    },
+    {
+      "name": "Putrid Leech",
+      "set": "ARB",
+      "collectorNumber": "95",
+      "rarity": "Common",
+      "manaCost": "{B}{G}",
+      "type": "Creature - Zombie Leech",
+      "colors": "BG",
+      "power": "2",
+      "toughness": "2",
+      "oracle": "Pay 2 life: Putrid Leech gets +2/+2 until end of turn. Activate only once each turn."
+    },
+    {
+      "name": "Vampire Nighthawk",
+      "set": "MM3",
+      "collectorNumber": "87",
+      "rarity": "Uncommon",
+      "manaCost": "{1}{B}{B}",
+      "type": "Creature - Vampire Shaman",
+      "colors": "B",
+      "power": "2",
+      "toughness": "3",
+      "oracle": "Flying, deathtouch, lifelink"
+    },
+    {
+      "name": "Siege-Gang Commander",
+      "set": "DOM",
+      "collectorNumber": "143",
+      "rarity": "Rare",
+      "manaCost": "{3}{R}{R}",
+      "type": "Creature - Goblin",
+      "colors": "R",
+      "power": "2",
+      "toughness": "2",
+      "oracle": "When Siege-Gang Commander enters, create three 1/1 red Goblin creature tokens.\\n{1}{R}, Sacrifice a Goblin: Siege-Gang Commander deals 2 damage to any target."
+    },
+    {
+      "name": "Stormblood Berserker",
+      "set": "MM2",
+      "collectorNumber": "130",
+      "rarity": "Uncommon",
+      "manaCost": "{1}{R}",
+      "type": "Creature - Human Berserker",
+      "colors": "R",
+      "power": "1",
+      "toughness": "1",
+      "oracle": "Bloodthirst 2 (If an opponent was dealt damage this turn, this creature enters with two +1/+1 counters on it.)\\nMenace (This creature can't be blocked except by two or more creatures.)"
+    },
+    {
+      "name": "Chandra, the Firebrand",
+      "set": "M13",
+      "collectorNumber": "123",
+      "rarity": "MythicRare",
+      "manaCost": "{3}{R}",
+      "type": "Legendary Planeswalker - Chandra",
+      "colors": "R",
+      "power": null,
+      "toughness": null,
+      "oracle": "[+1]: Chandra, the Firebrand deals 1 damage to any target.\\n[-2]: When you cast your next instant or sorcery spell this turn, copy that spell. You may choose new targets for the copy.\\n[-6]: Chandra, the Firebrand deals 6 damage to each of up to six targets."
+    },
+    {
+      "name": "Harrow",
+      "set": "TPR",
+      "collectorNumber": "172",
+      "rarity": "Common",
+      "manaCost": "{2}{G}",
+      "type": "Instant",
+      "colors": "G",
+      "power": null,
+      "toughness": null,
+      "oracle": "As an additional cost to cast this spell, sacrifice a land.\\nSearch your library for up to two basic land cards, put them onto the battlefield, then shuffle."
+    },
+    {
+      "name": "Staggershock",
+      "set": "IMA",
+      "collectorNumber": "147",
+      "rarity": "Uncommon",
+      "manaCost": "{2}{R}",
+      "type": "Instant",
+      "colors": "R",
+      "power": null,
+      "toughness": null,
+      "oracle": "Staggershock deals 2 damage to any target.\\nRebound (If you cast this spell from your hand, exile it as it resolves. At the beginning of your next upkeep, you may cast this card from exile without paying its mana cost.)"
+    },
+    {
+      "name": "Sower of Temptation",
+      "set": "LRW",
+      "collectorNumber": "88",
+      "rarity": "Rare",
+      "manaCost": "{2}{U}{U}",
+      "type": "Creature - Faerie Wizard",
+      "colors": "U",
+      "power": "2",
+      "toughness": "2",
+      "oracle": "Flying\\nWhen Sower of Temptation enters, gain control of target creature for as long as Sower of Temptation remains on the battlefield."
+    },
+    {
+      "name": "Demonic Tutor",
+      "set": "STA",
+      "collectorNumber": "27",
+      "rarity": "MythicRare",
+      "manaCost": "{1}{B}",
+      "type": "Sorcery",
+      "colors": "B",
+      "power": null,
+      "toughness": null,
+      "oracle": "Search your library for a card, put that card into your hand, then shuffle."
+    },
+    {
+      "name": "Search for Tomorrow",
+      "set": "IMA",
+      "collectorNumber": "185",
+      "rarity": "Common",
+      "manaCost": "{2}{G}",
+      "type": "Sorcery",
+      "colors": "G",
+      "power": null,
+      "toughness": null,
+      "oracle": "Search your library for a basic land card, put it onto the battlefield, then shuffle.\\nSuspend 2—{G} (Rather than cast this card from your hand, you may pay {G} and exile it with two time counters on it. At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost.)"
+    },
+    {
+      "name": "Tragic Slip",
+      "set": "EMA",
+      "collectorNumber": "109",
+      "rarity": "Common",
+      "manaCost": "{B}",
+      "type": "Instant",
+      "colors": "B",
+      "power": null,
+      "toughness": null,
+      "oracle": "Target creature gets -1/-1 until end of turn.\\nMorbid — That creature gets -13/-13 until end of turn instead if a creature died this turn."
+    },
+    {
+      "name": "Abrupt Decay",
+      "set": "MM3",
+      "collectorNumber": "146",
+      "rarity": "Rare",
+      "manaCost": "{B}{G}",
+      "type": "Instant",
+      "colors": "BG",
+      "power": null,
+      "toughness": null,
+      "oracle": "This spell can't be countered.\\nDestroy target nonland permanent with mana value 3 or less."
+    },
+    {
+      "name": "Hellspark Elemental",
+      "set": "CFX",
+      "collectorNumber": "65",
+      "rarity": "Uncommon",
+      "manaCost": "{1}{R}",
+      "type": "Creature - Elemental",
+      "colors": "R",
+      "power": "3",
+      "toughness": "1",
+      "oracle": "Trample, haste\\nAt the beginning of the end step, sacrifice Hellspark Elemental.\\nUnearth {1}{R} ({1}{R}: Return this card from your graveyard to the battlefield. It gains haste. Exile it at the beginning of the next end step or if it would leave the battlefield. Unearth only as a sorcery.)"
+    },
+    {
+      "name": "Cursed Scroll",
+      "set": "TPR",
+      "collectorNumber": "220",
+      "rarity": "MythicRare",
+      "manaCost": "{1}",
+      "type": "Artifact",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "{3}, {T}: Choose a card name, then reveal a card at random from your hand. If that card has the chosen name, Cursed Scroll deals 2 damage to any target."
+    },
+    {
+      "name": "Mox Pearl",
+      "set": "VMA",
+      "collectorNumber": "7",
+      "rarity": "Special",
+      "manaCost": "{0}",
+      "type": "Artifact",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "{T}: Add {W}."
+    },
+    {
+      "name": "Ankh of Mishra",
+      "set": "VMA",
+      "collectorNumber": "263",
+      "rarity": "Rare",
+      "manaCost": "{2}",
+      "type": "Artifact",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "Whenever a land enters, Ankh of Mishra deals 2 damage to that land's controller."
+    },
+    {
+      "name": "Thrun, the Last Troll",
+      "set": "MBS",
+      "collectorNumber": "92",
+      "rarity": "MythicRare",
+      "manaCost": "{2}{G}{G}",
+      "type": "Legendary Creature - Troll Shaman",
+      "colors": "G",
+      "power": "4",
+      "toughness": "4",
+      "oracle": "This spell can't be countered.\\nHexproof (This creature can't be the target of spells or abilities your opponents control.)\\n{1}{G}: Regenerate Thrun, the Last Troll."
+    },
+    {
+      "name": "Channel",
+      "set": "STA",
+      "collectorNumber": "50",
+      "rarity": "MythicRare",
+      "manaCost": "{G}{G}",
+      "type": "Sorcery",
+      "colors": "G",
+      "power": null,
+      "toughness": null,
+      "oracle": "Until end of turn, any time you could activate a mana ability, you may pay 1 life. If you do, add {C}."
+    },
+    {
+      "name": "Regrowth",
+      "set": "STA",
+      "collectorNumber": "56",
+      "rarity": "Rare",
+      "manaCost": "{1}{G}",
+      "type": "Sorcery",
+      "colors": "G",
+      "power": null,
+      "toughness": null,
+      "oracle": "Return target card from your graveyard to your hand."
+    },
+    {
+      "name": "Godless Shrine",
+      "set": "RNA",
+      "collectorNumber": "248",
+      "rarity": "Rare",
+      "manaCost": "no cost",
+      "type": "Land - Plains Swamp",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "({T}: Add {W} or {B}.)\\nAs Godless Shrine enters, you may pay 2 life. If you don't, it enters tapped."
+    },
+    {
+      "name": "Stonecloaker",
+      "set": "PLC",
+      "collectorNumber": "19",
+      "rarity": "Uncommon",
+      "manaCost": "{2}{W}",
+      "type": "Creature - Gargoyle",
+      "colors": "W",
+      "power": "3",
+      "toughness": "2",
+      "oracle": "Flash\\nFlying\\nWhen Stonecloaker enters, return a creature you control to its owner's hand.\\nWhen Stonecloaker enters, exile target card from a graveyard."
+    },
+    {
+      "name": "Coalition Relic",
+      "set": "A25",
+      "collectorNumber": "223",
+      "rarity": "Rare",
+      "manaCost": "{3}",
+      "type": "Artifact",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "{T}: Add one mana of any color.\\n{T}: Put a charge counter on Coalition Relic.\\nAt the beginning of your first main phase, remove all charge counters from Coalition Relic. Add one mana of any color for each charge counter removed this way."
+    },
+    {
+      "name": "Selesnya Signet",
+      "set": "MM3",
+      "collectorNumber": "226",
+      "rarity": "Uncommon",
+      "manaCost": "{2}",
+      "type": "Artifact",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "{1}, {T}: Add {G}{W}."
+    },
+    {
+      "name": "Thirst for Knowledge",
+      "set": "2XM",
+      "collectorNumber": "71",
+      "rarity": "Uncommon",
+      "manaCost": "{2}{U}",
+      "type": "Instant",
+      "colors": "U",
+      "power": null,
+      "toughness": null,
+      "oracle": "Draw three cards. Then discard two cards unless you discard an artifact card."
+    },
+    {
+      "name": "Savage Lands",
+      "set": "MM3",
+      "collectorNumber": "243",
+      "rarity": "Uncommon",
+      "manaCost": "no cost",
+      "type": "Land",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "Savage Lands enters tapped.\\n{T}: Add {B}, {R}, or {G}."
+    },
+    {
+      "name": "Sword of Feast and Famine",
+      "set": "2XM",
+      "collectorNumber": "296",
+      "rarity": "MythicRare",
+      "manaCost": "{3}",
+      "type": "Artifact - Equipment",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "Equipped creature gets +2/+2 and has protection from black and from green.\\nWhenever equipped creature deals combat damage to a player, that player discards a card and you untap all lands you control.\\nEquip {2}"
+    },
+    {
+      "name": "Tombstalker",
+      "set": "MMA",
+      "collectorNumber": "102",
+      "rarity": "Rare",
+      "manaCost": "{6}{B}{B}",
+      "type": "Creature - Demon",
+      "colors": "B",
+      "power": "5",
+      "toughness": "5",
+      "oracle": "Flying\\nDelve (Each card you exile from your graveyard while casting this spell pays for {1}.)"
+    },
+    {
+      "name": "Triskelion",
+      "set": "M11",
+      "collectorNumber": "218",
+      "rarity": "Rare",
+      "manaCost": "{6}",
+      "type": "Artifact Creature - Construct",
+      "colors": "C",
+      "power": "1",
+      "toughness": "1",
+      "oracle": "Triskelion enters with three +1/+1 counters on it.\\nRemove a +1/+1 counter from Triskelion: It deals 1 damage to any target."
+    },
+    {
+      "name": "Oracle of Mul Daya",
+      "set": "ZEN",
+      "collectorNumber": "172",
+      "rarity": "Rare",
+      "manaCost": "{3}{G}",
+      "type": "Creature - Elf Shaman",
+      "colors": "G",
+      "power": "2",
+      "toughness": "2",
+      "oracle": "You may play an additional land on each of your turns.\\nPlay with the top card of your library revealed.\\nYou may play lands from the top of your library."
+    }
+  ],
+  "opponentPool": [
+    {
+      "name": "Hypnotic Specter",
+      "set": "M10",
+      "collectorNumber": "100",
+      "rarity": "Rare",
+      "manaCost": "{1}{B}{B}",
+      "type": "Creature - Specter",
+      "colors": "B",
+      "power": "2",
+      "toughness": "2",
+      "oracle": "Flying\\nWhenever Hypnotic Specter deals damage to an opponent, that player discards a card at random."
+    },
+    {
+      "name": "Arc Lightning",
+      "set": "UGF",
+      "collectorNumber": "97",
+      "rarity": "Uncommon",
+      "manaCost": "{2}{R}",
+      "type": "Sorcery",
+      "colors": "R",
+      "power": null,
+      "toughness": null,
+      "oracle": "Arc Lightning deals 3 damage divided as you choose among one, two, or three targets."
+    },
+    {
+      "name": "Indrik Stomphowler",
+      "set": "DIS",
+      "collectorNumber": "86",
+      "rarity": "Uncommon",
+      "manaCost": "{4}{G}",
+      "type": "Creature - Beast",
+      "colors": "G",
+      "power": "4",
+      "toughness": "4",
+      "oracle": "When Indrik Stomphowler enters, destroy target artifact or enchantment."
+    },
+    {
+      "name": "Boon Satyr",
+      "set": "THS",
+      "collectorNumber": "152",
+      "rarity": "Rare",
+      "manaCost": "{1}{G}{G}",
+      "type": "Enchantment Creature - Satyr",
+      "colors": "G",
+      "power": "4",
+      "toughness": "2",
+      "oracle": "Flash\\nBestow {3}{G}{G} (If you cast this card for its bestow cost, it's an Aura spell with enchant creature. It becomes a creature again if it's not attached.)\\nEnchanted creature gets +4/+2."
+    },
+    {
+      "name": "Deadbridge Goliath",
+      "set": "RTR",
+      "collectorNumber": "120",
+      "rarity": "Rare",
+      "manaCost": "{2}{G}{G}",
+      "type": "Creature - Insect",
+      "colors": "G",
+      "power": "5",
+      "toughness": "5",
+      "oracle": "Scavenge {4}{G}{G} ({4}{G}{G}, Exile this card from your graveyard: Put a number of +1/+1 counters equal to this card's power on target creature. Scavenge only as a sorcery.)"
+    },
+    {
+      "name": "Wall of Roots",
+      "set": "IMA",
+      "collectorNumber": "190",
+      "rarity": "Common",
+      "manaCost": "{1}{G}",
+      "type": "Creature - Plant Wall",
+      "colors": "G",
+      "power": "0",
+      "toughness": "5",
+      "oracle": "Defender\\nPut a -0/-1 counter on Wall of Roots: Add {G}. Activate only once each turn."
+    },
+    {
+      "name": "Frantic Search",
+      "set": "UMA",
+      "collectorNumber": "57",
+      "rarity": "Common",
+      "manaCost": "{2}{U}",
+      "type": "Instant",
+      "colors": "U",
+      "power": null,
+      "toughness": null,
+      "oracle": "Draw two cards, then discard two cards. Untap up to three lands."
+    },
+    {
+      "name": "Raging Ravine",
+      "set": "UMA",
+      "collectorNumber": "249",
+      "rarity": "Rare",
+      "manaCost": "no cost",
+      "type": "Land",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "This land enters tapped.\\n{T}: Add {R} or {G}.\\n{2}{R}{G}: Until end of turn, this land becomes a 3/3 red and green Elemental creature with \"Whenever this creature attacks, put a +1/+1 counter on it.\" It's still a land."
+    },
+    {
+      "name": "Firedrinker Satyr",
+      "set": "THS",
+      "collectorNumber": "122",
+      "rarity": "Rare",
+      "manaCost": "{R}",
+      "type": "Creature - Satyr Shaman",
+      "colors": "R",
+      "power": "2",
+      "toughness": "1",
+      "oracle": "Whenever Firedrinker Satyr is dealt damage, it deals that much damage to you.\\n{1}{R}: Firedrinker Satyr gets +1/+0 until end of turn and deals 1 damage to you."
+    },
+    {
+      "name": "Grand Coliseum",
+      "set": "VMA",
+      "collectorNumber": "298",
+      "rarity": "Rare",
+      "manaCost": "no cost",
+      "type": "Land",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "Grand Coliseum enters tapped.\\n{T}: Add {C}.\\n{T}: Add one mana of any color. Grand Coliseum deals 1 damage to you."
+    },
+    {
+      "name": "Spikeshot Elder",
+      "set": "MM2",
+      "collectorNumber": "127",
+      "rarity": "Rare",
+      "manaCost": "{R}",
+      "type": "Creature - Goblin Shaman",
+      "colors": "R",
+      "power": "1",
+      "toughness": "1",
+      "oracle": "{1}{R}{R}: Spikeshot Elder deals damage equal to its power to any target."
+    },
+    {
+      "name": "Wild Mongrel",
+      "set": "UMA",
+      "collectorNumber": "194",
+      "rarity": "Common",
+      "manaCost": "{1}{G}",
+      "type": "Creature - Dog",
+      "colors": "G",
+      "power": "2",
+      "toughness": "2",
+      "oracle": "Discard a card: Wild Mongrel gets +1/+1 and becomes the color of your choice until end of turn."
+    },
+    {
+      "name": "Faith's Fetters",
+      "set": "M21",
+      "collectorNumber": "17",
+      "rarity": "Uncommon",
+      "manaCost": "{3}{W}",
+      "type": "Enchantment - Aura",
+      "colors": "W",
+      "power": null,
+      "toughness": null,
+      "oracle": "Enchant permanent\\nWhen Faith's Fetters enters, you gain 4 life.\\nEnchanted permanent can't attack or block, and its activated abilities can't be activated unless they're mana abilities."
+    },
+    {
+      "name": "Ajani, Caller of the Pride",
+      "set": "M14",
+      "collectorNumber": "1",
+      "rarity": "MythicRare",
+      "manaCost": "{1}{W}{W}",
+      "type": "Legendary Planeswalker - Ajani",
+      "colors": "W",
+      "power": null,
+      "toughness": null,
+      "oracle": "[+1]: Put a +1/+1 counter on up to one target creature.\\n[-3]: Target creature gains flying and double strike until end of turn.\\n[-8]: Create X 2/2 white Cat creature tokens, where X is your life total."
+    },
+    {
+      "name": "Cascade Bluffs",
+      "set": "2XM",
+      "collectorNumber": "313",
+      "rarity": "Rare",
+      "manaCost": "no cost",
+      "type": "Land",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "{T}: Add {C}.\\n{U/R}, {T}: Add {U}{U}, {U}{R}, or {R}{R}."
+    },
+    {
+      "name": "Daze",
+      "set": "MP2",
+      "collectorNumber": "12",
+      "rarity": "Special",
+      "manaCost": "{1}{U}",
+      "type": "Instant",
+      "colors": "U",
+      "power": null,
+      "toughness": null,
+      "oracle": "You may return an Island you control to its owner's hand rather than pay this spell's mana cost.\\nCounter target spell unless its controller pays {1}."
+    },
+    {
+      "name": "Mana Leak",
+      "set": "IMA",
+      "collectorNumber": "66",
+      "rarity": "Common",
+      "manaCost": "{1}{U}",
+      "type": "Instant",
+      "colors": "U",
+      "power": null,
+      "toughness": null,
+      "oracle": "Counter target spell unless its controller pays {3}."
+    },
+    {
+      "name": "Counterspell",
+      "set": "MH2",
+      "collectorNumber": "267",
+      "rarity": "Uncommon",
+      "manaCost": "{U}{U}",
+      "type": "Instant",
+      "colors": "U",
+      "power": null,
+      "toughness": null,
+      "oracle": "Counter target spell."
+    },
+    {
+      "name": "Detention Sphere",
+      "set": "RTR",
+      "collectorNumber": "155",
+      "rarity": "Rare",
+      "manaCost": "{1}{W}{U}",
+      "type": "Enchantment",
+      "colors": "WU",
+      "power": null,
+      "toughness": null,
+      "oracle": "When Detention Sphere enters, you may exile target nonland permanent not named Detention Sphere and all other permanents with the same name as that permanent.\\nWhen Detention Sphere leaves the battlefield, return the exiled cards to the battlefield under their owner's control."
+    },
+    {
+      "name": "Kird Ape",
+      "set": "EMA",
+      "collectorNumber": "137",
+      "rarity": "Common",
+      "manaCost": "{R}",
+      "type": "Creature - Ape",
+      "colors": "R",
+      "power": "1",
+      "toughness": "1",
+      "oracle": "Kird Ape gets +1/+2 as long as you control a Forest."
+    },
+    {
+      "name": "Flooded Strand",
+      "set": "EXP",
+      "collectorNumber": "16",
+      "rarity": "MythicRare",
+      "manaCost": "no cost",
+      "type": "Land",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "{T}, Pay 1 life, Sacrifice Flooded Strand: Search your library for a Plains or Island card, put it onto the battlefield, then shuffle."
+    },
+    {
+      "name": "Pact of Negation",
+      "set": "AKR",
+      "collectorNumber": "73",
+      "rarity": "Rare",
+      "manaCost": "{0}",
+      "type": "Instant",
+      "colors": "U",
+      "power": null,
+      "toughness": null,
+      "oracle": "Counter target spell.\\nAt the beginning of your next upkeep, pay {3}{U}{U}. If you don't, you lose the game."
+    },
+    {
+      "name": "Ink-Eyes, Servant of Oni",
+      "set": "PCA",
+      "collectorNumber": "33",
+      "rarity": "Rare",
+      "manaCost": "{4}{B}{B}",
+      "type": "Legendary Creature - Rat Ninja",
+      "colors": "B",
+      "power": "5",
+      "toughness": "4",
+      "oracle": "Ninjutsu {3}{B}{B} ({3}{B}{B}, Return an unblocked attacker you control to hand: Put this card onto the battlefield from your hand tapped and attacking.)\\nWhenever Ink-Eyes, Servant of Oni deals combat damage to a player, you may put target creature card from that player's graveyard onto the battlefield under your control.\\n{1}{B}: Regenerate Ink-Eyes."
+    },
+    {
+      "name": "Keiga, the Tide Star",
+      "set": "MMA",
+      "collectorNumber": "48",
+      "rarity": "MythicRare",
+      "manaCost": "{5}{U}",
+      "type": "Legendary Creature - Dragon Spirit",
+      "colors": "U",
+      "power": "5",
+      "toughness": "5",
+      "oracle": "Flying\\nWhen Keiga, the Tide Star dies, gain control of target creature."
+    },
+    {
+      "name": "Elspeth, Sun's Champion",
+      "set": "THS",
+      "collectorNumber": "9",
+      "rarity": "MythicRare",
+      "manaCost": "{4}{W}{W}",
+      "type": "Legendary Planeswalker - Elspeth",
+      "colors": "W",
+      "power": null,
+      "toughness": null,
+      "oracle": "[+1]: Create three 1/1 white Soldier creature tokens.\\n[-3]: Destroy all creatures with power 4 or greater.\\n[-7]: You get an emblem with \"Creatures you control get +2/+2 and have flying.\""
+    },
+    {
+      "name": "Sphere of the Suns",
+      "set": "MM2",
+      "collectorNumber": "231",
+      "rarity": "Common",
+      "manaCost": "{2}",
+      "type": "Artifact",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "Sphere of the Suns enters tapped and with three charge counters on it.\\n{T}, Remove a charge counter from Sphere of the Suns: Add one mana of any color."
+    },
+    {
+      "name": "Jace, Architect of Thought",
+      "set": "RTR",
+      "collectorNumber": "44",
+      "rarity": "MythicRare",
+      "manaCost": "{2}{U}{U}",
+      "type": "Legendary Planeswalker - Jace",
+      "colors": "U",
+      "power": null,
+      "toughness": null,
+      "oracle": "[+1]: Until your next turn, whenever a creature an opponent controls attacks, it gets -1/-0 until end of turn.\\n[-2]: Reveal the top three cards of your library. An opponent separates those cards into two piles. Put one pile into your hand and the other on the bottom of your library in any order.\\n[-8]: For each player, search that player's library for a nonland card and exile it, then that player shuffles. You may cast those cards without paying their mana costs."
+    },
+    {
+      "name": "Firebolt",
+      "set": "MH1",
+      "collectorNumber": "122",
+      "rarity": "Uncommon",
+      "manaCost": "{R}",
+      "type": "Sorcery",
+      "colors": "R",
+      "power": null,
+      "toughness": null,
+      "oracle": "Firebolt deals 2 damage to any target.\\nFlashback {4}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    {
+      "name": "Acidic Slime",
+      "set": "M13",
+      "collectorNumber": "159",
+      "rarity": "Uncommon",
+      "manaCost": "{3}{G}{G}",
+      "type": "Creature - Ooze",
+      "colors": "G",
+      "power": "2",
+      "toughness": "2",
+      "oracle": "Deathtouch (Any amount of damage this deals to a creature is enough to destroy it.)\\nWhen Acidic Slime enters, destroy target artifact, enchantment, or land."
+    },
+    {
+      "name": "Aether Vial",
+      "set": "IMA",
+      "collectorNumber": "212",
+      "rarity": "Rare",
+      "manaCost": "{1}",
+      "type": "Artifact",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "At the beginning of your upkeep, you may put a charge counter on Aether Vial.\\n{T}: You may put a creature card with mana value equal to the number of charge counters on Aether Vial from your hand onto the battlefield."
+    },
+    {
+      "name": "Ranger of Eos",
+      "set": "MM3",
+      "collectorNumber": "19",
+      "rarity": "Rare",
+      "manaCost": "{3}{W}",
+      "type": "Creature - Human Soldier Ranger",
+      "colors": "W",
+      "power": "3",
+      "toughness": "2",
+      "oracle": "When Ranger of Eos enters, you may search your library for up to two creature cards with mana value 1 or less, reveal them, put them into your hand, then shuffle."
+    },
+    {
+      "name": "Razormane Masticore",
+      "set": "10E",
+      "collectorNumber": "340",
+      "rarity": "Rare",
+      "manaCost": "{5}",
+      "type": "Artifact Creature - Masticore",
+      "colors": "C",
+      "power": "5",
+      "toughness": "5",
+      "oracle": "First strike (This creature deals combat damage before creatures without first strike.)\\nAt the beginning of your upkeep, sacrifice Razormane Masticore unless you discard a card.\\nAt the beginning of your draw step, you may have Razormane Masticore deal 3 damage to target creature."
+    },
+    {
+      "name": "Ancestral Vision",
+      "set": "IMA",
+      "collectorNumber": "42",
+      "rarity": "Rare",
+      "manaCost": "no cost",
+      "type": "Sorcery",
+      "colors": "U",
+      "power": null,
+      "toughness": null,
+      "oracle": "Suspend 4—{U} (Rather than cast this card from your hand, pay {U} and exile it with four time counters on it. At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost.)\\nTarget player draws three cards."
+    },
+    {
+      "name": "Kozilek, Butcher of Truth",
+      "set": "UMA",
+      "collectorNumber": "6",
+      "rarity": "MythicRare",
+      "manaCost": "{10}",
+      "type": "Legendary Creature - Eldrazi",
+      "colors": "C",
+      "power": "12",
+      "toughness": "12",
+      "oracle": "When you cast this spell, draw four cards.\\nAnnihilator 4 (Whenever this creature attacks, defending player sacrifices four permanents.)\\nWhen Kozilek, Butcher of Truth is put into a graveyard from anywhere, its owner shuffles their graveyard into their library."
+    },
+    {
+      "name": "Shriekmaw",
+      "set": "UMA",
+      "collectorNumber": "113",
+      "rarity": "Uncommon",
+      "manaCost": "{4}{B}",
+      "type": "Creature - Elemental",
+      "colors": "B",
+      "power": "3",
+      "toughness": "2",
+      "oracle": "Fear (This creature can't be blocked except by artifact creatures and/or black creatures.)\\nWhen Shriekmaw enters, destroy target nonartifact, nonblack creature.\\nEvoke {1}{B} (You may cast this spell for its evoke cost. If you do, it's sacrificed when it enters.)"
+    },
+    {
+      "name": "Crumbling Necropolis",
+      "set": "MM3",
+      "collectorNumber": "233",
+      "rarity": "Uncommon",
+      "manaCost": "no cost",
+      "type": "Land",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "Crumbling Necropolis enters tapped.\\n{T}: Add {U}, {B}, or {R}."
+    },
+    {
+      "name": "Molten-Tail Masticore",
+      "set": "SOM",
+      "collectorNumber": "177",
+      "rarity": "MythicRare",
+      "manaCost": "{4}",
+      "type": "Artifact Creature - Masticore",
+      "colors": "C",
+      "power": "4",
+      "toughness": "4",
+      "oracle": "At the beginning of your upkeep, sacrifice Molten-Tail Masticore unless you discard a card.\\n{4}, Exile a creature card from your graveyard: Molten-Tail Masticore deals 4 damage to any target.\\n{2}: Regenerate Molten-Tail Masticore."
+    },
+    {
+      "name": "Volcanic Island",
+      "set": "VMA",
+      "collectorNumber": "324",
+      "rarity": "Rare",
+      "manaCost": "no cost",
+      "type": "Land - Island Mountain",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "({T}: Add {U} or {R}.)"
+    },
+    {
+      "name": "Memory Lapse",
+      "set": "STA",
+      "collectorNumber": "16",
+      "rarity": "Rare",
+      "manaCost": "{1}{U}",
+      "type": "Instant",
+      "colors": "U",
+      "power": null,
+      "toughness": null,
+      "oracle": "Counter target spell. If that spell is countered this way, put it on top of its owner's library instead of into that player's graveyard."
+    },
+    {
+      "name": "Damnation",
+      "set": "MP2",
+      "collectorNumber": "39",
+      "rarity": "Special",
+      "manaCost": "{2}{B}{B}",
+      "type": "Sorcery",
+      "colors": "B",
+      "power": null,
+      "toughness": null,
+      "oracle": "Destroy all creatures. They can't be regenerated."
+    },
+    {
+      "name": "Sea Gate Oracle",
+      "set": "MM3",
+      "collectorNumber": "48",
+      "rarity": "Common",
+      "manaCost": "{2}{U}",
+      "type": "Creature - Human Wizard",
+      "colors": "U",
+      "power": "1",
+      "toughness": "3",
+      "oracle": "When Sea Gate Oracle enters, look at the top two cards of your library. Put one of them into your hand and the other on the bottom of your library."
+    },
+    {
+      "name": "Isolated Chapel",
+      "set": "DOM",
+      "collectorNumber": "241",
+      "rarity": "Rare",
+      "manaCost": "no cost",
+      "type": "Land",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "Isolated Chapel enters tapped unless you control a Plains or a Swamp.\\n{T}: Add {W} or {B}."
+    },
+    {
+      "name": "Kitchen Finks",
+      "set": "UMA",
+      "collectorNumber": "216",
+      "rarity": "Uncommon",
+      "manaCost": "{1}{G/W}{G/W}",
+      "type": "Creature - Ouphe",
+      "colors": "GW",
+      "power": "3",
+      "toughness": "2",
+      "oracle": "When Kitchen Finks enters, you gain 2 life.\\nPersist (When this creature dies, if it had no -1/-1 counters on it, return it to the battlefield under its owner's control with a -1/-1 counter on it.)"
+    },
+    {
+      "name": "Sword of Light and Shadow",
+      "set": "2XM",
+      "collectorNumber": "298",
+      "rarity": "MythicRare",
+      "manaCost": "{3}",
+      "type": "Artifact - Equipment",
+      "colors": "C",
+      "power": null,
+      "toughness": null,
+      "oracle": "Equipped creature gets +2/+2 and has protection from white and from black.\\nWhenever equipped creature deals combat damage to a player, you gain 3 life and you may return up to one target creature card from your graveyard to your hand.\\nEquip {2}"
+    },
+    {
+      "name": "Day of Judgment",
+      "set": "STA",
+      "collectorNumber": "2",
+      "rarity": "MythicRare",
+      "manaCost": "{2}{W}{W}",
+      "type": "Sorcery",
+      "colors": "W",
+      "power": null,
+      "toughness": null,
+      "oracle": "Destroy all creatures."
+    },
+    {
+      "name": "Gatekeeper of Malakir",
+      "set": "ZEN",
+      "collectorNumber": "89",
+      "rarity": "Uncommon",
+      "manaCost": "{B}{B}",
+      "type": "Creature - Vampire Warrior",
+      "colors": "B",
+      "power": "2",
+      "toughness": "2",
+      "oracle": "Kicker {B} (You may pay an additional {B} as you cast this spell.)\\nWhen Gatekeeper of Malakir enters, if it was kicked, target player sacrifices a creature."
+    },
+    {
+      "name": "Compulsive Research",
+      "set": "STA",
+      "collectorNumber": "14",
+      "rarity": "Rare",
+      "manaCost": "{2}{U}",
+      "type": "Sorcery",
+      "colors": "U",
+      "power": null,
+      "toughness": null,
+      "oracle": "Target player draws three cards. Then that player discards two cards unless they discard a land card."
+    },
+    {
+      "name": "Oblivion Ring",
+      "set": "MM2",
+      "collectorNumber": "29",
+      "rarity": "Uncommon",
+      "manaCost": "{2}{W}",
+      "type": "Enchantment",
+      "colors": "W",
+      "power": null,
+      "toughness": null,
+      "oracle": "When Oblivion Ring enters, exile another target nonland permanent.\\nWhen Oblivion Ring leaves the battlefield, return the exiled card to the battlefield under its owner's control."
+    }
+  ],
+  "opponentCount": 48
+}

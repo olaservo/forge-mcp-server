@@ -9,7 +9,7 @@ import { StatusWatcher } from "./watcher.js";
 
 /**
  * What `forge.your_move` carries besides its summary. For a pick, the pack as forge_draft_pack returns it. For a
- * pool, what forge_draft_pool returns. For an ask in a game, what forge_game_act would return for it, with the
+ * move at a draft table, what forge_draft_table returns. For a pool, what forge_draft_pool returns. For an ask in a game, what forge_game_act would return for it, with the
  * board once the game has begun. For the end of a game with sideboarding open, the sideboard.
  */
 export async function eventView(bridge: Bridge, memory: SeatMemory, status: SeatStatus, data: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
@@ -20,6 +20,13 @@ export async function eventView(bridge: Bridge, memory: SeatMemory, status: Seat
     if (draft.pickPending !== true || draft.packNumber !== status.draft?.packNumber || draft.pickNumber !== status.draft?.pickNumber) return undefined;
     drafts.lobby(status.lobby);
     return drafts.pack(draft, { commit: false });
+  }
+  if (data.kind === "draft_move") {
+    const state = await bridge.get<Record<string, unknown>>("/table");
+    // The seat has moved since this status.
+    if (state.at !== status.table?.at) return undefined;
+    const { prompt: _same, ...view } = drafts.table(state, { commit: false });
+    return view;
   }
   if (data.kind === "deck") return { pool: drafts.pool(await bridge.get<Record<string, unknown>>("/draft/pool"), { commit: false }) };
   if (data.kind === "game_over") {

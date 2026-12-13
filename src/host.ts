@@ -26,7 +26,10 @@ export interface HostSettings {
 export const EVENT_POOLS = ["full", "block", "fantasy", "cube", "chaos", "cubecobra", "prerelease"] as const;
 
 /** The two-player drafts the host deals from a cube, one pack at a time. */
-export const DRAFT_VARIANTS = ["rochester", "glimpse", "double-rochester", "pancake"] as const;
+export const PACK_VARIANTS = ["rochester", "glimpse", "double-rochester", "pancake"] as const;
+/** The two-player drafts the host deals from a cube to a table, which a person plays on a web page and a seat with forge_draft_move. */
+export const TABLE_VARIANTS = ["grid", "winston", "winchester", "solomon", "backdraft", "glide", "twisted", "shared-sealed"] as const;
+export const DRAFT_VARIANTS = [...PACK_VARIANTS, ...TABLE_VARIANTS] as const;
 
 /** A draft or sealed event, named the way Forge's event setup asks for it. */
 export interface EventSettings {
@@ -35,7 +38,7 @@ export interface EventSettings {
   set?: string;
   /** The name of a cube in Forge's `res/draft`. */
   cube?: string;
-  /** With `cube`: a two-player draft from one pack at a time in place of a booster draft. */
+  /** With `cube`: a two-player draft in place of a booster draft. */
   variant?: (typeof DRAFT_VARIANTS)[number];
   /** For the other products: Forge's pool type, with `choose` answering what Forge then asks. */
   pool?: (typeof EVENT_POOLS)[number];
@@ -201,7 +204,10 @@ export class LobbyHost {
       if (event.variant !== undefined) {
         if (event.format !== "draft" || event.cube === undefined) return Promise.reject(new Error("forge_host takes `variant` with a draft from a `cube`: a two-player draft is dealt from the cube."));
         if ((event.choose ?? []).length > 0) return Promise.reject(new Error("forge_host takes no `choose` with a `variant`: the cube is the whole product of a two-player draft."));
-        if (settings.seats !== 2 || (event.pod !== undefined && event.pod !== 2)) return Promise.reject(new Error(`forge_host with the variant ${event.variant} takes 2 seats, of which one can be an AI seat.`));
+        if (settings.seats !== 2 || (event.pod !== undefined && event.pod !== 2)) return Promise.reject(new Error(`forge_host with the variant ${event.variant} takes 2 seats.`));
+        const table = (TABLE_VARIANTS as readonly string[]).includes(event.variant);
+        if (table && ai > 0) return Promise.reject(new Error(`forge_host with the variant ${event.variant} takes no AI seat: Forge's AI drafts from packs alone.`));
+        if (table && (event.timer ?? 0) > 0) return Promise.reject(new Error(`forge_host takes no \`timer\` with a \`variant\`: a ${event.variant} draft has no clock.`));
         // Forge's pick names a card and no place in the pack, and the same pack comes back to a seat. So a pick that
         // arrives after the clock's would be taken as the seat's next pick from it.
         if ((event.timer ?? 0) > 0) return Promise.reject(new Error("forge_host takes no `timer` with a `variant`: the same pack comes back to a seat, and a pick that reaches the host after its clock has picked is taken as the seat's next pick from it."));

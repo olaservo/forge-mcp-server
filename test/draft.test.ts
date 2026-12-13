@@ -344,6 +344,120 @@ describe("a two-player draft", () => {
   });
 });
 
+describe("a draft table", () => {
+  const card = (name: string, more: Json = {}) => ({ name, set: "ISD", rarity: "Common", manaCost: "{1}{G}", type: "Creature - Wolf", colors: "G", power: "2", toughness: "2", oracle: `${name} text`, ...more });
+  const base = { revision: 4, format: "Winston", variant: "winston", cube: "C", rules: "Winston draft. 90 cards.", started: true, over: false, you: "A", opponent: "B" };
+  /** The seat at pile 1 of three, with one card drafted and one of the other seat's seen. */
+  const turn = {
+    ...base,
+    at: "3:1",
+    yourTurn: true,
+    progress: "Turn 3, 80 cards in the stock",
+    prompt: "You are at pile 1. Take it or pass it.",
+    zones: [{ name: "Pile 1", size: 2, cards: [card("Wolf"), card("Bear", { oracle: "" })] }, { name: "Pile 2", size: 1 }, { name: "Stock", size: 80 }],
+    moves: [{ action: "take", does: "Take pile 1: Wolf, Bear" }, { action: "pass", does: "Add a card" }],
+    log: [{ round: "Turn 1", you: true, text: "took pile 1: Elk" }, { round: "Turn 2", you: false, text: "took pile 3, 2 cards" }],
+    pool: [card("Elk")],
+    opponentPool: [],
+    opponentCount: 2,
+  };
+  const waiting = { ...turn, at: null, yourTurn: false, zones: turn.zones.slice(1), moves: [] };
+  const summary = (state: Json) => ({ started: true, variant: "winston", over: state.over, progress: state.progress, at: state.at, yourTurn: state.yourTurn, prompt: state.prompt });
+  const idle = { pickPending: false, poolReceived: false, packNumber: 0 };
+
+  it("asks the seat to move when it is its turn, once per turn", () => {
+    const status = (state: Json) => ({ revision: 9, draft: idle, table: summary(state) }) as never;
+    const log = new EventLog();
+    const moves = new MoveTracker(log);
+    expect(moves.observe(status(turn))?.data).toEqual({ kind: "draft_move", prompt: "Turn 3, 80 cards in the stock. You are at pile 1. Take it or pass it.", revision: 9 });
+    expect(moves.observe(status(turn))).toBeUndefined();
+    expect(moves.observe(status({ ...turn, at: "3:2" }))).toBeDefined();
+    expect(pendingMove(status(waiting))).toBeUndefined();
+    // A seat whose ready flag is down is not asked for it while the draft runs, and is before it starts.
+    const unready = { mySlot: 0, limitedMode: true, slots: [{ index: 0, name: "A", ready: false }] };
+    expect(pendingMove({ revision: 9, draft: idle, lobby: unready, table: summary(waiting) } as never)).toBeUndefined();
+    expect(pendingMove({ revision: 9, draft: idle, lobby: unready, table: { started: false } } as never)?.data.kind).toBe("lobby");
+  });
+
+  it("shows the table, with text once per name and the record since the last view", () => {
+    const drafts = new DraftMemory();
+    const view = drafts.table(turn, { commit: true });
+    expect(view).toEqual({
+      format: "Winston",
+      at: "3:1",
+      progress: turn.progress,
+      prompt: turn.prompt,
+      zones: [
+        { name: "Pile 1", size: 2, cards: [{ name: "Wolf", manaCost: "{1}{G}", type: "Creature - Wolf", pt: "2/2" }, { name: "Bear", manaCost: "{1}{G}", type: "Creature - Wolf", pt: "2/2" }] },
+        { name: "Pile 2", size: 1, faceDown: true },
+        { name: "Stock", size: 80, faceDown: true },
+      ],
+      moves: turn.moves,
+      cardText: { Wolf: "Wolf text" },
+      since: ["Turn 1: you took pile 1: Elk", "Turn 2: B took pile 3, 2 cards"],
+      drafted: { count: 1, colors: { G: 1 }, creatures: 1, other: 0, curve: { "2": 1 } },
+      opponentDrafted: { count: 2, colors: {}, creatures: 0, other: 0, unknown: 2, curve: {} },
+    });
+    const again = drafts.table(turn, { commit: true });
+    expect(again).not.toHaveProperty("cardText");
+    expect(again).not.toHaveProperty("since");
+    expect(drafts.table(turn, { commit: true, allText: true }).cardText).toEqual({ Wolf: "Wolf text" });
+    // Before its first move the seat is sent the rules. A shorter record is another draft, so the text goes again.
+    const first = drafts.table({ ...turn, at: "1:1", log: [], pool: [], opponentCount: 0 }, { commit: true });
+    expect(first).toMatchObject({ rules: base.rules, cardText: { Wolf: "Wolf text" } });
+    expect(first).not.toHaveProperty("drafted");
+    expect(new DraftMemory().table({ ...base, started: false, revision: 1 }, { commit: true })).toEqual({ started: false, format: "Winston", rules: base.rules });
+  });
+
+  it("names a big zone's cards alone once they were sent, keeps empty places, and lists the pool a move costs", () => {
+    const drafts = new DraftMemory();
+    const cards = Array.from({ length: 30 }, (_, i) => card(`Card ${i}`));
+    const shared = { ...turn, zones: [{ name: "Shared pool", size: 30, cards }], moves: [{ action: "buy", does: "", from: "Shared pool", min: 1, max: 1, give: 3 }] };
+    const zone = (view: Json) => (view.zones as Json[])[0];
+    expect(zone(drafts.table(shared, { commit: true })).cards).toHaveLength(30);
+    const later = drafts.table({ ...shared, zones: [{ name: "Shared pool", size: 29, cards: [...cards.slice(2), card("New")] }] }, { commit: true });
+    expect(names(zone(later).cards)).toEqual(["New"]);
+    expect(zone(later).sentBefore).toHaveLength(28);
+    expect(later.pool).toEqual(["Elk"]);
+    expect(zone(drafts.table({ ...turn, zones: [{ name: "Row 1", size: 1, cards: [null, card("Wolf"), null] }] }, { commit: true })).cards).toEqual([null, expect.objectContaining({ name: "Wolf" }), null]);
+  });
+
+  it("carries the table in the event, and takes a move as proof the seat read it", async () => {
+    const { bridge, calls } = fakeBridge({ "GET /table": turn, "POST /table/act": { ...waiting, stale: true, problem: "It is not your turn." } });
+    const status = { revision: 9, draft: idle, table: summary(turn) } as never;
+    const seen = await eventView(bridge, memoryFor(bridge), status, { kind: "draft_move" });
+    expect(seen).toMatchObject({ at: "3:1", cardText: { Wolf: "Wolf text" } });
+    expect(seen).not.toHaveProperty("prompt");
+    expect(await eventView(bridge, memoryFor(bridge), { revision: 9, table: summary({ ...turn, at: "2:1" }) } as never, { kind: "draft_move" })).toBeUndefined();
+    const client = await connect(bridge);
+    const stale = (await client.callTool({ name: "forge_draft_move", arguments: { action: "take", at: "3:1" } })).structuredContent as Json;
+    expect(stale).toMatchObject({ stale: true, problem: "It is not your turn.", waiting: true });
+    expect(stale).not.toHaveProperty("since");
+    expect(calls.find((c) => c.path === "/table/act")?.body).toEqual({ action: "take", at: "3:1" });
+    expect((await client.callTool({ name: "forge_draft_table", arguments: {} })).structuredContent).not.toHaveProperty("cardText");
+    const full = await client.callTool({ name: "forge_draft_table", arguments: { full: true } });
+    expect(full.structuredContent, JSON.stringify(full.content)).toHaveProperty("log");
+    await client.close();
+  });
+
+  it("answers a move with the seat's next turn, with waiting, or with the pool", async () => {
+    const answer = async (next: Json, draft: Json = idle) => {
+      const { bridge, calls } = fakeBridge({ "POST /table/act": next, "GET /table": next, "GET /wait": { revision: 12, draft, table: summary(next) }, "GET /draft/pool": pool });
+      const client = await connect(bridge);
+      const res = await client.callTool({ name: "forge_draft_move", arguments: { action: "split", at: "3:1", cards: ["Wolf"], give: ["Elk"] } });
+      await client.close();
+      expect(calls[0].body).toEqual({ action: "split", at: "3:1", cards: ["Wolf"], give: ["Elk"] });
+      return res.structuredContent as Json;
+    };
+    const next = await answer({ ...turn, at: "3:2" });
+    expect(next.at).toBe("3:2");
+    expect(next).not.toHaveProperty("revision");
+    expect(await answer(waiting)).toMatchObject({ waiting: true, revision: 12 });
+    const { zones: _zones, moves: _moves, prompt: _prompt, progress: _progress, ...rest } = waiting;
+    expect(await answer({ ...rest, over: true }, { ...idle, poolReceived: true })).toMatchObject({ over: true, pool: { poolReceived: true, size: 45 } });
+  });
+});
+
 describe("forge_draft_pick with at", () => {
   const idle = { revision: 5, draft: { pickPending: false, poolReceived: false, at: null, picks: ["Shock"] } };
   const made = { picked: { name: "Shock" }, packNumber: 3, pickNumber: 1 };

@@ -1,6 +1,6 @@
 import { delimiter } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DRAFT_VARIANTS } from "../src/host.js";
+import { DRAFT_VARIANTS, TABLE_VARIANTS } from "../src/host.js";
 import { fakeHost } from "./helpers.js";
 
 const settings = { port: 36750, seats: 2, limited: true, games: 1 };
@@ -130,6 +130,9 @@ describe("LobbyHost", () => {
     await expect(host.start({ ...settings, event: { ...event, choose: ["Innistrad"] } })).rejects.toThrow("takes no `choose` with a `variant`");
     for (const variant of DRAFT_VARIANTS) {
       await expect(host.start({ ...settings, event: { ...event, variant, timer: 30 } })).rejects.toThrow("takes no `timer` with a `variant`");
+    }
+    for (const variant of TABLE_VARIANTS) {
+      await expect(host.start({ ...settings, ai: 1, event: { ...event, variant } })).rejects.toThrow("takes no AI seat");
     }
     await expect(host.start({ ...settings, event: { format: "draft", set: "ISD", variant: "glimpse" } })).rejects.toThrow("with a draft from a `cube`");
     await expect(host.start({ ...settings, event: { format: "sealed", cube: "Best of Innistrad", variant: "glimpse" } })).rejects.toThrow("with a draft from a `cube`");

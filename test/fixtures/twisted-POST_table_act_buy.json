@@ -1,0 +1,154 @@
+{
+  "revision": 9,
+  "format": "Twisted",
+  "variant": "twisted",
+  "cube": "Cube Tutor 720",
+  "rules": "Twisted draft. A stack of 120 cards. On your turn you see the top card and take it, or skip it once a turn, which puts it on the face-up discard, and take the next one. Once a turn, before you take, you may buy a card from the discard for three cards of your pool, which go to the discard.",
+  "started": true,
+  "over": false,
+  "you": "SecondBot",
+  "opponent": "FirstBot",
+  "at": "7:1",
+  "yourTurn": true,
+  "progress": "Turn 7, 113 cards in the stack",
+  "prompt": "Take the top card, or skip it and take the next one.",
+  "zones": [
+    {
+      "name": "Top card",
+      "size": 1,
+      "cards": [
+        {
+          "name": "Mutavault",
+          "set": "M14",
+          "collectorNumber": "228",
+          "rarity": "Rare",
+          "manaCost": "no cost",
+          "type": "Land",
+          "colors": "C",
+          "power": null,
+          "toughness": null,
+          "oracle": "{T}: Add {C}.\\n{1}: Mutavault becomes a 2/2 creature with all creature types until end of turn. It's still a land."
+        }
+      ]
+    },
+    {
+      "name": "Stack",
+      "size": 112
+    },
+    {
+      "name": "Discard",
+      "size": 1,
+      "cards": [
+        {
+          "name": "Blood Scrivener",
+          "set": "DGM",
+          "collectorNumber": "22",
+          "rarity": "Rare",
+          "manaCost": "{1}{B}",
+          "type": "Creature - Zombie Wizard",
+          "colors": "B",
+          "power": "2",
+          "toughness": "1",
+          "oracle": "If you would draw a card while you have no cards in hand, instead you draw two cards and you lose 1 life."
+        }
+      ]
+    }
+  ],
+  "moves": [
+    {
+      "action": "take",
+      "does": "Take Mutavault"
+    },
+    {
+      "action": "skip",
+      "does": "Put Mutavault on the discard and take the next card"
+    },
+    {
+      "action": "buy",
+      "does": "Buy the selected card of the discard for 3 cards of your pool. You still take a card from the stack",
+      "from": "Discard",
+      "min": 1,
+      "max": 1,
+      "give": 3
+    }
+  ],
+  "log": [
+    {
+      "round": "Turn 1",
+      "you": true,
+      "text": "skipped Blood Scrivener"
+    },
+    {
+      "round": "Turn 1",
+      "you": true,
+      "text": "took Kozilek, Butcher of Truth"
+    },
+    {
+      "round": "Turn 2",
+      "you": false,
+      "text": "took the top card of the stack"
+    },
+    {
+      "round": "Turn 3",
+      "you": true,
+      "text": "took Miscalculation"
+    },
+    {
+      "round": "Turn 4",
+      "you": false,
+      "text": "took the top card of the stack"
+    },
+    {
+      "round": "Turn 5",
+      "you": true,
+      "text": "took Liliana of the Veil"
+    },
+    {
+      "round": "Turn 6",
+      "you": false,
+      "text": "took the top card of the stack"
+    }
+  ],
+  "pool": [
+    {
+      "name": "Kozilek, Butcher of Truth",
+      "set": "UMA",
+      "collectorNumber": "6",
+      "rarity": "MythicRare",
+      "manaCost": "{10}",
+      "type": "Legendary Creature - Eldrazi",
+      "colors": "C",
+      "power": "12",
+      "toughness": "12",
+      "oracle": "When you cast this spell, draw four cards.\\nAnnihilator 4 (Whenever this creature attacks, defending player sacrifices four permanents.)\\nWhen Kozilek, Butcher of Truth is put into a graveyard from anywhere, its owner shuffles their graveyard into their library."
+    },
+    {
+      "name": "Miscalculation",
+      "set": "ULG",
+      "collectorNumber": "36",
+      "rarity": "Common",
+      "manaCost": "{1}{U}",
+      "type": "Instant",
+      "colors": "U",
+      "power": null,
+      "toughness": null,
+      "oracle": "Counter target spell unless its controller pays {2}.\\nCycling {2} ({2}, Discard this card: Draw a card.)"
+    },
+    {
+      "name": "Liliana of the Veil",
+      "set": "UMA",
+      "collectorNumber": "104",
+      "rarity": "MythicRare",
+      "manaCost": "{1}{B}{B}",
+      "type": "Legendary Planeswalker - Liliana",
+      "colors": "B",
+      "power": null,
+      "toughness": null,
+      "oracle": "[+1]: Each player discards a card.\\n[-2]: Target player sacrifices a creature.\\n[-6]: Separate all permanents target player controls into two piles. That player sacrifices all permanents in the pile of their choice."
+    }
+  ],
+  "opponentPool": [],
+  "opponentCount": 3,
+  "stale": true,
+  "problem": "The draft has moved on."
+}

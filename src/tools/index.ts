@@ -10,7 +10,7 @@ import { isOwnHost, WATCHES_ONLY } from "../copilot.js";
 import { sharedHost, type LobbyHost } from "../host.js";
 import type { GetText } from "../names.js";
 import * as out from "../schemas.js";
-import { afterPick, draftFor, packAt } from "../draft.js";
+import { afterMove, afterPick, draftFor, packAt } from "../draft.js";
 import { waitForAsk, type SeatStatus } from "../seat-events.js";
 import { memoryFor } from "../view.js";
 import { acting, failure, readOnly, run, type RegisterTool, type ToolConfig } from "./common.js";
@@ -342,6 +342,71 @@ export function registerTools(
         } catch {
           if (drafts.burned(answer.pickNumber)) picked.burned = true;
           return { picked, ...(weak && { weakCheck: true }) };
+        }
+      }),
+  );
+
+  tool(
+    "forge_draft_table",
+    {
+      title: "Draft table",
+      description:
+        "The table of a two-player draft that is not picked from packs: Grid, Winston, Winchester, Solomon, Backdraft, Glide, Twisted or Shared Sealed. " +
+        "A forge.your_move event of kind draft_move and a forge_draft_move answer carry the same, so call this only when you have neither. " +
+        "`zones` is what lies on the table, with each card's name, mana cost, type and `pt`. A zone with `faceDown: true` has a size and no cards, and a null is a place a card has left. " +
+        "In a zone of more than 20 cards, `sentBefore` has the names of the cards you were already sent. `moves` is what you may do now, and `at` names the turn: pass both to forge_draft_move. " +
+        "`since` is what has happened since the last view. Rules text is in `cardText` under the card's name, and only for names this draft has not sent you yet. `allText: true` sends every name's text again. " +
+        "`drafted` counts your cards and `opponentDrafted` the other seat's, with `unknown` for the ones you have not seen. " +
+        "`waiting: true` means the other seat is to move. `over: true` means the draft is over and the pool comes next. `full: true` returns the bridge's own answer, with both pools card by card.",
+      inputSchema: z.object({
+        full: z.boolean().default(false).describe("The bridge's own answer, every field with the text on each card and the whole record"),
+        allText: z.boolean().default(false).describe("Rules text for every card on the table, also the ones sent before"),
+      }),
+      outputSchema: out.Table,
+      annotations: readOnly,
+    },
+    async ({ full, allText }) =>
+      run(async () => {
+        const state = await bridge.get<Record<string, unknown>>("/table");
+        return full ? state : draftFor(bridge).table(state, { commit: true, allText });
+      }),
+  );
+
+  tool(
+    "forge_draft_move",
+    {
+      title: "Move at the draft table",
+      description:
+        "Make one of the `moves` that forge_draft_table or the draft_move event lists. `action` is the move's, such as \"take\" or \"row 2\". " +
+        "A move with `from` selects cards: name `min` to `max` cards of that zone in `cards`, by exact name. A move with `give` also costs that many cards of your pool: name them in `give`. " +
+        "`at` is the `at` of the view you chose from. If the table has moved on, nothing is done and the answer has `stale: true` with `problem` and the table as it is now. A move the rules do not allow is an error, and nothing has changed. " +
+        "The answer has what you are asked next, as forge_draft_table returns it, when your next turn comes within about 2 seconds, so move again from it in the same turn. " +
+        "`waiting: true` means the other seat is to move, and you are told when it is your turn. It comes with `revision`, which a client with no events passes to forge_wait as `since`. " +
+        "After the last move, `over: true` comes with `pool`, what forge_draft_pool returns, when the pool has arrived.",
+      inputSchema: z.object({
+        action: z.string().min(1),
+        at: z.string().min(1).describe("The `at` of the view this move was chosen from, such as \"3:1\""),
+        cards: z.array(z.string()).optional().describe("The cards a move with `from` selects, one entry per copy"),
+        give: z.array(z.string()).optional().describe("The cards of your pool a move with `give` costs"),
+      }),
+      outputSchema: out.MoveAnswer,
+      annotations: acting,
+    },
+    async ({ action, at, cards, give }) =>
+      run(async () => {
+        const drafts = draftFor(bridge);
+        // A seat that names a turn has read the event or the answer that showed it, whatever becomes of the move.
+        drafts.saw(`table:${at}`);
+        const answer = await bridge.post<Record<string, unknown>>("/table/act", { action, at, ...(cards && { cards }), ...(give && { give }) });
+        if (answer.stale === true) return { stale: true, problem: answer.problem, ...drafts.table(answer, { commit: true }) };
+        // The move is made. What comes next is read on top of it, and a failed read does not fail the move.
+        try {
+          const { pool, revision } = await afterMove(bridge);
+          const view = drafts.table(await bridge.get<Record<string, unknown>>("/table"), { commit: true });
+          if (pool) return { ...view, pool: drafts.pool(await bridge.get<Record<string, unknown>>("/draft/pool"), { commit: true }) };
+          return { ...view, ...(view.at === undefined && typeof revision === "number" && { revision }) };
+        } catch {
+          return drafts.table(answer, { commit: true });
         }
       }),
   );

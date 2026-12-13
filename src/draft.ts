@@ -8,6 +8,8 @@ type Json = Record<string, unknown>;
 export const PICK_HOLD_MS = 2000;
 /** How many event views are kept for a pick or a deck to name. */
 const PEEKS = 4;
+/** In a zone with more cards than this, the ones sent before are listed by name alone. */
+const BIG_ZONE = 20;
 const COLOR_ORDER = ["W", "U", "B", "R", "G"];
 
 const list = (value: unknown): Json[] => (Array.isArray(value) ? (value as Json[]) : []);
@@ -84,8 +86,10 @@ function group(card: Json): number {
 export class DraftMemory {
   /** Card names whose rules text the seat has been sent in this event. */
   private told = new Set<string>();
+  /** How many lines of a draft table's record the seat has been sent. */
+  private lines = 0;
   /** What the seat would have been told had it read an event's view, by the ask the view was for. */
-  private peeks = new Map<string, Set<string>>();
+  private peeks = new Map<string, { told: Set<string>; lines: number }>();
   /** Every card seen in a pack or the pool, by name, for counting the picks. */
   private known = new Map<string, Json>();
   /** Deck cards whose text a forge_draft_deck answer carried. */
@@ -104,6 +108,7 @@ export class DraftMemory {
   /** A new event: nothing of it has been sent. `known` stays, since a card's cost and type are the same in any event. */
   private reset(): void {
     this.told.clear();
+    this.lines = 0;
     this.peeks.clear();
     this.deckTold.clear();
     this.poolEvent = undefined;
@@ -135,18 +140,76 @@ export class DraftMemory {
     return text;
   }
 
-  private keep(told: Set<string>, ask: string, commit: boolean): void {
+  private keep(told: Set<string>, ask: string, commit: boolean, lines = this.lines): void {
     if (commit) {
       this.told = told;
+      this.lines = lines;
       return;
     }
-    this.peeks.set(ask, told);
+    this.peeks.set(ask, { told, lines });
     for (const old of [...this.peeks.keys()].slice(0, -PEEKS)) this.peeks.delete(old);
   }
 
   /** The seat answered this ask, so it has read the event that reported it. */
   saw(ask: string): void {
-    for (const name of this.peeks.get(ask) ?? []) this.told.add(name);
+    const peek = this.peeks.get(ask);
+    for (const name of peek?.told ?? []) this.told.add(name);
+    this.lines = Math.max(this.lines, peek?.lines ?? 0);
+  }
+
+  /**
+   * The view of a `GET /table` answer: what lies on the table, the moves open to the seat, what has happened since
+   * the last view, rules text for names not sent before, and counts of both pools. `commit` is as for a pack.
+   */
+  table(state: Json, opts: { commit: boolean; allText?: boolean }): Json {
+    if (state.started !== true) return { started: false, format: state.format, rules: state.rules };
+    const log = list(state.log);
+    // A new draft: its record is shorter than what was sent of the last one, or a pool has come since.
+    if (log.length < this.lines || (this.poolEvent !== undefined && state.over !== true)) this.reset();
+    const view: Json = { format: state.format };
+    const mine = list(state.pool);
+    const theirs = list(state.opponentPool);
+    const told = new Set(this.told);
+    for (const card of [...mine, ...theirs]) this.known.set(key(card.name), card);
+    if (state.over === true) {
+      view.over = true;
+    } else {
+      if (typeof state.at === "string") view.at = state.at;
+      else view.waiting = true;
+      view.progress = state.progress;
+      view.prompt = state.prompt;
+      // Until the seat has moved it may not know the draft.
+      if (!log.some((line) => line.you === true)) view.rules = state.rules;
+      const zones = list(state.zones);
+      view.zones = zones.map((zone) => {
+        if (!Array.isArray(zone.cards)) return { name: zone.name, size: zone.size, faceDown: true };
+        const cards = zone.cards as (Json | null)[];
+        const brief = cards.length > BIG_ZONE && !opts.allText ? cards.filter((card) => card && told.has(String(card.name))) : [];
+        return {
+          name: zone.name,
+          size: zone.size,
+          cards: cards.filter((card) => !brief.includes(card)).map((card) => card && shown(card)),
+          ...(brief.length > 0 && { sentBefore: brief.map((card) => card!.name) }),
+        };
+      });
+      const moves = list(state.moves);
+      if (moves.length) view.moves = moves;
+      // A move that costs cards of the pool names them.
+      if (moves.some((move) => move.give != null)) view.pool = mine.map((card) => card.name);
+      const open = zones.flatMap((zone) => list(zone.cards)).filter(Boolean);
+      for (const card of open) this.known.set(key(card.name), card);
+      const text = this.texts(open, told, opts.allText);
+      // A card with no rules text has been sent too.
+      for (const card of open) told.add(String(card.name));
+      if (Object.keys(text).length) view.cardText = text;
+    }
+    const since = log.slice(this.lines).map((line) => `${String(line.round)}: ${line.you === true ? "you" : String(state.opponent)} ${String(line.text)}`);
+    if (since.length) view.since = since;
+    if (mine.length) view.drafted = tally(mine);
+    const count = Number(state.opponentCount ?? theirs.length);
+    if (count > 0) view.opponentDrafted = tally(theirs, count - theirs.length);
+    this.keep(told, `table:${String(state.at)}`, opts.commit, log.length);
+    return view;
   }
 
   /**
@@ -272,6 +335,25 @@ export function draftFor(bridge: Bridge): DraftMemory {
   let memory = memories.get(bridge);
   if (!memory) memories.set(bridge, (memory = new DraftMemory()));
   return memory;
+}
+
+type TableStatus = { revision?: number; draft?: Json; table?: { at?: unknown; over?: unknown } | null };
+
+/**
+ * After a move at a draft table: waits up to `holdMs` for the seat's next turn or, when the draft is over, for the
+ * pool. Answers whether the pool has arrived, with the revision to wait from.
+ */
+export async function afterMove(bridge: Bridge, holdMs = PICK_HOLD_MS): Promise<{ pool: boolean; revision?: number }> {
+  const deadline = Date.now() + holdMs;
+  let status = await bridge.get<TableStatus>("/wait", { since: -1, timeout: 1 });
+  for (;;) {
+    const pool = status.draft?.poolReceived === true && status.table?.over === true;
+    const left = Math.ceil((deadline - Date.now()) / 1000);
+    if (pool || typeof status.table?.at === "string" || !status.table || left <= 0) return { pool, revision: status.revision };
+    const since = status.revision ?? -1;
+    status = await bridge.get<TableStatus>("/wait", { since, timeout: left });
+    if ((status.revision ?? since) <= since) return { pool: false, revision: status.revision };
+  }
 }
 
 /**
