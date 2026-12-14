@@ -35,6 +35,19 @@ export const PICK_WITHOUT_AT = "The pick named no pack, so nothing was picked. P
 /** What forge_draft_pick says of a burn whose answer did not come. */
 const burnLost = (name: string) => `The bridge did not answer the burn of '${name}', which may have been made. Read forge_draft_pack before you pick again.`;
 
+/** The pack tools in a draft played at a table, where no pack ever comes. Without this they would say to wait for one. */
+async function notAtTable(bridge: Bridge, draft: Record<string, unknown>): Promise<void> {
+  if (draft.pickPending === true) return;
+  const table = await bridge.get<Record<string, unknown>>("/table").catch(() => undefined);
+  if (table?.started !== true || table.over === true) return;
+  throw new Error(
+    "This draft is played at a table and has no packs to pick from. " +
+      (typeof table.at === "string"
+        ? `It is your move: make it with forge_draft_move and \`at\` "${table.at}". forge_draft_table has the moves.`
+        : "The other seat is to move, and you are told when it is your turn. Move then with forge_draft_move."),
+  );
+}
+
 /** What forge_wait answers a client that is sent forge.your_move as it fires. */
 export const WAIT_WITH_STREAM =
   "A forge.your_move event stream is open, and the next event starts a turn when the seat is asked something. End your turn. forge_wait is for a client with no event subscription.";
@@ -278,6 +291,7 @@ export function registerTools(
       run(async () => {
         const draft = await bridge.get<Record<string, unknown>>("/draft/pack");
         if (full) return draft;
+        await notAtTable(bridge, draft);
         const drafts = draftFor(bridge);
         // Which draft it is stands in the lobby. Without it the pack is shown all the same.
         drafts.lobby((await bridge.get<{ lobby?: unknown }>("/status").catch(() => undefined))?.lobby);
@@ -310,10 +324,13 @@ export function registerTools(
     async ({ card, at, burn = [] }) =>
       run(async () => {
         const drafts = draftFor(bridge);
-        const stale = (now: Record<string, unknown>) => ({ stale: true, ...drafts.pack(now, { commit: true }) });
+        const stale = async (now: Record<string, unknown>) => {
+          await notAtTable(bridge, now);
+          return { stale: true, ...drafts.pack(now, { commit: true }) };
+        };
         // The server cannot tell which pack a pick without `at` was chosen from: the clock may have run out since
         // the seat read its pack, and a pick sent again after a lost answer would land on the pack after it.
-        if (at === undefined) return { ...stale(await bridge.get<Record<string, unknown>>("/draft/pack")), problem: PICK_WITHOUT_AT };
+        if (at === undefined) return { ...(await stale(await bridge.get<Record<string, unknown>>("/draft/pack"))), problem: PICK_WITHOUT_AT };
         // A seat that names a pack has read the event or the answer that showed it, whatever becomes of the pick.
         drafts.saw(`pack:${at}`);
         if (burn.length) {
@@ -394,7 +411,7 @@ export function registerTools(
     {
       title: "Draft table",
       description:
-        "The table of a two-player draft that is not picked from packs: Grid, Winston, Winchester, Solomon, Backdraft, Glide, Twisted or Shared Sealed. " +
+        "The table of a two-player draft that is played at a table: Rochester, Double Rochester, Grid, Winston, Winchester, Solomon, Backdraft, Glide, Twisted or Shared Sealed. " +
         "A forge.your_move event of kind draft_move and a forge_draft_move answer carry the same, so call this only when you have neither. " +
         "`zones` is what lies on the table, with each card's name, mana cost, type and `pt`. A zone with `faceDown: true` has a size and no cards, and a null is a place a card has left. " +
         "In a zone of more than 20 cards, `sentBefore` has the names of the cards you were already sent. `moves` is what you may do now, and `at` names the turn: pass both to forge_draft_move. " +
