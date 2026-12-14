@@ -81,9 +81,10 @@ export class SeatMemory {
   }
 
   /**
-   * A new game counts its log and messages from nothing. Forge's client keeps one log through the games of a
-   * match and through the matches of a lobby, so those counts do not drop there. Bridge 0.1.11 counts the
-   * games it opens: another game starts fresh too, but for its place in the log.
+   * A new game counts its log and messages from nothing. Forge 2.0.16's client keeps one log through the games
+   * of a match and through the matches of a lobby, so those counts do not drop there. Bridge 0.1.11 counts the
+   * games it opens: another game starts fresh too, but for its place in the log. From Forge 2.0.17 each game has
+   * its own log, which `logStart` before that place shows.
    */
   private start(game: Json): Told {
     const restarted = Number(game.logCount ?? 0) < this.told.log || Number(game.messageCount ?? 0) < this.told.messages;
@@ -91,11 +92,13 @@ export class SeatMemory {
     // Without the count, the game's number in its match tells the games of one match apart.
     const number = game.gamesOpened ?? (game.match as Json | null | undefined)?.game;
     if (restarted || left) {
-      this.told = fresh();
+      // A shorter log can be the next game's, through which the bridge keeps its count of refused actions.
+      this.told = { ...fresh(), incorrect: left ? 0 : Math.min(this.told.incorrect, Number(game.incorrectActions ?? 0)) };
       this.peeks.clear();
     } else if (typeof number === "number" && this.told.game !== undefined && number !== this.told.game) {
       // The bridge counts refused actions through the games too.
-      this.told = { ...fresh(), log: this.told.log, incorrect: this.told.incorrect };
+      const log = Math.min(this.told.log, Number(game.logStart ?? this.told.log));
+      this.told = { ...fresh(), log, incorrect: this.told.incorrect };
       this.peeks.clear();
     }
     if (typeof number === "number") this.told.game = number;

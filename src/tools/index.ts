@@ -520,7 +520,7 @@ export function registerTools(
       title: "Answer a decision",
       description:
         "Answer the `pendingDecision` (a choice dialog: which cards to discard, a mode, yes/no, an ordering, a number or text). " +
-        "`choices` are 0-based indices into the decision's options, between its min and max in count; for `order` kinds give all indices in the desired order. " +
+        "`choices` are 0-based indices into the decision's options, between its min and max in count; for `order` kinds give all indices in the desired order, or, when `min` is below the number of options (scry, surveil), only the cards the prompt asks for. " +
         "`text` answers text or number prompts. A number can also come as kind `choices` with the numbers as options and \"Other...\", which leads to a number prompt. " +
         "For kind `assign`, which splits combat damage or a divided amount, give one number per option in `amounts`, adding up to the decision's `amount`. Returns what forge_game_act returns.",
       inputSchema: z.object({
