@@ -13,7 +13,7 @@ When you are asked to host a draft and nobody has a Forge lobby open, `forge_hos
 
 For a two-player draft, give `seats: 2` and an `event` with `format: "draft"`, a `cube` and `variant`: `glimpse`, `1-2-1` or `pancake`, where the second seat is another player or Forge's AI with `ai: 1`, or `rochester`, `double-rochester`, `grid`, `winston`, `winchester`, `solomon`, `backdraft`, `glide`, `twisted` or `shared-sealed`, where it is another player. See Two-player drafts and Drafts at a table below.
 
-Each two-player draft has a file beside this one, `drafts/<variant>.md`, such as `drafts/winston.md`, with its rules and what to think about. Read the one for your draft before your first pick or move.
+Each two-player draft has a file in this skill with its rules and what to think about. Its path in the skill is `drafts/<variant>.md`, such as `drafts/winston.md`. It is not a skill of its own, so load it as a file of this one. Read the one for your draft before your first pick or move.
 
 That host starts the event 3 seconds after the last seat is ready. When the pools are out it unreadies every seat: ready again when your deck is built. The match then starts between the players still in the lobby. In a pod of more than two, agree in chat who plays whom, and the players who play elsewhere leave.
 
