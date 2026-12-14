@@ -1,6 +1,7 @@
 import { delimiter } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DRAFT_VARIANTS } from "../src/host.js";
+import { draftRules } from "../src/draft-rules.js";
+import { DRAFT_VARIANTS, TABLE_VARIANTS } from "../src/host.js";
 import { fakeHost } from "./helpers.js";
 
 const settings = { port: 36750, seats: 2, limited: true, games: 1 };
@@ -115,6 +116,14 @@ describe("LobbyHost", () => {
     expect(host.stop()).toEqual({ running: false, addresses: ["192.0.2.10"] });
   });
 
+  it("has the rules of every two-player draft in the drafter skill", () => {
+    for (const variant of DRAFT_VARIANTS) {
+      const rules = draftRules(variant);
+      expect(rules, variant).toMatch(/^\S.{80,600}\.$/);
+      expect(rules, variant).not.toMatch(/[#\n]|What to think about/);
+    }
+  });
+
   it("passes a two-player draft and refuses one it cannot host", async () => {
     const line = "MATCH_HOST_EVENT format=draft id=3a099b0f pod=2 timer=0 variant=glimpse product=Two-player draft, Glimpse: Best of Innistrad\r\nMATCH_HOST_READY port=36750 games=1 event=draft\r\n";
     const { host, spawned } = fakeHost(line);
@@ -122,7 +131,7 @@ describe("LobbyHost", () => {
     const state = await host.start({ ...settings, limited: false, event });
     expect(state.event).toEqual({ format: "draft", id: "3a099b0f", pod: 2, timer: 0, variant: "glimpse", product: "Two-player draft, Glimpse: Best of Innistrad" });
     const args = spawned[0];
-    expect(args.slice(args.indexOf("--draft"))).toEqual(["--draft", "--cube", "Best of Innistrad", "--variant", "glimpse", "--exit-with-parent"]);
+    expect(args.slice(args.indexOf("--draft"))).toEqual(["--draft", "--cube", "Best of Innistrad", "--variant", "glimpse", "--rules", draftRules("glimpse"), "--exit-with-parent"]);
     host.stop();
 
     await expect(host.start({ ...settings, seats: 4, event })).rejects.toThrow("takes 2 seats");
@@ -130,6 +139,9 @@ describe("LobbyHost", () => {
     await expect(host.start({ ...settings, event: { ...event, choose: ["Innistrad"] } })).rejects.toThrow("takes no `choose` with a `variant`");
     for (const variant of DRAFT_VARIANTS) {
       await expect(host.start({ ...settings, event: { ...event, variant, timer: 30 } })).rejects.toThrow("takes no `timer` with a `variant`");
+    }
+    for (const variant of TABLE_VARIANTS) {
+      await expect(host.start({ ...settings, ai: 1, event: { ...event, variant } })).rejects.toThrow("takes no AI seat");
     }
     await expect(host.start({ ...settings, event: { format: "draft", set: "ISD", variant: "glimpse" } })).rejects.toThrow("with a draft from a `cube`");
     await expect(host.start({ ...settings, event: { format: "sealed", cube: "Best of Innistrad", variant: "glimpse" } })).rejects.toThrow("with a draft from a `cube`");

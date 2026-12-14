@@ -81,6 +81,8 @@ export const EventView = z.looseObject({
   podSize: num,
   numRounds: num,
   pickTimerSeconds: num,
+  /** What the host said the event is, when it runs one. Bridge 0.1.12. */
+  notice: str,
   participants: z.array(z.looseObject({ name: str, type: str, seat: num, lobbySlot: num })).nullish(),
 });
 
@@ -96,6 +98,10 @@ export const Lobby = z.looseObject({
 });
 
 export const Draft = z.looseObject({
+  /** The event the draft is for. Bridge 0.1.12. */
+  eventId: str,
+  /** Whether the seat was away for part of the draft, so some picks may not be its own. Bridge 0.1.12. */
+  awayDuringDraft: bool,
   seatIndex: num,
   packNumber: num,
   pickNumber: num,
@@ -322,11 +328,15 @@ export const View = z.looseObject({
 /** `from` is null for a line from the host itself. Before forge-agent-bridge 0.1.5 a line was the text `from: text`. */
 export const ChatLine = z.looseObject({ from: str, text: str });
 
+/** A two-player draft whose moves are not picks from a pack, in short. `at` names the turn while it is the seat's. */
+export const TableStatus = z.looseObject({ started: bool, variant: str, over: bool, progress: str, at: str, yourTurn: bool, prompt: str });
+
 export const Status = z.looseObject({
   revision: num,
   connection: Connection.nullish(),
   lobby: Lobby.nullish(),
   draft: Draft.nullish(),
+  table: TableStatus.nullish(),
   game: Game.nullish(),
   chat: z.array(z.union([ChatLine, z.string()])).nullish(),
   chatCount: num,
@@ -367,6 +377,8 @@ const CardText = z.record(z.string(), z.string()).nullish();
 export const PackView = Draft.extend({
   pack: z.array(DraftCard).nullish(),
   waiting: bool,
+  /** In a two-player draft: whether the card picked now is kept or burned, and whose the next pick is. */
+  thisPick: str,
   /** Packs waiting for the seat behind the one shown, when there are any. */
   queued: num,
   cardText: CardText,
@@ -376,17 +388,69 @@ export const PackView = Draft.extend({
 export const PoolView = Pool.extend({ cards: z.array(DraftCard).nullish(), cardText: CardText, counts: DraftTally.nullish() });
 /** What forge_draft_pick returns: the pick, then the pack view of what the seat is asked next, with the pool once it has arrived. */
 export const PickAnswer = PackView.extend({
-  picked: z.looseObject({ name: str, packNumber: num, pickNumber: num }).nullish(),
+  /** `burned` when the card went to nobody, in a two-player draft. */
+  picked: z.looseObject({ name: str, packNumber: num, pickNumber: num, burned: bool }).nullish(),
+  /** The cards of `burn` that were burned with the pick. */
+  burned: z.array(z.string()).nullish(),
+  /** The cards of `burn` that were not, because the pack had gone or the host did not answer in time. */
+  notBurned: z.array(z.string()).nullish(),
   pool: PoolView.nullish(),
   /** The pick named a pack that is no longer the one waiting, or named none, and was not sent. */
   stale: bool,
-  /** Why a pick that named no pack was not sent. */
+  /** Why a pick that named no pack was not sent, or that the answer to a burn did not come. */
   problem: str,
   /** With `waiting`: the bridge revision, for a client that waits with forge_wait. */
   revision: num,
   /** The bridge does not check `at` itself, so the server compared it just before sending the pick. */
   weakCheck: bool,
 });
+/** A move open to the seat. With `from` it takes `min` to `max` cards of that zone, and with `give` that many of the seat's pool. */
+const TableMove = z.looseObject({ action: str, does: str, from: str, min: num, max: num, give: num });
+/** The bridge's `GET /table`: all the seat sees of the draft. A null among the cards is a place a card has left. */
+export const TableState = z.looseObject({
+  revision: num,
+  format: str,
+  variant: str,
+  cube: str,
+  rules: str,
+  started: bool,
+  over: bool,
+  you: str,
+  opponent: str,
+  at: str,
+  yourTurn: bool,
+  progress: str,
+  prompt: str,
+  zones: z.array(z.looseObject({ name: str, size: num, cards: z.array(PaperCard.nullable()).nullish() })).nullish(),
+  moves: z.array(TableMove).nullish(),
+  log: z.array(z.looseObject({ round: str, you: bool, text: str })).nullish(),
+  pool: z.array(PaperCard).nullish(),
+  opponentPool: z.array(PaperCard).nullish(),
+  opponentCount: num,
+});
+/** The bridge's `POST /table/act`: the table after the move, or as it is when the move was `stale` and not made. */
+export const TableAct = TableState.extend({ stale: bool, problem: str });
+/** What forge_draft_table returns and `forge.your_move` carries for a move at a draft table. */
+export const TableView = z.looseObject({
+  format: str,
+  started: bool,
+  over: bool,
+  at: str,
+  waiting: bool,
+  progress: str,
+  prompt: str,
+  rules: str,
+  zones: z.array(z.looseObject({ name: str, size: num, faceDown: bool, cards: z.array(DraftCard.nullable()).nullish(), sentBefore: strings })).nullish(),
+  moves: z.array(TableMove).nullish(),
+  cardText: CardText,
+  since: strings,
+  drafted: DraftTally.nullish(),
+  opponentDrafted: DraftTally.nullish(),
+});
+/** With `full` the bridge's own answer. */
+export const Table = TableView.extend({ pool: z.array(z.union([z.string(), PaperCard])).nullish() });
+/** What forge_draft_move returns: the table as the seat's next move finds it, and the pool when the draft is over. */
+export const MoveAnswer = TableView.extend({ stale: bool, problem: str, revision: num, pool: z.union([PoolView, z.array(z.string())]).nullish() });
 /** What forge_draft_deck returns: the bridge's answer, the seat's ready flag, and the main deck's pool cards with counts. */
 export const DraftDeck = BuiltDeck.extend({ ready: bool, cards: z.array(DeckCard).nullish(), counts: DraftTally.nullish() });
 export const OkResult = z.looseObject({ ok: bool });

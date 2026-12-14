@@ -20,7 +20,8 @@ export function registerHostTools(tool: RegisterTool, host: LobbyHost, decks: De
         "A match is one game, or the best of 3 or 5 with `games`. " +
         "With `event` the host first runs a booster draft or a sealed event for the seats: it starts once every seat is taken and ready, with no deck needed, and Forge's AI drafters fill the rest of the pod. " +
         "When the pools are out the host unreadies every seat. Each player builds a deck from the pool and readies again, and a match starts between the players still in the lobby, so a pod of more than two leaves and pairs up in other lobbies. " +
-        "With `variant` the draft is a two-player draft from a cube, Rochester, Glimpse, Double Rochester or Pancake, for 2 seats. " +
+        "With `variant` the draft is a two-player draft from a cube, for 2 seats. Glimpse, 1-2-1 and Pancake are picked from packs, with forge_draft_pick. " +
+        "The others are played at a draft table, with forge_draft_move. A person plays those on a web page whose address the host sends in the lobby's chat. " +
         "A product Forge does not have is refused with the choices Forge offers. `event` in the answer has the product and pod as Forge set them up. " +
         "`ai` gives that many of the seats to Forge's AI, which needs no one to join or ready. `aiSeats` in the answer names each AI and its deck. " +
         "With `copilot` the host watches that seat for forge_copilot_view, and tells each player in the lobby so in chat. A session that hosts with `copilot` takes no seat in that game: forge_connect to it and forge_copilot_view with a seat there are refused. " +
@@ -42,7 +43,7 @@ export function registerHostTools(tool: RegisterTool, host: LobbyHost, decks: De
             variant: z
               .enum(DRAFT_VARIANTS)
               .optional()
-              .describe("With `cube` and 2 `seats`: a two-player draft in place of a booster draft. Both seats draw from one pack at a time. The forge-drafter skill has the rules of each. A two-player draft takes no `timer`. Needs a forge-agent-bridge jar that hosts two-player drafts, which is later than 0.1.12"),
+              .describe("With `cube` and 2 `seats`: a two-player draft in place of a booster draft. The forge-drafter skill has the rules of each. A two-player draft takes no `timer`, and from `rochester` on no `ai`. Needs a forge-agent-bridge jar that hosts two-player drafts, which is later than 0.1.12"),
             pool: z.enum(EVENT_POOLS).optional().describe("For any other product: Forge's pool type, with `choose` for what Forge asks next. One of `set`, `cube` and `pool` is needed"),
             choose: z.array(z.string()).default([]).describe("An answer for each choice Forge then asks for, in order. With `pool` block: the block name, then the packs as A/B/C. Chaos: the theme. Cubecobra: the cube id. A sealed event from `cube` or cubecobra: then the boosters per player, 3 to 12. Not with `set`"),
             pod: z.number().int().min(2).max(8).optional().describe("Drafters in the pod, AI drafters included, at least `seats`. Default: the size Forge recommends, usually 8"),

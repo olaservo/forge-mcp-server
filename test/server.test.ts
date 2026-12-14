@@ -34,6 +34,8 @@ describe("forge-mcp-server", () => {
     const manifest = await skills.read(player);
     expect(manifest.verified).toBe(true);
     expect(manifest.body).toContain("forge_game_state");
+    const draft = await client.readResource({ uri: "skill://forge/forge-drafter/drafts/winston.md" });
+    expect(JSON.stringify(draft.contents)).toContain("three face-down piles");
     await client.close();
   });
 

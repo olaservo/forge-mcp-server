@@ -69,5 +69,11 @@
   "sideboard GET /game/sideboard#open": "sideboard-GET_game_sideboard_open.json",
   "sideboard GET /status#sideboarding": "sideboard-GET_status_sideboarding.json",
   "sideboard GET /game#sideboarding": "sideboard-GET_game_sideboarding.json",
-  "sideboard POST /game/act#swap": "sideboard-POST_game_act_swap.json"
+  "sideboard POST /game/act#swap": "sideboard-POST_game_act_swap.json",
+  "table GET /status": "table-GET_status.json",
+  "table GET /table": "table-GET_table.json",
+  "table POST /table/act": "table-POST_table_act.json",
+  "table POST /table/act#stale": "table-POST_table_act_stale.json",
+  "twisted GET /table#buy": "twisted-GET_table_buy.json",
+  "twisted POST /table/act#buy": "twisted-POST_table_act_buy.json"
 }

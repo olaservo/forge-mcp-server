@@ -9,7 +9,7 @@ import { StatusWatcher } from "./watcher.js";
 
 /**
  * What `forge.your_move` carries besides its summary. For a pick, the pack as forge_draft_pack returns it. For a
- * pool, what forge_draft_pool returns. For an ask in a game, what forge_game_act would return for it, with the
+ * move at a draft table, what forge_draft_table returns. For a pool, what forge_draft_pool returns. For an ask in a game, what forge_game_act would return for it, with the
  * board once the game has begun. For the end of a game with sideboarding open, the sideboard.
  */
 export async function eventView(bridge: Bridge, memory: SeatMemory, status: SeatStatus, data: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
@@ -18,7 +18,16 @@ export async function eventView(bridge: Bridge, memory: SeatMemory, status: Seat
     const draft = await bridge.get<Record<string, unknown>>("/draft/pack");
     // The seat has picked since this status, or the next pack has come. The next status reports it.
     if (draft.pickPending !== true || draft.packNumber !== status.draft?.packNumber || draft.pickNumber !== status.draft?.pickNumber) return undefined;
+    drafts.lobby(status.lobby);
     return drafts.pack(draft, { commit: false });
+  }
+  if (data.kind === "draft_move") {
+    const state = await bridge.get<Record<string, unknown>>("/table");
+    // The seat has moved since this status.
+    if (state.at !== status.table?.at) return undefined;
+    drafts.lobby(status.lobby);
+    const { prompt: _same, ...view } = drafts.table(state, { commit: false });
+    return view;
   }
   if (data.kind === "deck") return { pool: drafts.pool(await bridge.get<Record<string, unknown>>("/draft/pool"), { commit: false }) };
   if (data.kind === "game_over") {
@@ -34,6 +43,8 @@ export async function eventView(bridge: Bridge, memory: SeatMemory, status: Seat
   return memory.view(bridge, game, { commit: false, board: Number(game.turn ?? 0) > 0 });
 }
 
+const ASK_AGAIN_MS = 1000;
+
 /**
  * What a server process holds once, whatever its transport: the bridge, the event log, and the watcher
  * that turns bridge revisions into `forge.your_move` and `forge.chat`.
@@ -45,8 +56,25 @@ export function createSeat(log?: ActivityLog, bridge = new Bridge()) {
   const chat = new ChatTracker(events);
   const memory = memoryFor(bridge);
   const observe = async (status: SeatStatus) => {
-    await moves.observeWith(status, (data) => eventView(bridge, memory, status, data));
+    // A burn named with the pick before it is made by that call, and the call's answer has what comes next.
+    if (status.game?.inGame || !draftFor(bridge).isAnswered(status)) await moves.observeWith(status, (data) => eventView(bridge, memory, status, data));
     chat.observe(status);
+  };
+  // The watcher has seen that status and reports it once, so this asks until the bridge answers.
+  let stopped = false;
+  let asking = false;
+  draftFor(bridge).onGivenUp = async () => {
+    if (asking) return;
+    asking = true;
+    while (!stopped) {
+      try {
+        await observe(await bridge.get<SeatStatus>("/status"));
+        break;
+      } catch {
+        await new Promise<void>((done) => void setTimeout(done, ASK_AGAIN_MS).unref());
+      }
+    }
+    asking = false;
   };
   // A client that starts following mid-ask, by a poll or stream without a cursor or a new webhook
   // subscription, is sent the event that reported the pending ask, with its eventId
@@ -72,6 +100,7 @@ export function createSeat(log?: ActivityLog, bridge = new Bridge()) {
       if (process.env.FORGE_AUTO_JOIN) void bridge.ensureStarted().catch((e: Error) => console.error(e.message));
     },
     stop(): void {
+      stopped = true;
       watcher?.stop();
       bridge.stop();
       sharedHost().stop();

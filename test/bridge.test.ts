@@ -47,6 +47,20 @@ describe("ensureStarted", () => {
     expect(await Promise.all([first, second])).toEqual(["already-running", "already-running"]);
     expect(probes).toBe(1);
   });
+
+  it("tells a call made while the bridge starts to wait for forge_connect", async () => {
+    vi.stubEnv("FORGE_BRIDGE_URL", undefined);
+    const { spawnImpl } = fakeSpawn();
+    let port!: (n: number) => void;
+    const fetchImpl = (async () => new Response("{}", { status: 200 })) as unknown as typeof fetch;
+    const bridge = new Bridge({ jar: "forge.jar", bridgeJar: "bridge.jar", fetch: fetchImpl, freePort: () => new Promise((r) => (port = r)), spawn: spawnImpl });
+    const started = bridge.ensureStarted();
+    await expect(bridge.post("/lobby/ready")).rejects.toThrow("still starting. Wait for the answer to forge_connect");
+    port(40123);
+    expect(await started).toBe("started");
+    await bridge.post("/lobby/ready");
+    vi.unstubAllEnvs();
+  });
 });
 
 describe("a bridge of its own", () => {

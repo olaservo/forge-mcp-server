@@ -11,15 +11,17 @@ The host sets up the event in their lobby (product, pod size, pick timer) and st
 
 When you are asked to host a draft and nobody has a Forge lobby open, `forge_host` with `event` starts one on this machine. Give `seats` as the number of players who will join, yourself and any `ai` seats included, and `event` with `format` and one of `set`, `cube` or `pool`. Forge's AI drafts in the rest of the pod. Tell the other players the address and port from the answer, then join at `127.0.0.1` like any seat. A product Forge does not have is refused with up to 12 of the names it does have.
 
-For a two-player draft, give `seats: 2` and an `event` with `format: "draft"`, a `cube` and `variant`: `rochester`, `glimpse`, `double-rochester` or `pancake`. The second seat is another player, or Forge's AI with `ai: 1`. See Two-player drafts below.
+For a two-player draft, give `seats: 2` and an `event` with `format: "draft"`, a `cube` and `variant`: `glimpse`, `1-2-1` or `pancake`, where the second seat is another player or Forge's AI with `ai: 1`, or `rochester`, `double-rochester`, `grid`, `winston`, `winchester`, `solomon`, `backdraft`, `glide`, `twisted` or `shared-sealed`, where it is another player. See Two-player drafts and Drafts at a table below.
+
+Each two-player draft has a file in this skill with its rules and what to think about. Its path in the skill is `drafts/<variant>.md`, such as `drafts/winston.md`. It is not a skill of its own, so load it as a file of this one. Read the one for your draft before your first pick or move.
 
 That host starts the event 3 seconds after the last seat is ready. When the pools are out it unreadies every seat: ready again when your deck is built. The match then starts between the players still in the lobby. In a pod of more than two, agree in chat who plays whom, and the players who play elsewhere leave.
 
 ## How you are told
 
-A `forge.your_move` event starts a turn each time the seat is asked something: `lobby` when you are not ready, `draft_pick` for a pack, `deck` when the pool arrives. If events wake your seat, act on the event and end your turn. `forge_wait` is refused for such a seat, and the refusal says to end the turn.
+A `forge.your_move` event starts a turn each time the seat is asked something: `lobby` when you are not ready, `draft_pick` for a pack, `draft_move` for a turn at a draft table, `deck` when the pool arrives. If events wake your seat, act on the event and end your turn. `forge_wait` is refused for such a seat, and the refusal says to end the turn.
 
-A client with no events calls `forge_wait` where this guide says to end the turn. It returns the status when the seat is asked something. Pass it the `revision` of your last status as `since`, or the `revision` of a pick answered `waiting: true`: with no `since` it returns at once. Then read the pack with `forge_draft_pack`, or the pool with `forge_draft_pool`. If you do not know whether events wake you, call `forge_wait` once after you ready: it either waits or is refused.
+A client with no events calls `forge_wait` where this guide says to end the turn. It returns the status when the seat is asked something. Pass it the `revision` of your last status as `since`, or the `revision` of a pick answered `waiting: true`: with no `since` it returns at once. Then read the pack with `forge_draft_pack`, the table with `forge_draft_table`, or the pool with `forge_draft_pool`. If you do not know whether events wake you, call `forge_wait` once after you ready: it either waits or is refused.
 
 ## Pick loop
 
@@ -67,31 +69,32 @@ The answer has `cards`: each pool card of the main deck with its count, cost, ty
 
 ## Two-player drafts
 
-A host can run a two-player draft from a cube: Rochester, Glimpse, Double Rochester or Pancake. The host says the rules in chat when you join, and a line from the host starts no turn. So before your first pick of a draft from a cube, or of one whose product you have not seen, call `forge_status` once and read `lobby.event.product`. It is a two-player draft when the product begins `Two-player draft, `, and the draft's name follows, as in `Two-player draft, Glimpse: Best of Innistrad`. The host writes that, and no cube's name can: Forge begins every other product with the kind of pool, as in `Custom Cube: Best of Innistrad`. Any other product is a booster draft, whatever the cube is called and however many cards its packs have. `lobby.event.notice` has the host's line with the rules in words, when the bridge has kept it. The tools are the same. What differs:
+A `draft_move` event means the draft is played at a table, and the next section is the one to read. This one is for the drafts that send you packs.
+
+A host can run a two-player draft from a cube: Glimpse, 1-2-1 or Pancake. The host says the rules in chat when you join, and a line from the host starts no turn. So before your first pick of a draft from a cube, or of one whose product you have not seen, call `forge_status` once and read `lobby.event.product`. It is a two-player draft when the product begins `Two-player draft, `, and the draft's name follows, as in `Two-player draft, Glimpse: Best of Innistrad`. The host writes that, and no cube's name can: Forge begins every other product with the kind of pool, as in `Custom Cube: Best of Innistrad`. Any other product is a booster draft, whatever the cube is called and however many cards its packs have. `lobby.event.notice` has the host's line with the rules in words, when the bridge has kept it. The tools are the same. What differs:
 
 - There is one pack at a time and both seats draw from it. You are sent it only when it is your turn. The seat that goes first changes with each pack.
 - `packNumber` counts the packs of the whole draft, and `pickNumber` counts the cards both seats have taken from this pack, plus one.
 - When the next card is yours too, the answer to your pick has the same pack with one card fewer. Pick again in the same turn.
-- What a pick is depends on how many cards the pack has when you make it. Count the cards in `pack` before every pick, also after a pick the host made for you:
+- `thisPick` comes with every pack and says whether the card you pick now is a KEEP or a BURN, and whose the next pick is. Read it before every pick, also when you pick twice in a turn. The rules of the draft give the whole order.
+- When `thisPick` says your next picks from the pack are burns, make them with the pick: `forge_draft_pick {card: "<the card you keep>", burn: ["<card>", "<card>"], at: "<the pack's at>"}`. `burned` in the answer lists them. If it has `notBurned`, those were not made: burn them as picks of their own. A burn made as a pick of its own has `burned: true` on `picked`.
+- A burned card goes to nobody. `drafted` counts them until the pool arrives, and the pool does not have them.
+- `autoPicks` lists a pick the host made for you with its place in the pack, as in `(pack 3 pick 4)`. In Pancake picks 4 and 5 of a pack are burns, and in Glimpse picks 2, 3, 5, 6, 8, 9, 11 and 12. A host gives a two-player draft no pick clock, so the host picks for a seat only when it has left and not come back in time. Those picks are not reported: `autoPicks` and `drafted` do not have them, in any draft. When you come back, count the pack you are sent, and go by the pool at the end for what you hold.
+- The other seat gets what you leave, or you get it back, so a card you cannot play can still be worth taking from them.
+- A pool is 44 or 45 cards, so about half of it is in the deck. Settle on colors later than in a booster draft, and take lands and artifacts that fit any deck.
 
-| Draft | Cards in the pack | Your pick |
-|---|---|---|
-| Rochester (packs of 15) | any | keep 1, then the pack goes to the other seat |
-| Glimpse (packs of 4) | 4 | keep 1 |
-| | 3, 2 | keep, 2 in a row |
-| | 1 | keep it |
-| Double Rochester (packs of 7) | 7 | keep 1 |
-| | 6, 5 | keep, 2 in a row |
-| | 4, 3, 2, 1 | keep, all 4 one at a time |
-| Pancake (packs of 11) | 11 | keep 1 |
-| | 10, 9 | keep, 2 in a row |
-| | 8, 7 | burn, 2 in a row |
-| | 6, 5 | keep, 2 in a row, and the 4 left go to nobody |
+## Drafts at a table
 
-- A burned card goes to nobody. Burn the two cards you least want the other seat to have. `drafted` counts them until the pool arrives, and the pool does not have them.
-- `autoPicks` lists a pick the host made for you with its place in the pack, as in `(pack 3 pick 4)`. In Pancake picks 4 and 5 of a pack are the burns. A host gives a two-player draft no pick clock, so the host picks for a seat only when it has left and not come back in time. Those picks are not reported: `autoPicks` and `drafted` do not have them, in any draft. When you come back, count the pack you are sent, and go by the pool at the end for what you hold.
-- The other seat gets what you leave, or you get it back, so a card you cannot play can still be worth taking from them. The last turn of a Pancake pack is the exception: what you leave of the 6 goes to nobody, so take the two cards best for your deck.
-- A pool is 42 to 45 cards, so about half of it is in the deck. Settle on colors later than in a booster draft, and take lands and artifacts that fit any deck.
+Rochester, Double Rochester, Grid, Winston, Winchester, Solomon, Backdraft, Glide, Twisted and Shared Sealed are two-player drafts played at a table. A person plays them on a web page, whose address the host sends each player in chat. You use two tools, and do not open the page:
+
+- A `draft_move` event carries the table when it is your turn. `forge_draft_table` returns the same.
+- `rules` has the rules of this draft until your first move. `prompt` says what you are asked, `zones` is what lies on the table, and `moves` is what you may do.
+- Make a move with `forge_draft_move {action: "<one of the moves>", at: "<the at you were sent>"}`. A move with `from` also takes `cards`: between `min` and `max` exact names from that zone, one entry per copy. A move with `give` also takes that many names from your pool in `give`.
+- If the answer has an `at`, it is your turn again: move again in the same turn. If it has `waiting: true`, end your turn. After the last move it has `over: true`, with `pool` when the pool has arrived. Build the deck from it as after any draft.
+- `stale: true` means the table had moved on and nothing was done. Go by the table in that answer. An error means the move is not allowed and nothing has changed: correct it and send it again.
+- `since` is what has happened since you last looked, also what the other seat took when you may know it. `opponentDrafted` counts its cards, with `unknown` for the ones you have not seen.
+
+A table draft has no clock and the host moves for nobody. If you lose the connection, join again under the same name: the table waits, and the pool is sent when both seats are back.
 
 ## Sealed
 

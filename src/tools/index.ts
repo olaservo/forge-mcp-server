@@ -10,7 +10,7 @@ import { isOwnHost, WATCHES_ONLY } from "../copilot.js";
 import { sharedHost, type LobbyHost } from "../host.js";
 import type { GetText } from "../names.js";
 import * as out from "../schemas.js";
-import { afterPick, draftFor, packAt } from "../draft.js";
+import { afterMove, afterPick, draftFor, packAt } from "../draft.js";
 import { waitForAsk, type SeatStatus } from "../seat-events.js";
 import { memoryFor } from "../view.js";
 import { acting, failure, readOnly, run, type RegisterTool, type ToolConfig } from "./common.js";
@@ -31,6 +31,9 @@ async function lobbyChange(bridge: Bridge, path: string, body: unknown): Promise
 
 /** What forge_draft_pick answers a pick that names no pack. */
 export const PICK_WITHOUT_AT = "The pick named no pack, so nothing was picked. Pass `at`, the `at` of the pack you pick from.";
+
+/** What forge_draft_pick says of a burn whose answer did not come. */
+const burnLost = (name: string) => `The bridge did not answer the burn of '${name}', which may have been made. Read forge_draft_pack before you pick again.`;
 
 /** What forge_wait answers a client that is sent forge.your_move as it fires. */
 export const WAIT_WITH_STREAM =
@@ -260,7 +263,7 @@ export function registerTools(
       title: "Current draft pack",
       description:
         "The pack in front of us. A forge.your_move event of kind draft_pick and a forge_draft_pick answer carry the same, so call this only when you have neither. " +
-        "`packNumber` and `pickNumber` count from 1, and `at` names the pack: pass it to forge_draft_pick. `secondsLeft` is the pick clock when the host set one. `queued` is the host's last count of packs waiting for you behind this one, when there are any: other seats are waiting on your picks. It can be a pack off. `pack` has each card's name, mana cost, type, `pt` and its `rarity` unless Common. " +
+        "`packNumber` and `pickNumber` count from 1, and `at` names the pack: pass it to forge_draft_pick. `secondsLeft` is the pick clock when the host set one. `queued` is the host's last count of packs waiting for you behind this one, when there are any: other seats are waiting on your picks. It can be a pack off. `thisPick` is there in a two-player draft and says whether the card you pick now is kept or burned, and whose the next pick is. `pack` has each card's name, mana cost, type, `pt` and its `rarity` unless Common. " +
         "Rules text is in `cardText` under the card's name, and only for names this draft has not sent you yet: a pack that comes round again does not repeat it. `allText: true` sends every name's text again. " +
         "`drafted` counts your picks so far: by colour, creatures and other spells, lands, and the mana values of the spells in `curve`. `autoPicks` lists picks the host made for you when the clock ran out. " +
         "`waiting: true` means you have picked and the next pack has not arrived. `poolReceived: true` means the draft is over. `full: true` returns the bridge's own answer, with every card's printing and your pick list by name.",
@@ -274,7 +277,11 @@ export function registerTools(
     async ({ full, allText }) =>
       run(async () => {
         const draft = await bridge.get<Record<string, unknown>>("/draft/pack");
-        return full ? draft : draftFor(bridge).pack(draft, { commit: true, allText });
+        if (full) return draft;
+        const drafts = draftFor(bridge);
+        // Which draft it is stands in the lobby. Without it the pack is shown all the same.
+        drafts.lobby((await bridge.get<{ lobby?: unknown }>("/status").catch(() => undefined))?.lobby);
+        return drafts.pack(draft, { commit: true, allText });
       }),
   );
 
@@ -283,7 +290,8 @@ export function registerTools(
     {
       title: "Draft pick",
       description:
-        "Pick a card from the current pack by exact name (or its 0-based index in the pack). `picked` confirms the card. " +
+        "Pick a card from the current pack by exact name (or its 0-based index in the pack). `picked` confirms the card, with `burned: true` when it went to nobody, as some picks of a two-player draft do. " +
+        "When `thisPick` says your next picks from the pack are burns, name those cards in `burn`, and the pick and the burns are made in one call. `burned` lists them. Nothing is picked when the pack does not have all the cards or the draft has no such burns. `notBurned` lists burns that were not made, and you are asked for those as picks. " +
         "`at` is the `at` of the pack you chose from, and it is needed: a pick that names no pack is not sent. " +
         "If the pack you name is no longer the one waiting, because the clock ran out and the host picked for you, nothing is sent either. " +
         "Both answer `stale: true` with no `picked` and what is waiting now: the pack with its `at`, or `waiting: true` when the next pack has not come, in which case you are told when it arrives. " +
@@ -294,11 +302,12 @@ export function registerTools(
       inputSchema: z.object({
         card: z.string().min(1),
         at: z.string().regex(/^\d+:\d+$/).optional().describe("The `at` of the pack this pick is from, such as \"2:7\". Without it nothing is picked"),
+        burn: z.array(z.string().min(1)).optional().describe("In a two-player draft, the cards to burn straight after this pick, by exact name, one entry per copy"),
       }),
       outputSchema: out.PickAnswer,
       annotations: acting,
     },
-    async ({ card, at }) =>
+    async ({ card, at, burn = [] }) =>
       run(async () => {
         const drafts = draftFor(bridge);
         const stale = (now: Record<string, unknown>) => ({ stale: true, ...drafts.pack(now, { commit: true }) });
@@ -307,6 +316,13 @@ export function registerTools(
         if (at === undefined) return { ...stale(await bridge.get<Record<string, unknown>>("/draft/pack")), problem: PICK_WITHOUT_AT };
         // A seat that names a pack has read the event or the answer that showed it, whatever becomes of the pick.
         drafts.saw(`pack:${at}`);
+        if (burn.length) {
+          drafts.lobby((await bridge.get<{ lobby?: unknown }>("/status")).lobby);
+          const now = await bridge.get<Record<string, unknown>>("/draft/pack");
+          if (packAt(now) !== at) return stale(now);
+          const problem = drafts.cannotBurn((now.pack ?? []) as Record<string, unknown>[], now.pickNumber, card, burn);
+          if (problem) throw new Error(`${problem} Nothing was picked.`);
+        }
         let weak = false;
         if (drafts.bridgeChecks !== true) {
           const now = await bridge.get<Record<string, unknown>>("/draft/pack");
@@ -318,23 +334,126 @@ export function registerTools(
             weak = true;
           }
         }
-        const body = weak ? { card } : { card, at };
-        const answer = await bridge.post<{ picked?: { name?: string }; packNumber?: number; pickNumber?: number; stale?: boolean }>("/draft/pick", body);
+        const send = (name: string, from: string) =>
+          bridge.post<{ picked?: { name?: string }; packNumber?: number; pickNumber?: number; stale?: boolean }>("/draft/pick", weak ? { card: name } : { card: name, at: from });
+        const [packNumber, pickNumber] = at.split(":").map(Number);
+        const places = burn.map((_, i) => `${packNumber}:${pickNumber + i + 1}`);
+        drafts.answering(places, true);
+        const answer = await send(card, at).catch((e: unknown) => {
+          drafts.answering(places, false);
+          throw e;
+        });
+        if (answer.stale === true) drafts.answering(places, false);
         if (answer.stale === true) return stale(await bridge.get<Record<string, unknown>>("/draft/pack"));
-        const picked = { name: answer.picked?.name, packNumber: answer.packNumber, pickNumber: answer.pickNumber };
+        const picked: Record<string, unknown> = { name: answer.picked?.name, packNumber: answer.packNumber, pickNumber: answer.pickNumber };
         // The seat picked from this pack, so it has read the event or the answer that showed it.
         drafts.saw(`pack:${answer.packNumber}:${answer.pickNumber}`);
+        // Each burn is a pick of its own for the host, from the same pack once it is back. The first that cannot be made ends it.
+        const burned: string[] = [];
+        let lost: string | undefined;
+        for (const name of burn) {
+          const from = places[burned.length];
+          let sent = false;
+          try {
+            if (packAt((await afterPick(bridge)).draft) !== from) break;
+            sent = true;
+            if ((await send(name, from)).stale === true) break;
+          } catch {
+            if (!sent) break;
+            // The answer can be lost after the burn was made. A pack that still waits says it was not. One that does
+            // not wait has had a pick made from it, which can be another call's.
+            const now = await bridge.get<Record<string, unknown>>("/draft/pack").catch(() => undefined);
+            if (now === undefined || packAt(now) !== from) lost = name;
+            break;
+          }
+          burned.push(name);
+        }
+        const notBurned = burn.slice(burned.length + (lost === undefined ? 0 : 1));
+        drafts.answering(places.slice(burned.length), false);
+        const made = { picked, ...(burned.length > 0 && { burned }), ...(notBurned.length > 0 && { notBurned }), ...(lost !== undefined && { problem: burnLost(lost) }), ...(weak && { weakCheck: true }) };
         // The pick is made. What comes next is read on top of it, and a failed read does not fail the pick.
         try {
-          const { draft: next, revision } = await afterPick(bridge);
+          const { draft: next, revision, lobby } = await afterPick(bridge);
+          drafts.lobby(lobby);
+          if (drafts.burned(answer.pickNumber)) picked.burned = true;
           if (next.poolReceived === true) {
-            return { picked, ...(weak && { weakCheck: true }), ...drafts.pack(next, { commit: true }), pool: drafts.pool(await bridge.get<Record<string, unknown>>("/draft/pool"), { commit: true }) };
+            return { ...made, ...drafts.pack(next, { commit: true }), pool: drafts.pool(await bridge.get<Record<string, unknown>>("/draft/pool"), { commit: true }) };
           }
           const pack = next.pickPending === true ? await bridge.get<Record<string, unknown>>("/draft/pack") : next;
           const view = drafts.pack(pack, { commit: true });
-          return { picked, ...(weak && { weakCheck: true }), ...view, ...(view.waiting === true && typeof revision === "number" && { revision }) };
+          return { ...made, ...view, ...(view.waiting === true && typeof revision === "number" && { revision }) };
         } catch {
-          return { picked, ...(weak && { weakCheck: true }) };
+          if (drafts.burned(answer.pickNumber)) picked.burned = true;
+          return made;
+        }
+      }),
+  );
+
+  tool(
+    "forge_draft_table",
+    {
+      title: "Draft table",
+      description:
+        "The table of a two-player draft that is not picked from packs: Grid, Winston, Winchester, Solomon, Backdraft, Glide, Twisted or Shared Sealed. " +
+        "A forge.your_move event of kind draft_move and a forge_draft_move answer carry the same, so call this only when you have neither. " +
+        "`zones` is what lies on the table, with each card's name, mana cost, type and `pt`. A zone with `faceDown: true` has a size and no cards, and a null is a place a card has left. " +
+        "In a zone of more than 20 cards, `sentBefore` has the names of the cards you were already sent. `moves` is what you may do now, and `at` names the turn: pass both to forge_draft_move. " +
+        "`since` is what has happened since the last view. Rules text is in `cardText` under the card's name, and only for names this draft has not sent you yet. `allText: true` sends every name's text again. " +
+        "`drafted` counts your cards and `opponentDrafted` the other seat's, with `unknown` for the ones you have not seen. " +
+        "`waiting: true` means the other seat is to move. `over: true` means the draft is over and the pool comes next. `full: true` returns the bridge's own answer, with both pools card by card.",
+      inputSchema: z.object({
+        full: z.boolean().default(false).describe("The bridge's own answer, every field with the text on each card and the whole record"),
+        allText: z.boolean().default(false).describe("Rules text for every card on the table, also the ones sent before"),
+      }),
+      outputSchema: out.Table,
+      annotations: readOnly,
+    },
+    async ({ full, allText }) =>
+      run(async () => {
+        const state = await bridge.get<Record<string, unknown>>("/table");
+        if (full) return state;
+        const drafts = draftFor(bridge);
+        drafts.lobby((await bridge.get<{ lobby?: unknown }>("/status").catch(() => undefined))?.lobby);
+        return drafts.table(state, { commit: true, allText });
+      }),
+  );
+
+  tool(
+    "forge_draft_move",
+    {
+      title: "Move at the draft table",
+      description:
+        "Make one of the `moves` that forge_draft_table or the draft_move event lists. `action` is the move's, such as \"take\" or \"row 2\". " +
+        "A move with `from` selects cards: name `min` to `max` cards of that zone in `cards`, by exact name. A move with `give` also costs that many cards of your pool: name them in `give`. " +
+        "`at` is the `at` of the view you chose from. If the table has moved on, nothing is done and the answer has `stale: true` with `problem` and the table as it is now. A move the rules do not allow is an error, and nothing has changed. " +
+        "The answer has what you are asked next, as forge_draft_table returns it, when your next turn comes within about 2 seconds, so move again from it in the same turn. " +
+        "`waiting: true` means the other seat is to move, and you are told when it is your turn. It comes with `revision`, which a client with no events passes to forge_wait as `since`. " +
+        "After the last move, `over: true` comes with `pool`, what forge_draft_pool returns, when the pool has arrived.",
+      inputSchema: z.object({
+        action: z.string().min(1),
+        at: z.string().min(1).describe("The `at` of the view this move was chosen from, such as \"3:1\""),
+        cards: z.array(z.string()).optional().describe("The cards a move with `from` selects, one entry per copy"),
+        give: z.array(z.string()).optional().describe("The cards of your pool a move with `give` costs"),
+      }),
+      outputSchema: out.MoveAnswer,
+      annotations: acting,
+    },
+    async ({ action, at, cards, give }) =>
+      run(async () => {
+        const drafts = draftFor(bridge);
+        // A seat that names a turn has read the event or the answer that showed it, whatever becomes of the move.
+        drafts.saw(`table:${at}`);
+        const answer = await bridge.post<Record<string, unknown>>("/table/act", { action, at, ...(cards && { cards }), ...(give && { give }) });
+        if (answer.stale === true) return { stale: true, problem: answer.problem, ...drafts.table(answer, { commit: true }) };
+        // The move is made. What comes next is read on top of it, and a failed read does not fail the move.
+        try {
+          const { pool, revision, lobby } = await afterMove(bridge);
+          drafts.lobby(lobby);
+          const view = drafts.table(await bridge.get<Record<string, unknown>>("/table"), { commit: true });
+          if (pool) return { ...view, pool: drafts.pool(await bridge.get<Record<string, unknown>>("/draft/pool"), { commit: true }) };
+          return { ...view, ...(view.at === undefined && typeof revision === "number" && { revision }) };
+        } catch {
+          return drafts.table(answer, { commit: true });
         }
       }),
   );

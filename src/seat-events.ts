@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { EventLog, EventOccurrence } from "./event-log.js";
 import type { Status } from "./schemas.js";
+import { burns, stepsOf } from "./two-player.js";
 
 export const YOUR_MOVE = "forge.your_move";
 export const CHAT = "forge.chat";
@@ -55,8 +56,13 @@ export function pendingMove(status: SeatStatus, awaited?: number): Move | undefi
   }
   if (draft?.pickPending) {
     const clock = typeof draft.secondsLeft === "number" ? { secondsLeft: draft.secondsLeft } : {};
-    const prompt = `Pack ${draft.packNumber}, pick ${draft.pickNumber}` + ("secondsLeft" in clock ? `, ${clock.secondsLeft} s on the clock` : "");
+    const burn = burns(stepsOf(status.lobby?.event?.product), draft.pickNumber) ? ": burn a card" : "";
+    const prompt = `Pack ${draft.packNumber}, pick ${draft.pickNumber}${burn}` + ("secondsLeft" in clock ? `, ${clock.secondsLeft} s on the clock` : "");
     return { key: `draft_pick:${draft.packNumber}:${draft.pickNumber}`, data: { kind: "draft_pick", prompt, revision, ...clock } };
+  }
+  const table = status.table;
+  if (table?.yourTurn === true && table.at != null) {
+    return { key: `draft_move:${table.at}`, data: { kind: "draft_move", prompt: `${table.progress}. ${table.prompt}`, revision } };
   }
   // The host can return the seat to the lobby as the game ends, so the result arrives with inGame false.
   // It stays in the status afterwards. The key does not change, so it fires once.
@@ -76,7 +82,7 @@ export function pendingMove(status: SeatStatus, awaited?: number): Move | undefi
     const prompt = "Your pool has arrived. Build a deck of at least 40 cards from it with forge_draft_deck. Its answer says whether you are ready.";
     return { key: `deck:${poolEvent}`, data: { kind: "deck", prompt, revision } };
   }
-  const drafting = (draft?.packNumber ?? 0) > 0 && !draft?.poolReceived;
+  const drafting = ((draft?.packNumber ?? 0) > 0 || (table?.started === true && poolEvent == null)) && !draft?.poolReceived;
   if (seat && seat.ready === false && !drafting) {
     // Before a draft or sealed event starts there is no pool to build from, and the host cannot start until every seat is ready.
     const beforeEvent = lobby?.limitedMode === true && lobby.event?.phase === "LOBBY_GATHER" && lobby.event.eventId !== poolEvent;
@@ -198,28 +204,36 @@ export const EVENT_TYPES = [
   {
     name: YOUR_MOVE,
     description:
-      "Fires when the Forge seat is asked to act: a seat in the lobby that is not ready yet, a draft pick, a drafted or sealed pool to build a deck from, a priority prompt, a choice dialog, or the end of a game. " +
+      "Fires when the Forge seat is asked to act: a seat in the lobby that is not ready yet, a draft pick, a move at a draft table, a drafted or sealed pool to build a deck from, a priority prompt, a choice dialog, or the end of a game. " +
       "For a priority prompt or a choice in a game the payload is what forge_game_act returns for that prompt, with the board: act on it, and pass its `promptCount` as `at`. " +
       "For a draft pick the payload is what forge_draft_pack returns: the pack, rules text for card names not sent before, the pick clock and counts of your picks. Pick from it with forge_draft_pick, and pass its `at`. " +
+      "For a move at a draft table the payload is what forge_draft_table returns: what lies on the table and the `moves` open to you. Make one with forge_draft_move, and pass its `at`. " +
       "For a pool the payload has `pool`, what forge_draft_pool returns: build the deck from it with forge_draft_deck. " +
       "For the other kinds the payload is a summary. Read forge_status before acting.",
     inputSchema: NO_ARGUMENTS,
     payloadSchema: {
       type: "object",
       properties: {
-        kind: { type: "string", enum: ["lobby", "draft_pick", "deck", "priority", "decision", "game_over"] },
+        kind: { type: "string", enum: ["lobby", "draft_pick", "draft_move", "deck", "priority", "decision", "game_over"] },
         prompt: { type: "string" },
         decisionKind: { type: "string" },
         revision: { type: "integer", description: "Bridge revision the ask was seen at" },
         secondsLeft: { type: "integer", description: "Left on the pick clock when a draft pick was asked for, if the host set one" },
-        at: { type: "string", description: "For kind draft_pick: names the pack. Pass it as `at` to forge_draft_pick." },
+        at: { type: "string", description: "Names the pack of a draft_pick or the turn of a draft_move. Pass it as `at` to forge_draft_pick or forge_draft_move." },
+        format: { type: "string", description: "For kind draft_move: the draft, such as Winston" },
+        progress: { type: "string", description: "For kind draft_move: where the draft is" },
+        rules: { type: "string", description: "For kind draft_move: the rules, until the seat's first move" },
+        zones: { type: "array", description: "For kind draft_move: what lies on the table" },
+        moves: { type: "array", description: "For kind draft_move: the moves open to the seat" },
+        opponentDrafted: { type: "object", description: "For kind draft_move: counts of the other seat's cards. `unknown` are the ones not seen" },
         packNumber: { type: "integer" },
         pickNumber: { type: "integer" },
+        thisPick: { type: "string", description: "In a two-player draft: whether the card you pick is kept or burned, and whose the next pick is" },
         pack: { type: "array", description: "For kind draft_pick: the cards to pick from" },
         queued: { type: "integer", description: "Packs waiting for the seat behind this one" },
         drafted: { type: "object", description: "Counts of the seat's picks so far" },
         autoPicks: { type: "array", description: "Picks the host made for the seat when the clock ran out" },
-        pool: { type: "object", description: "For kind deck: the pool, one entry per card name, with counts" },
+        pool: { type: ["object", "array"], description: "For kind deck: the pool, one entry per card name, with counts. For kind draft_move: the names of your pool, when a move costs some of it" },
         turn: { type: "integer" },
         phase: { type: "string" },
         promptCount: { type: "integer", description: "For kinds priority and decision: the prompt this event reports. Pass it as `at` to forge_game_act." },
@@ -239,7 +253,7 @@ export const EVENT_TYPES = [
         pendingDecision: { type: "object" },
         board: { type: "array", description: "Each player's battlefield and zone sizes" },
         cardText: { type: "object", description: "Rules text for card names not sent before" },
-        since: { type: "object", description: "What has happened since the seat's last game tool result" },
+        since: { type: ["object", "array"], description: "What has happened since the seat's last game tool result, or at the draft table since its last view" },
       },
       required: ["kind"],
     },
