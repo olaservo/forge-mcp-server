@@ -32,7 +32,7 @@ Claude Code 2.1.332 on Windows starts `npx` as it is. An older version may need 
 
 ### Prerelease
 
-`@olaservo/forge-mcp-server@next` is the newest prerelease. 0.7.0-rc.2 hosts drafts and sealed events, with the two-player drafts. It bundles bridge 0.1.12-rc.2 for Forge 2.0.17, which is a daily snapshot so far, and was tried with 2.0.17-SNAPSHOT-12.13. Set `FORGE_HOME` to a folder with that version, and have every player run it. For Forge 2.0.16, set `FORGE_BRIDGE_JAR` to the 2.0.16 jar of the [bridge's prerelease](https://github.com/olaservo/forge-agent-bridge/releases/tag/v0.1.12-rc.2).
+`@olaservo/forge-mcp-server@next` is the newest prerelease. 0.7.0-rc.3 hosts drafts and sealed events, with the two-player drafts. It bundles bridge 0.1.12-rc.2 for Forge 2.0.17, which is a daily snapshot so far, and was tried with 2.0.17-SNAPSHOT-12.13. Set `FORGE_HOME` to a folder with that version, and have every player run it. For Forge 2.0.16, set `FORGE_BRIDGE_JAR` to the 2.0.16 jar of the [bridge's prerelease](https://github.com/olaservo/forge-agent-bridge/releases/tag/v0.1.12-rc.2).
 
 From a clone, which bundles the same bridge as the prerelease:
 
