@@ -19,6 +19,16 @@ export function burns(steps: string | undefined, pickNumber: unknown): boolean {
   return /[a-z]/.test(steps?.[Number(pickNumber) - 1] ?? "");
 }
 
+/** How many cards the same seat burns straight after the pick at `pickNumber`, from the same pack. */
+export function burnsAfter(steps: string | undefined, pickNumber: unknown): number {
+  const at = Number(pickNumber) - 1;
+  const step = steps?.[at];
+  if (steps === undefined || step === undefined) return 0;
+  let count = 0;
+  while (steps[at + 1 + count] === step.toLowerCase()) count++;
+  return count;
+}
+
 /** What becomes of the card picked at `pickNumber`, and whose the next one is. Undefined outside a two-player draft. */
 export function thisPick(steps: string | undefined, pickNumber: unknown): string | undefined {
   const at = Number(pickNumber) - 1;
@@ -29,5 +39,7 @@ export function thisPick(steps: string | undefined, pickNumber: unknown): string
   const next = steps[at + 1];
   if (next === undefined) return `${what} It is the last pick from this pack.`;
   if (next.toUpperCase() !== step.toUpperCase()) return `${what} Then the pack goes to the other seat.`;
-  return `${what} Your next pick, from the same pack, is a ${burns(steps, Number(pickNumber) + 1) ? "burn" : "keep"}.`;
+  const more = burnsAfter(steps, pickNumber);
+  if (more === 0) return `${what} Your next pick, from the same pack, is a keep.`;
+  return `${what} ${more === 1 ? "Your next pick, from the same pack, is a burn" : `Your next ${more} picks, from the same pack, are burns`}: name ${more === 1 ? "it" : "them"} in \`burn\` with this pick.`;
 }

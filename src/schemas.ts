@@ -390,6 +390,10 @@ export const PoolView = Pool.extend({ cards: z.array(DraftCard).nullish(), cardT
 export const PickAnswer = PackView.extend({
   /** `burned` when the card went to nobody, in a two-player draft. */
   picked: z.looseObject({ name: str, packNumber: num, pickNumber: num, burned: bool }).nullish(),
+  /** The cards of `burn` that were burned with the pick. */
+  burned: z.array(z.string()).nullish(),
+  /** The cards of `burn` that were not, because the pack had gone or the host did not answer in time. */
+  notBurned: z.array(z.string()).nullish(),
   pool: PoolView.nullish(),
   /** The pick named a pack that is no longer the one waiting, or named none, and was not sent. */
   stale: bool,

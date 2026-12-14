@@ -5,7 +5,7 @@ import { afterPick, draftFor, DraftMemory, manaValue, tally } from "../src/draft
 import { EventLog, type EventOccurrence } from "../src/event-log.js";
 import { createSeat, eventView } from "../src/seat.js";
 import { MoveTracker, pendingMove } from "../src/seat-events.js";
-import { burns, stepsOf, thisPick } from "../src/two-player.js";
+import { burns, burnsAfter, stepsOf, thisPick } from "../src/two-player.js";
 import { memoryFor } from "../src/view.js";
 import { connect, fakeBridge } from "./helpers.js";
 
@@ -296,8 +296,8 @@ describe("a two-player draft", () => {
     expect([1, 2, 3, 4, 5, 6, 7].map((n) => thisPick(steps, n)!.split(". ").slice(-1)[0])).toEqual([
       "Then the pack goes to the other seat.",
       "Your next pick, from the same pack, is a keep.",
-      "Your next pick, from the same pack, is a burn.",
-      "Your next pick, from the same pack, is a burn.",
+      "Your next 2 picks, from the same pack, are burns: name them in `burn` with this pick.",
+      "Your next pick, from the same pack, is a burn: name it in `burn` with this pick.",
       "Then the pack goes to the other seat.",
       "Your next pick, from the same pack, is a keep.",
       "It is the last pick from this pack.",
@@ -323,6 +323,88 @@ describe("a two-player draft", () => {
     await client.close();
     const seat = await eventView(bridge, memoryFor(bridge), { ...status, draft: at(5) } as never, { kind: "draft_pick" });
     expect(seat?.thisPick).toMatch(/^BURN: /);
+  });
+
+  it("counts the burns a seat makes straight after a pick", () => {
+    const counts = (name: string, size: number) => Array.from({ length: size }, (_, i) => burnsAfter(stepsOf(`Two-player draft, ${name}: Cube`), i + 1));
+    expect(counts("Glimpse", 14)).toEqual([2, 1, 0, 2, 1, 0, 2, 1, 0, 2, 1, 0, 0, 0]);
+    expect(counts("Pancake", 7)).toEqual([0, 0, 2, 1, 0, 0, 0]);
+    expect(counts("1-2-1", 4)).toEqual([0, 0, 0, 0]);
+    expect(burnsAfter(undefined, 1)).toBe(0);
+  });
+
+  /** A Glimpse pack that loses the card of each pick. After `last` picks the next pack does not come. */
+  function glimpseBridge(last = 3) {
+    const cards = packCards.slice(0, 6);
+    const left = [...cards];
+    const lobby = event("Two-player draft, Glimpse: Cube");
+    const at = () => cards.length - left.length + 1;
+    const draft = () => ({ ...named, pickPending: at() <= last, at: `3:${at()}`, pickNumber: at(), pack: at() <= last ? [...left] : undefined });
+    const sent: Json[] = [];
+    const { bridge } = fakeBridge({
+      get "GET /status"() {
+        return { revision: at(), lobby, draft: draft() };
+      },
+      get "GET /wait"() {
+        return { revision: at(), lobby, draft: draft() };
+      },
+      get "GET /draft/pack"() {
+        return draft();
+      },
+    });
+    const post = bridge.post.bind(bridge);
+    bridge.post = (async (path: string, body: Json) => {
+      if (path !== "/draft/pick") return post(path, body);
+      if (body.at !== `3:${at()}`) return { stale: true };
+      sent.push(body);
+      const pickNumber = at();
+      const [card] = left.splice(left.findIndex((c) => c.name === body.card), 1);
+      return { picked: { name: card.name }, packNumber: 3, pickNumber };
+    }) as typeof bridge.post;
+    return { bridge, sent, names: cards.map((c) => String(c.name)) };
+  }
+  const pick = async (bridge: ReturnType<typeof glimpseBridge>["bridge"], args: Json) => {
+    const client = await connect(bridge);
+    const res = await client.callTool({ name: "forge_draft_pick", arguments: args });
+    await client.close();
+    return { isError: res.isError === true, text: JSON.stringify(res.content), answer: res.structuredContent as Json };
+  };
+
+  it("makes a pick and its burns in one call, each from the pack as it then is", async () => {
+    const { bridge, sent, names: n } = glimpseBridge();
+    const { answer } = await pick(bridge, { card: n[2], burn: [n[0], n[4]], at: "3:1" });
+    expect(sent).toEqual([{ card: n[2], at: "3:1" }, { card: n[0], at: "3:2" }, { card: n[4], at: "3:3" }]);
+    expect(answer).toMatchObject({ picked: { name: n[2], packNumber: 3, pickNumber: 1 }, burned: [n[0], n[4]], waiting: true });
+    expect(answer.picked).not.toHaveProperty("burned");
+    expect(answer).not.toHaveProperty("notBurned");
+  });
+
+  it("asks for the rest when a seat names fewer burns, and says which were not made", async () => {
+    const one = glimpseBridge();
+    const { answer } = await pick(one.bridge, { card: one.names[0], burn: [one.names[1]], at: "3:1" });
+    expect(answer).toMatchObject({ burned: [one.names[1]], at: "3:3" });
+    expect(answer.thisPick).toMatch(/^BURN: /);
+    const cut = glimpseBridge(2);
+    const late = await pick(cut.bridge, { card: cut.names[0], burn: [cut.names[1], cut.names[2]], at: "3:1" });
+    expect(late.answer).toMatchObject({ burned: [cut.names[1]], notBurned: [cut.names[2]], waiting: true });
+  });
+
+  it("picks nothing when the burns do not fit the draft or the pack", async () => {
+    const { bridge, sent, names: n } = glimpseBridge();
+    for (const [args, why] of [
+      [{ card: n[0], burn: [n[1], n[2], n[3]], at: "3:1" }, "2 of your burns follow this pick, and `burn` names 3."],
+      [{ card: n[0], burn: [n[1], "Black Lotus"], at: "3:1" }, "The pack does not have 'Black Lotus'."],
+      [{ card: n[0], burn: [n[0]], at: "3:1" }, "that many times"],
+    ] as const) {
+      const res = await pick(bridge, args as unknown as Json);
+      expect(res.isError).toBe(true);
+      expect(res.text).toContain(why);
+      expect(res.text).toContain("Nothing was picked.");
+    }
+    expect((await pick(bridge, { card: n[0], burn: [n[1]], at: "3:4" })).answer).toMatchObject({ stale: true, at: "3:1" });
+    expect(sent).toEqual([]);
+    const { bridge: booster } = fakeBridge({ "GET /status": { lobby: event("Custom Cube: X") }, "GET /draft/pack": { ...named, at: "3:1", pickNumber: 1, pack: packCards } });
+    expect((await pick(booster, { card: String(packCards[0].name), burn: [String(packCards[1].name)], at: "3:1" })).text).toContain("leave out `burn`");
   });
 
   it("says nothing of it in the booster draft that follows, or when the status cannot be read", async () => {

@@ -1,5 +1,5 @@
 import type { Bridge } from "./bridge.js";
-import { burns, stepsOf, thisPick } from "./two-player.js";
+import { burns, burnsAfter, stepsOf, thisPick } from "./two-player.js";
 import { plainText } from "./view.js";
 
 type Json = Record<string, unknown>;
@@ -125,6 +125,25 @@ export class DraftMemory {
   /** Whether the card picked at that place in a pack was burned. */
   burned(pickNumber: unknown): boolean {
     return burns(this.steps, pickNumber);
+  }
+
+  /**
+   * Why a pick at `pickNumber` cannot be sent with these burns, or undefined when it can: the draft has no such burns
+   * after it, or the pack does not have every card. The pick is a name or a place in the pack, and the burns are names.
+   */
+  cannotBurn(pack: Json[], pickNumber: unknown, card: string, burn: string[]): string | undefined {
+    const allowed = burnsAfter(this.steps, pickNumber);
+    if (burn.length > allowed) {
+      return allowed === 0 ? "No burn of yours follows this pick, so leave out `burn`." : `${allowed} of your burns follow${allowed === 1 ? "s" : ""} this pick, and \`burn\` names ${burn.length}.`;
+    }
+    const left = pack.map((c) => key(c.name));
+    const pick = /^\d+$/.test(card.trim()) ? (left[Number(card)] ?? card) : card;
+    for (const name of [pick, ...burn]) {
+      const at = left.indexOf(key(name));
+      if (at < 0) return `The pack does not have '${name}'${key(pick) === key(name) || burn.filter((b) => key(b) === key(name)).length > 1 ? " that many times" : ""}.`;
+      left.splice(at, 1);
+    }
+    return undefined;
   }
 
   /** Rules text for the names not sent before, or for every name with `all`. Adds them to `told`. */
