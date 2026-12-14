@@ -58,6 +58,12 @@ describe("versionMismatch", () => {
     expect(why).toContain("releases/tag/forge-2.0.16");
   });
 
+  it("links Forge's daily snapshot for a bridge built for one", () => {
+    const bridge = "/b/forge-agent-bridge-0.1.12-rc.1-forge-2.0.17-SNAPSHOT.jar";
+    expect(versionMismatch(forge("2.0.17-SNAPSHOT"), bridge)).toBeUndefined();
+    expect(versionMismatch(forge("2.0.16"), bridge)).toContain("releases/tag/daily-snapshots)");
+  });
+
   it("says nothing when a name carries no version", () => {
     expect(versionMismatch("/f/forge.jar", "/b/forge-agent-bridge-0.1.11-forge-2.0.16.jar")).toBeUndefined();
     expect(versionMismatch(forge("2.0.16"), "/b/bridge.jar")).toBeUndefined();
