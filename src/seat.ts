@@ -43,6 +43,8 @@ export async function eventView(bridge: Bridge, memory: SeatMemory, status: Seat
   return memory.view(bridge, game, { commit: false, board: Number(game.turn ?? 0) > 0 });
 }
 
+const ASK_AGAIN_MS = 1000;
+
 /**
  * What a server process holds once, whatever its transport: the bridge, the event log, and the watcher
  * that turns bridge revisions into `forge.your_move` and `forge.chat`.
@@ -58,7 +60,22 @@ export function createSeat(log?: ActivityLog, bridge = new Bridge()) {
     if (status.game?.inGame || !draftFor(bridge).isAnswered(status)) await moves.observeWith(status, (data) => eventView(bridge, memory, status, data));
     chat.observe(status);
   };
-  draftFor(bridge).onGivenUp = () => void bridge.get<SeatStatus>("/status").then(observe).catch(() => {});
+  // The watcher has seen that status and reports it once, so this asks until the bridge answers.
+  let stopped = false;
+  let asking = false;
+  draftFor(bridge).onGivenUp = async () => {
+    if (asking) return;
+    asking = true;
+    while (!stopped) {
+      try {
+        await observe(await bridge.get<SeatStatus>("/status"));
+        break;
+      } catch {
+        await new Promise<void>((done) => void setTimeout(done, ASK_AGAIN_MS).unref());
+      }
+    }
+    asking = false;
+  };
   // A client that starts following mid-ask, by a poll or stream without a cursor or a new webhook
   // subscription, is sent the event that reported the pending ask, with its eventId
   events.onPending(YOUR_MOVE, () => moves.current());
@@ -83,6 +100,7 @@ export function createSeat(log?: ActivityLog, bridge = new Bridge()) {
       if (process.env.FORGE_AUTO_JOIN) void bridge.ensureStarted().catch((e: Error) => console.error(e.message));
     },
     stop(): void {
+      stopped = true;
       watcher?.stop();
       bridge.stop();
       sharedHost().stop();

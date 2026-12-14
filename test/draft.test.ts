@@ -399,6 +399,13 @@ describe("a two-player draft", () => {
     expect(draftFor(bridge).isAnswered({ draft: { pickPending: true, at: "3:2" }, lobby: { event: { eventId: "e2" } } })).toBe(false);
   });
 
+  it("says nothing of burns in a pack of another event than the lobby's last", () => {
+    const drafts = new DraftMemory();
+    drafts.lobby(event("Two-player draft, Glimpse: Cube"));
+    expect(drafts.pack({ ...named, eventId: "e1" }, { commit: true })).toHaveProperty("thisPick");
+    expect(drafts.pack({ ...named, eventId: "e2" }, { commit: true })).not.toHaveProperty("thisPick");
+  });
+
   it("keeps a burn named while another call that named it ends", () => {
     const drafts = new DraftMemory();
     const status = { draft: { pickPending: true, at: "3:2" } };
@@ -421,12 +428,13 @@ describe("a two-player draft", () => {
     };
     const was = glimpseBridge();
     lose(was.bridge, true);
-    expect((await pick(was.bridge, { card: was.names[0], burn: [was.names[1], was.names[2]], at: "3:1" })).answer).toMatchObject({ burned: [was.names[1], was.names[2]] });
+    expect((await pick(was.bridge, { card: was.names[0], burn: [was.names[1], was.names[2]], at: "3:1" })).answer).toMatchObject({ notBurned: [was.names[2]], at: "3:3", problem: expect.stringContaining("may have been made") });
     const not = glimpseBridge();
     lose(not.bridge, false);
     const { answer } = await pick(not.bridge, { card: not.names[0], burn: [not.names[1], not.names[2]], at: "3:1" });
     expect(answer).toMatchObject({ notBurned: [not.names[1], not.names[2]], at: "3:2" });
     expect(answer).not.toHaveProperty("burned");
+    expect(answer).not.toHaveProperty("problem");
 
     const gone = glimpseBridge();
     lose(gone.bridge, true);
@@ -767,6 +775,24 @@ describe("forge.your_move for a draft", () => {
     await emitted;
     seat.stop();
     expect(kinds).toEqual(["3:1"]);
+  });
+
+  it("is emitted for a burn that was given up while the bridge did not answer", async () => {
+    const seat = waitingSeat();
+    const drafts = draftFor(seat.bridge);
+    drafts.answering(["3:1"], true);
+    expect(drafts.isAnswered({ draft: { pickPending: true, at: "3:1" } })).toBe(true);
+    const get = seat.bridge.get.bind(seat.bridge);
+    let asked = 0;
+    seat.bridge.get = (async (path: string, query?: never) => {
+      if (path === "/status" && asked++ === 0) throw new Error("connection refused");
+      return get(path, query);
+    }) as typeof seat.bridge.get;
+    const emitted = new Promise<EventOccurrence>((resolve) => seat.events.onEmit(resolve));
+    drafts.answering(["3:1"], false);
+    expect((await emitted).data).toMatchObject({ kind: "draft_pick", at: "3:1" });
+    expect(asked).toBe(2);
+    seat.stop();
   });
 
   it("is emitted by the seat's watcher with the pack", async () => {

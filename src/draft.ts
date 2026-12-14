@@ -285,6 +285,8 @@ export class DraftMemory {
     const another = event !== undefined && this.draftEvent !== undefined && event !== this.draftEvent;
     if (another || picks.length < this.pickCount || (pending && (this.poolEvent !== undefined || order < this.lastPack))) this.reset();
     if (event !== undefined) this.draftEvent = event;
+    // The order of picks is the lobby's event's. This pack is another's when the status could not be read since.
+    if (event !== undefined && this.lobbyEvent !== undefined && event !== this.lobbyEvent) this.steps = undefined;
     this.pickCount = picks.length;
     if (pending) this.lastPack = order;
     const cards = list(draft.pack);

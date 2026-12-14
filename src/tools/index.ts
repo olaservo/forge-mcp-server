@@ -360,10 +360,11 @@ export function registerTools(
             if ((await send(name, from)).stale === true) break;
           } catch {
             if (!sent) break;
-            // The answer can be lost after the burn was made, and then the pack is no longer waiting.
+            // The answer can be lost after the burn was made. A pack that still waits says it was not. One that does
+            // not wait has had a pick made from it, which can be another call's.
             const now = await bridge.get<Record<string, unknown>>("/draft/pack").catch(() => undefined);
-            if (now === undefined) lost = name;
-            if (now === undefined || packAt(now) === from) break;
+            if (now === undefined || packAt(now) !== from) lost = name;
+            break;
           }
           burned.push(name);
         }

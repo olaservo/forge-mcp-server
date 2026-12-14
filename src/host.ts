@@ -241,6 +241,15 @@ export class LobbyHost {
       }
       access = { seat: settings.copilot, url: `http://127.0.0.1:${copilotPort}/copilot`, token: randomBytes(32).toString("hex") };
     }
+    let rules: string[] = [];
+    if (settings.event?.variant !== undefined) {
+      try {
+        rules = ["--rules", draftRules(settings.event.variant)];
+      } catch (e) {
+        this.settings = undefined;
+        throw e;
+      }
+    }
     const args = [
       "-Djava.awt.headless=true",
       "-Dfile.encoding=UTF-8",
@@ -259,7 +268,7 @@ export class LobbyHost {
       // and without the flag it comes up and is told apart by its ready line.
       ...(settings.limited && !settings.event ? ["--limited"] : []),
       ...(settings.event ? eventArgs(settings.event) : []),
-      ...(settings.event?.variant !== undefined ? ["--rules", draftRules(settings.event.variant)] : []),
+      ...rules,
       ...(access ? ["--copilot", access.seat, "--copilot-port", String(copilotPort)] : []),
       "--exit-with-parent",
     ];
