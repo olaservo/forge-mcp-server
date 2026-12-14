@@ -155,6 +155,15 @@ describe("the next game of a match", () => {
     expect((await view({ ...mainPhase(secondGame), logStart: 0, logCount: lines.length })).since?.log).toBeUndefined();
   });
 
+  it("does not repeat a refusal from the last game when the new game's own log is shorter", async () => {
+    const view = seat(["Line 1 of game two"]);
+    await view(firstGame);
+    expect((await view({ ...gameOver, incorrectActions: 1 })).refused).toBe(true);
+    const next = { ...secondGame, logStart: 0, logCount: 1, incorrectActions: 1 };
+    expect((await view(next)).refused).toBeUndefined();
+    expect((await view({ ...next, incorrectActions: 2 })).refused).toBe(true);
+  });
+
   it("has its first ask emitted", () => {
     const moves = new MoveTracker(new EventLog());
     const before = fixture<SeatStatus>("GET_status_firstGame");

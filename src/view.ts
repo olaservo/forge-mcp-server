@@ -92,7 +92,8 @@ export class SeatMemory {
     // Without the count, the game's number in its match tells the games of one match apart.
     const number = game.gamesOpened ?? (game.match as Json | null | undefined)?.game;
     if (restarted || left) {
-      this.told = fresh();
+      // A shorter log can be the next game's, through which the bridge keeps its count of refused actions.
+      this.told = { ...fresh(), incorrect: left ? 0 : Math.min(this.told.incorrect, Number(game.incorrectActions ?? 0)) };
       this.peeks.clear();
     } else if (typeof number === "number" && this.told.game !== undefined && number !== this.told.game) {
       // The bridge counts refused actions through the games too.
