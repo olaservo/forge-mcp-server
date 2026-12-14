@@ -1,5 +1,6 @@
 import { delimiter } from "node:path";
 import { describe, expect, it } from "vitest";
+import { DRAFT_VARIANTS } from "../src/host.js";
 import { fakeHost } from "./helpers.js";
 
 const settings = { port: 36750, seats: 2, limited: true, games: 1 };
@@ -112,6 +113,35 @@ describe("LobbyHost", () => {
     await expect(host.start({ ...settings, seats: 4, event: { ...event, timer: 90 } })).rejects.toThrow("Already hosting on port 36750");
     await expect(host.start({ ...settings, seats: 4 })).rejects.toThrow("Already hosting on port 36750");
     expect(host.stop()).toEqual({ running: false, addresses: ["192.0.2.10"] });
+  });
+
+  it("passes a two-player draft and refuses one it cannot host", async () => {
+    const line = "MATCH_HOST_EVENT format=draft id=3a099b0f pod=2 timer=0 variant=glimpse product=Two-player draft, Glimpse: Best of Innistrad\r\nMATCH_HOST_READY port=36750 games=1 event=draft\r\n";
+    const { host, spawned } = fakeHost(line);
+    const event = { format: "draft" as const, cube: "Best of Innistrad", variant: "glimpse" as const };
+    const state = await host.start({ ...settings, limited: false, event });
+    expect(state.event).toEqual({ format: "draft", id: "3a099b0f", pod: 2, timer: 0, variant: "glimpse", product: "Two-player draft, Glimpse: Best of Innistrad" });
+    const args = spawned[0];
+    expect(args.slice(args.indexOf("--draft"))).toEqual(["--draft", "--cube", "Best of Innistrad", "--variant", "glimpse", "--exit-with-parent"]);
+    host.stop();
+
+    await expect(host.start({ ...settings, seats: 4, event })).rejects.toThrow("takes 2 seats");
+    await expect(host.start({ ...settings, event: { ...event, pod: 4 } })).rejects.toThrow("takes 2 seats");
+    await expect(host.start({ ...settings, event: { ...event, choose: ["Innistrad"] } })).rejects.toThrow("takes no `choose` with a `variant`");
+    for (const variant of DRAFT_VARIANTS) {
+      await expect(host.start({ ...settings, event: { ...event, variant, timer: 30 } })).rejects.toThrow("takes no `timer` with a `variant`");
+    }
+    await expect(host.start({ ...settings, event: { format: "draft", set: "ISD", variant: "glimpse" } })).rejects.toThrow("with a draft from a `cube`");
+    await expect(host.start({ ...settings, event: { format: "sealed", cube: "Best of Innistrad", variant: "glimpse" } })).rejects.toThrow("with a draft from a `cube`");
+    expect(spawned).toHaveLength(1);
+
+    // A bridge that does not know the option runs a booster draft and names no variant.
+    const old = fakeHost("MATCH_HOST_EVENT format=draft id=3a099b0f pod=2 timer=0 product=Custom Cube: Best of Innistrad\nMATCH_HOST_READY port=36750 games=1 event=draft\n");
+    await expect(old.host.start({ ...settings, event })).rejects.toThrow("needs a forge-agent-bridge that hosts two-player drafts");
+    expect(old.host.state().running).toBe(false);
+    // A bridge with no events at all is told the same, and not to get 0.1.12.
+    const older = fakeHost("MATCH_HOST_READY port=36750 games=1\n");
+    await expect(older.host.start({ ...settings, event })).rejects.toThrow("needs a forge-agent-bridge that hosts two-player drafts, which is later than 0.1.12");
   });
 
   it("passes a sealed event with an AI seat and the answers to Forge's choices", async () => {

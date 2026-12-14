@@ -118,6 +118,16 @@ describe("the pack view", () => {
     expect(ended.pack({ ...pack, packNumber: 1, pickNumber: 2, pack: packCards.slice(1), picks: ["Serra Angel"] }, { commit: true }).drafted).toMatchObject({ count: 1, creatures: 1, colors: { W: 1 } });
   });
 
+  it("starts again when the bridge names another draft event", () => {
+    const read = new DraftMemory();
+    read.pack({ ...pack, packNumber: 1, pickNumber: 1, picks: [], eventId: "a1" }, { commit: true });
+    // The seat left before it picked and picks second in the next draft: no pick list shrinks and no pack is earlier.
+    const next = read.pack({ ...pack, packNumber: 1, pickNumber: 2, picks: [], eventId: "b2" }, { commit: true });
+    expect(Object.keys(next.cardText as Json)).toHaveLength(PACK_TEXTS);
+    // A bridge that names no event leaves it at that.
+    expect(read.pack({ ...pack, packNumber: 1, pickNumber: 3, picks: [] }, { commit: true }).cardText).toBeUndefined();
+  });
+
   it("gives a card with two faces the text of both, in the pack, the pool and the deck", async () => {
     // As Snapshots.describe gives the card from forge-agent-bridge 0.1.11 on: Forge's own text has the front alone.
     const giant = {

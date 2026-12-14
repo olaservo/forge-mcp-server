@@ -25,6 +25,9 @@ export interface HostSettings {
 /** The pool types of Forge's own event setup. */
 export const EVENT_POOLS = ["full", "block", "fantasy", "cube", "chaos", "cubecobra", "prerelease"] as const;
 
+/** The two-player drafts the host deals from a cube, one pack at a time. */
+export const DRAFT_VARIANTS = ["rochester", "glimpse", "double-rochester", "pancake"] as const;
+
 /** A draft or sealed event, named the way Forge's event setup asks for it. */
 export interface EventSettings {
   format: "draft" | "sealed";
@@ -32,6 +35,8 @@ export interface EventSettings {
   set?: string;
   /** The name of a cube in Forge's `res/draft`. */
   cube?: string;
+  /** With `cube`: a two-player draft from one pack at a time in place of a booster draft. */
+  variant?: (typeof DRAFT_VARIANTS)[number];
   /** For the other products: Forge's pool type, with `choose` answering what Forge then asks. */
   pool?: (typeof EVENT_POOLS)[number];
   /** One answer for each choice Forge asks for after the pool type, in order. */
@@ -51,7 +56,9 @@ export interface EventState {
   id?: string;
   pod?: number;
   timer?: number;
-  /** Forge's description of the product, for example "Custom Cube: Best of Innistrad". */
+  /** The two-player draft, when the host runs one. */
+  variant?: string;
+  /** The description of the product, for example "Custom Cube: Best of Innistrad", or "Two-player draft, Glimpse: Best of Innistrad". */
   product?: string;
 }
 
@@ -92,7 +99,12 @@ export interface LobbyHostOptions {
 
 const READY = "MATCH_HOST_READY";
 const AI_SEAT = /^MATCH_HOST_AI slot=(\d+) name=(.*?) deck=(.*?)\r?$/gm;
-const EVENT = /^MATCH_HOST_EVENT format=(\w+) id=(\S+)(?: pod=(\d+) timer=(\d+))? product=(.*?)\r?$/m;
+const EVENT = /^MATCH_HOST_EVENT format=(\w+) id=(\S+)(?: pod=(\d+) timer=(\d+))?(?: variant=(\S+))? product=(.*?)\r?$/m;
+
+/** What to say when the bridge jar's host ran no two-player draft for the variant asked for. */
+function needsVariant(variant: string): string {
+  return `forge_host with the variant ${variant} needs a forge-agent-bridge that hosts two-player drafts, which is later than 0.1.12. The host was stopped.`;
+}
 
 /** The host's arguments for an event. */
 function eventArgs(event: EventSettings): string[] {
@@ -100,6 +112,7 @@ function eventArgs(event: EventSettings): string[] {
     `--${event.format}`,
     ...(event.set !== undefined ? ["--set", event.set] : []),
     ...(event.cube !== undefined ? ["--cube", event.cube] : []),
+    ...(event.variant !== undefined ? ["--variant", event.variant] : []),
     ...(event.pool !== undefined ? ["--pool", event.pool] : []),
     ...(event.choose ?? []).flatMap((answer) => ["--choose", answer]),
     ...(event.pod !== undefined ? ["--pod", String(event.pod)] : []),
@@ -185,6 +198,14 @@ export class LobbyHost {
       }
       if (aiDecks.length > 0) return Promise.reject(new Error("forge_host takes no AI decks with an event: an AI seat plays the deck it builds from its pool."));
       if (event.pod !== undefined && event.format === "sealed") return Promise.reject(new Error("forge_host takes `pod` for a draft. A sealed event has no pod."));
+      if (event.variant !== undefined) {
+        if (event.format !== "draft" || event.cube === undefined) return Promise.reject(new Error("forge_host takes `variant` with a draft from a `cube`: a two-player draft is dealt from the cube."));
+        if ((event.choose ?? []).length > 0) return Promise.reject(new Error("forge_host takes no `choose` with a `variant`: the cube is the whole product of a two-player draft."));
+        if (settings.seats !== 2 || (event.pod !== undefined && event.pod !== 2)) return Promise.reject(new Error(`forge_host with the variant ${event.variant} takes 2 seats, of which one can be an AI seat.`));
+        // Forge's pick names a card and no place in the pack, and the same pack comes back to a seat. So a pick that
+        // arrives after the clock's would be taken as the seat's next pick from it.
+        if ((event.timer ?? 0) > 0) return Promise.reject(new Error("forge_host takes no `timer` with a `variant`: the same pack comes back to a seat, and a pick that reaches the host after its clock has picked is taken as the seat's next pick from it."));
+      }
       if (event.pod !== undefined && event.pod < settings.seats) return Promise.reject(new Error(`forge_host with a pod of ${event.pod} cannot seat ${settings.seats} players.`));
     }
     // An event is played in a Limited lobby.
@@ -277,7 +298,7 @@ export class LobbyHost {
         }
         // A MatchHost before 0.1.12 ignores the event's arguments and opens a plain Limited lobby.
         if (settings.event && !line.includes(` event=${settings.event.format}`)) {
-          return fail("forge_host with an event needs forge-agent-bridge 0.1.12 or later. The host was stopped.");
+          return fail(settings.event.variant !== undefined ? needsVariant(settings.event.variant) : "forge_host with an event needs forge-agent-bridge 0.1.12 or later. The host was stopped.");
         }
         if (settings.ai) {
           this.aiSeats = [...output.matchAll(AI_SEAT)].map((m) => ({ slot: Number(m[1]), name: m[2], deck: m[3] }));
@@ -286,8 +307,12 @@ export class LobbyHost {
           const m = EVENT.exec(output);
           this.event = {
             format: settings.event.format,
-            ...(m && { id: m[2], ...(m[3] !== undefined && { pod: Number(m[3]), timer: Number(m[4]) }), product: m[5] }),
+            ...(m && { id: m[2], ...(m[3] !== undefined && { pod: Number(m[3]), timer: Number(m[4]) }), ...(m[5] !== undefined && { variant: m[5] }), product: m[6] }),
           };
+          // A MatchHost that does not know --variant ignores it and runs a booster draft from the cube.
+          if (settings.event.variant !== undefined && this.event.variant !== settings.event.variant) {
+            return fail(needsVariant(settings.event.variant));
+          }
         }
         clearTimeout(timer);
         resolve(this.state());

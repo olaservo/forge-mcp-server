@@ -413,7 +413,7 @@ export const Host = z.looseObject({
   aiSeats: z.array(z.looseObject({ slot: z.number(), name: z.string(), deck: z.string() })).optional(),
   copilot: z.string().optional(),
   /** The draft or sealed event the host runs before the matches, as Forge set it up. */
-  event: z.looseObject({ format: z.string(), id: z.string().optional(), pod: z.number().optional(), timer: z.number().optional(), product: z.string().optional() }).optional(),
+  event: z.looseObject({ format: z.string(), id: z.string().optional(), pod: z.number().optional(), timer: z.number().optional(), variant: z.string().optional(), product: z.string().optional() }).optional(),
   addresses: z.array(z.string()),
 });
 
