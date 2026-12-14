@@ -182,6 +182,24 @@ describe("LobbyHost", () => {
     expect(host.state().running).toBe(false);
   });
 
+  it("passes the tables and refuses them on a bridge jar that ignores them", async () => {
+    const event = { format: "draft" as const, cube: "Best of Innistrad" };
+    const { host, spawned } = fakeHost("MATCH_HOST_EVENT format=draft id=3a099b0f pod=8 timer=0 product=Custom Cube: Best of Innistrad\nMATCH_HOST_READY port=36750 games=1 event=draft tables=4\n");
+    expect(await host.start({ ...settings, seats: 8, event, tables: 4 })).toMatchObject({ running: true, seats: 8, tables: 4 });
+    const args = spawned[0];
+    expect(args.slice(args.indexOf("--draft"))).toEqual(["--draft", "--cube", "Best of Innistrad", "--tables", "4", "--exit-with-parent"]);
+    expect((await host.start({ ...settings, seats: 8, event, tables: 4 })).running).toBe(true);
+    await expect(host.start({ ...settings, seats: 8, event })).rejects.toThrow("Already hosting on port 36750");
+    host.stop();
+    await expect(host.start({ ...settings, tables: 1 })).rejects.toThrow("takes `tables` with an `event`");
+    expect(spawned).toHaveLength(1);
+
+    const old = fakeHost("MATCH_HOST_READY port=36750 games=1 event=draft\n");
+    await expect(old.host.start({ ...settings, seats: 8, event, tables: 4 })).rejects.toThrow("forge_host with tables needs a forge-agent-bridge later than 0.1.12-rc.1");
+    expect(old.killed).toEqual([1]);
+    expect(old.host.state().running).toBe(false);
+  });
+
   it("refuses an event on a bridge jar that ignores it", async () => {
     const { host, killed } = fakeHost("MATCH_HOST_READY port=36750 games=1\n");
     await expect(host.start({ ...settings, event: { format: "draft", set: "ISD" } })).rejects.toThrow("forge_host with an event needs forge-agent-bridge 0.1.12 or later");

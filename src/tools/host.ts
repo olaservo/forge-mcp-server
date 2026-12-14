@@ -19,7 +19,8 @@ export function registerHostTools(tool: RegisterTool, host: LobbyHost, decks: De
         "Take your own seat with forge_connect at 127.0.0.1 and the port, and set its deck and avatar before forge_lobby_ready: the match starts 3 seconds after the last seat is ready. Other players join from a Forge client at one of `addresses` and the port. " +
         "A match is one game, or the best of 3 or 5 with `games`. " +
         "With `event` the host first runs a booster draft or a sealed event for the seats: it starts once every seat is taken and ready, with no deck needed, and Forge's AI drafters fill the rest of the pod. " +
-        "When the pools are out the host unreadies every seat. Each player builds a deck from the pool and readies again, and a match starts between the players still in the lobby, so a pod of more than two leaves and pairs up in other lobbies. " +
+        "When the pools are out the host unreadies every seat. Each player builds a deck from the pool and readies again, and a match starts between the players still in the lobby. " +
+        "A match is for two. With more than two seats, give `tables`: that many more lobbies for two, whose addresses the host sends in chat when the pools are out. Players leave for a table, and two can play in this lobby. The tables close with this host. " +
         "With `variant` the draft is a two-player draft from a cube, for 2 seats. Glimpse, 1-2-1 and Pancake are picked from packs, with forge_draft_pick. " +
         "The others are played at a draft table, with forge_draft_move. A person plays those on a web page whose address the host sends in the lobby's chat. " +
         "A product Forge does not have is refused with the choices Forge offers. `event` in the answer has the product and pod as Forge set them up. " +
@@ -52,11 +53,13 @@ export function registerHostTools(tool: RegisterTool, host: LobbyHost, decks: De
           })
           .optional()
           .describe("A draft or sealed event before the matches, in a Limited lobby. `ai` seats take part and play the deck they build. Needs forge-agent-bridge 0.1.12"),
+        tables: z.number().int().min(0).max(4).default(0).describe("With `event`: lobbies for two players to open for the matches after it, on ports from `port` plus 10. 4 seats a pod of 8. Needs a forge-agent-bridge later than 0.1.12-rc.1"),
       }),
       outputSchema: out.Host,
       annotations: acting,
     },
-    async ({ ai, aiDecks, ...settings }) => {
+    async ({ ai, aiDecks, tables, ...asked }) => {
+      const settings = { ...asked, ...(tables > 0 && { tables }) };
       // In order this cannot happen, since the seat would need the host first. A bridge that sat down by itself could.
       const seat = settings.copilot === undefined ? undefined : await seatAt(bridge, settings.port).catch(() => undefined);
       if (seat !== undefined) {
