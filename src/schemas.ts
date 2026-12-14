@@ -397,7 +397,7 @@ export const PickAnswer = PackView.extend({
   pool: PoolView.nullish(),
   /** The pick named a pack that is no longer the one waiting, or named none, and was not sent. */
   stale: bool,
-  /** Why a pick that named no pack was not sent. */
+  /** Why a pick that named no pack was not sent, or that the answer to a burn did not come. */
   problem: str,
   /** With `waiting`: the bridge revision, for a client that waits with forge_wait. */
   revision: num,

@@ -32,6 +32,9 @@ async function lobbyChange(bridge: Bridge, path: string, body: unknown): Promise
 /** What forge_draft_pick answers a pick that names no pack. */
 export const PICK_WITHOUT_AT = "The pick named no pack, so nothing was picked. Pass `at`, the `at` of the pack you pick from.";
 
+/** What forge_draft_pick says of a burn whose answer did not come. */
+const burnLost = (name: string) => `The bridge did not answer the burn of '${name}', which may have been made. Read forge_draft_pack before you pick again.`;
+
 /** What forge_wait answers a client that is sent forge.your_move as it fires. */
 export const WAIT_WITH_STREAM =
   "A forge.your_move event stream is open, and the next event starts a turn when the seat is asked something. End your turn. forge_wait is for a client with no event subscription.";
@@ -347,18 +350,26 @@ export function registerTools(
         drafts.saw(`pack:${answer.packNumber}:${answer.pickNumber}`);
         // Each burn is a pick of its own for the host, from the same pack once it is back. The first that cannot be made ends it.
         const burned: string[] = [];
+        let lost: string | undefined;
         for (const name of burn) {
           const from = places[burned.length];
+          let sent = false;
           try {
-            if (packAt((await afterPick(bridge)).draft) !== from || (await send(name, from)).stale === true) break;
+            if (packAt((await afterPick(bridge)).draft) !== from) break;
+            sent = true;
+            if ((await send(name, from)).stale === true) break;
           } catch {
-            break;
+            if (!sent) break;
+            // The answer can be lost after the burn was made, and then the pack is no longer waiting.
+            const now = await bridge.get<Record<string, unknown>>("/draft/pack").catch(() => undefined);
+            if (now === undefined) lost = name;
+            if (now === undefined || packAt(now) === from) break;
           }
           burned.push(name);
         }
-        const notBurned = burn.slice(burned.length);
+        const notBurned = burn.slice(burned.length + (lost === undefined ? 0 : 1));
         drafts.answering(places.slice(burned.length), false);
-        const made = { picked, ...(burned.length > 0 && { burned }), ...(notBurned.length > 0 && { notBurned }), ...(weak && { weakCheck: true }) };
+        const made = { picked, ...(burned.length > 0 && { burned }), ...(notBurned.length > 0 && { notBurned }), ...(lost !== undefined && { problem: burnLost(lost) }), ...(weak && { weakCheck: true }) };
         // The pick is made. What comes next is read on top of it, and a failed read does not fail the pick.
         try {
           const { draft: next, revision, lobby } = await afterPick(bridge);
@@ -399,7 +410,10 @@ export function registerTools(
     async ({ full, allText }) =>
       run(async () => {
         const state = await bridge.get<Record<string, unknown>>("/table");
-        return full ? state : draftFor(bridge).table(state, { commit: true, allText });
+        if (full) return state;
+        const drafts = draftFor(bridge);
+        drafts.lobby((await bridge.get<{ lobby?: unknown }>("/status").catch(() => undefined))?.lobby);
+        return drafts.table(state, { commit: true, allText });
       }),
   );
 
@@ -432,7 +446,8 @@ export function registerTools(
         if (answer.stale === true) return { stale: true, problem: answer.problem, ...drafts.table(answer, { commit: true }) };
         // The move is made. What comes next is read on top of it, and a failed read does not fail the move.
         try {
-          const { pool, revision } = await afterMove(bridge);
+          const { pool, revision, lobby } = await afterMove(bridge);
+          drafts.lobby(lobby);
           const view = drafts.table(await bridge.get<Record<string, unknown>>("/table"), { commit: true });
           if (pool) return { ...view, pool: drafts.pool(await bridge.get<Record<string, unknown>>("/draft/pool"), { commit: true }) };
           return { ...view, ...(view.at === undefined && typeof revision === "number" && { revision }) };

@@ -25,6 +25,7 @@ export async function eventView(bridge: Bridge, memory: SeatMemory, status: Seat
     const state = await bridge.get<Record<string, unknown>>("/table");
     // The seat has moved since this status.
     if (state.at !== status.table?.at) return undefined;
+    drafts.lobby(status.lobby);
     const { prompt: _same, ...view } = drafts.table(state, { commit: false });
     return view;
   }
@@ -57,6 +58,7 @@ export function createSeat(log?: ActivityLog, bridge = new Bridge()) {
     if (status.game?.inGame || !draftFor(bridge).isAnswered(status)) await moves.observeWith(status, (data) => eventView(bridge, memory, status, data));
     chat.observe(status);
   };
+  draftFor(bridge).onGivenUp = () => void bridge.get<SeatStatus>("/status").then(observe).catch(() => {});
   // A client that starts following mid-ask, by a poll or stream without a cursor or a new webhook
   // subscription, is sent the event that reported the pending ask, with its eventId
   events.onPending(YOUR_MOVE, () => moves.current());

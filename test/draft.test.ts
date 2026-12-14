@@ -399,6 +399,47 @@ describe("a two-player draft", () => {
     expect(draftFor(bridge).isAnswered({ draft: { pickPending: true, at: "3:2" }, lobby: { event: { eventId: "e2" } } })).toBe(false);
   });
 
+  it("keeps a burn named while another call that named it ends", () => {
+    const drafts = new DraftMemory();
+    const status = { draft: { pickPending: true, at: "3:2" } };
+    drafts.answering(["3:2"], true);
+    drafts.answering(["3:2"], true);
+    drafts.answering(["3:2"], false);
+    expect(drafts.isAnswered(status)).toBe(true);
+    drafts.answering(["3:2"], false);
+    expect(drafts.isAnswered(status)).toBe(false);
+  });
+
+  it("reads the pack again when the answer to a burn is lost", async () => {
+    const lose = (bridge: ReturnType<typeof glimpseBridge>["bridge"], made: boolean) => {
+      const post = bridge.post.bind(bridge);
+      bridge.post = (async (path: string, body: Json) => {
+        if (body.at !== "3:2") return post(path, body);
+        if (made) await post(path, body);
+        throw new Error("socket hang up");
+      }) as typeof bridge.post;
+    };
+    const was = glimpseBridge();
+    lose(was.bridge, true);
+    expect((await pick(was.bridge, { card: was.names[0], burn: [was.names[1], was.names[2]], at: "3:1" })).answer).toMatchObject({ burned: [was.names[1], was.names[2]] });
+    const not = glimpseBridge();
+    lose(not.bridge, false);
+    const { answer } = await pick(not.bridge, { card: not.names[0], burn: [not.names[1], not.names[2]], at: "3:1" });
+    expect(answer).toMatchObject({ notBurned: [not.names[1], not.names[2]], at: "3:2" });
+    expect(answer).not.toHaveProperty("burned");
+
+    const gone = glimpseBridge();
+    lose(gone.bridge, true);
+    const get = gone.bridge.get.bind(gone.bridge);
+    gone.bridge.get = (async (path: string, query?: never) => {
+      if (path === "/draft/pack" && gone.sent.length === 2) throw new Error("socket hang up");
+      return get(path, query);
+    }) as typeof gone.bridge.get;
+    const unknown = (await pick(gone.bridge, { card: gone.names[0], burn: [gone.names[1], gone.names[2]], at: "3:1" })).answer;
+    expect(unknown).toMatchObject({ notBurned: [gone.names[2]] });
+    expect(unknown.problem).toContain(`the burn of '${gone.names[1]}', which may have been made`);
+  });
+
   it("asks for the rest when a seat names fewer burns, and says which were not made", async () => {
     const one = glimpseBridge();
     const { answer } = await pick(one.bridge, { card: one.names[0], burn: [one.names[1]], at: "3:1" });
@@ -495,7 +536,7 @@ describe("a draft table", () => {
         { name: "Stock", size: 80, faceDown: true },
       ],
       moves: turn.moves,
-      cardText: { Wolf: "Wolf text" },
+      cardText: { Wolf: "Wolf text", Elk: "Elk text" },
       since: ["Turn 1: you took pile 1: Elk", "Turn 2: B took pile 3, 2 cards"],
       drafted: { count: 1, colors: { G: 1 }, creatures: 1, other: 0, curve: { "2": 1 } },
       opponentDrafted: { count: 2, colors: {}, creatures: 0, other: 0, unknown: 2, curve: {} },
@@ -509,6 +550,22 @@ describe("a draft table", () => {
     expect(first).toMatchObject({ rules: base.rules, cardText: { Wolf: "Wolf text" } });
     expect(first).not.toHaveProperty("drafted");
     expect(new DraftMemory().table({ ...base, started: false, revision: 1 }, { commit: true })).toEqual({ started: false, format: "Winston", rules: base.rules });
+  });
+
+  it("sends the text of a card that came to the pool unseen, and starts again in another event", () => {
+    const drafts = new DraftMemory();
+    const lobby = (eventId: string) => ({ event: { eventId, product: "Two-player draft, Winston: C" } });
+    drafts.lobby(lobby("e1"));
+    drafts.table(turn, { commit: true });
+    const drawn = { ...turn, pool: [...turn.pool, card("Owl")] };
+    expect(drafts.table(drawn, { commit: true }).cardText).toEqual({ Owl: "Owl text" });
+    drafts.lobby(lobby("e1"));
+    expect(drafts.table(drawn, { commit: true })).not.toHaveProperty("cardText");
+    // The record of the next draft can be as long as the last one's by the time the seat reads it.
+    drafts.lobby(lobby("e2"));
+    const next = drafts.table(drawn, { commit: true });
+    expect(next.cardText).toEqual({ Wolf: "Wolf text", Elk: "Elk text", Owl: "Owl text" });
+    expect(next.since).toHaveLength(2);
   });
 
   it("names a big zone's cards alone once they were sent, keeps empty places, and lists the pool a move costs", () => {
@@ -681,13 +738,13 @@ describe("forge_draft_deck", () => {
 });
 
 describe("forge.your_move for a draft", () => {
-  let revision = 4;
+  const revision = 4;
   /** A seat whose bridge has a pack waiting at 3:1. */
   function waitingSeat() {
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
     const fetchImpl: typeof fetch = async (input) => {
       const path = new URL(String(input)).pathname;
-      if (path === "/wait") {
+      if (path === "/wait" || path === "/status") {
         await new Promise((r) => setTimeout(r, 20));
         return json({ revision, game: { inGame: false }, draft: { ...named, pack: undefined } });
       }
@@ -705,8 +762,8 @@ describe("forge.your_move for a draft", () => {
     await new Promise((r) => setTimeout(r, 120));
     expect(kinds).toEqual([]);
     const emitted = new Promise((resolve) => seat.events.onEmit(resolve));
+    // The seat's status does not change again, since it is the seat that is to pick.
     draftFor(seat.bridge).answering(["3:1"], false);
-    revision++;
     await emitted;
     seat.stop();
     expect(kinds).toEqual(["3:1"]);

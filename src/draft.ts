@@ -100,8 +100,12 @@ export class DraftMemory {
   private draftEvent: string | undefined;
   /** The order of picks when the lobby's event is a two-player draft. */
   private steps: string | undefined;
-  /** The packs, as `pack:pick`, whose pick is a burn that a forge_draft_pick call has already named. */
-  private answered = new Set<string>();
+  /** The packs, as `pack:pick`, whose pick is a burn that a forge_draft_pick call has already named, with how many calls have. */
+  private answered = new Map<string, number>();
+  /** Whether the seat was not told of such a pick. */
+  private withheld = false;
+  /** Called when a call gives up a burn that the seat was not told of. The seat has to be told of it now. */
+  onGivenUp: (() => void) | undefined;
   /** The id of the lobby's event. Two drafts can have a pack and pick of the same number. */
   private lobbyEvent: string | undefined;
   /** The latest pack seen waiting, as pack number times 100 plus pick number. */
@@ -126,7 +130,10 @@ export class DraftMemory {
     if (!event) return;
     this.steps = stepsOf(event.product);
     const id = String(event.eventId ?? "");
-    if (id !== this.lobbyEvent) this.answered.clear();
+    if (id === this.lobbyEvent) return;
+    // Another event than the one before: nothing of it has been sent.
+    if (this.lobbyEvent !== undefined) this.reset();
+    this.answered.clear();
     this.lobbyEvent = id;
   }
 
@@ -138,9 +145,13 @@ export class DraftMemory {
   /** A call has named the burns at these places, so the seat is not to be told of them, or it is again when they were not made. */
   answering(places: string[], on: boolean): void {
     for (const place of places) {
-      if (on) this.answered.add(place);
+      const calls = (this.answered.get(place) ?? 0) + (on ? 1 : -1);
+      if (calls > 0) this.answered.set(place, calls);
       else this.answered.delete(place);
     }
+    if (on || !places.length || !this.withheld) return;
+    this.withheld = false;
+    this.onGivenUp?.();
   }
 
   /** Whether the pick this status asks for is a burn that a call in progress or done has named. */
@@ -148,7 +159,9 @@ export class DraftMemory {
     const event = status.lobby?.event;
     if (event && String(event.eventId ?? "") !== this.lobbyEvent) return false;
     const at = packAt((status.draft ?? {}) as Json);
-    return at !== undefined && this.answered.has(at);
+    const named = at !== undefined && this.answered.has(at);
+    if (named) this.withheld = true;
+    return named;
   }
 
   /**
@@ -241,7 +254,8 @@ export class DraftMemory {
       if (moves.some((move) => move.give != null)) view.pool = mine.map((card) => card.name);
       const open = zones.flatMap((zone) => list(zone.cards)).filter(Boolean);
       for (const card of open) this.known.set(key(card.name), card);
-      const text = this.texts(open, told, opts.allText);
+      // A pool can hold a card the seat never saw on the table, as the one drawn after Winston's last pile.
+      const text = { ...this.texts(open, told, opts.allText), ...this.texts(mine, told) };
       // A card with no rules text has been sent too.
       for (const card of open) told.add(String(card.name));
       if (Object.keys(text).length) view.cardText = text;
@@ -380,22 +394,22 @@ export function draftFor(bridge: Bridge): DraftMemory {
   return memory;
 }
 
-type TableStatus = { revision?: number; draft?: Json; table?: { at?: unknown; over?: unknown } | null };
+type TableStatus = { revision?: number; draft?: Json; table?: { at?: unknown; over?: unknown } | null; lobby?: unknown };
 
 /**
  * After a move at a draft table: waits up to `holdMs` for the seat's next turn or, when the draft is over, for the
  * pool. Answers whether the pool has arrived, with the revision to wait from.
  */
-export async function afterMove(bridge: Bridge, holdMs = PICK_HOLD_MS): Promise<{ pool: boolean; revision?: number }> {
+export async function afterMove(bridge: Bridge, holdMs = PICK_HOLD_MS): Promise<{ pool: boolean; revision?: number; lobby?: unknown }> {
   const deadline = Date.now() + holdMs;
   let status = await bridge.get<TableStatus>("/wait", { since: -1, timeout: 1 });
   for (;;) {
     const pool = status.draft?.poolReceived === true && status.table?.over === true;
     const left = Math.ceil((deadline - Date.now()) / 1000);
-    if (pool || typeof status.table?.at === "string" || !status.table || left <= 0) return { pool, revision: status.revision };
+    if (pool || typeof status.table?.at === "string" || !status.table || left <= 0) return { pool, revision: status.revision, lobby: status.lobby };
     const since = status.revision ?? -1;
     status = await bridge.get<TableStatus>("/wait", { since, timeout: left });
-    if ((status.revision ?? since) <= since) return { pool: false, revision: status.revision };
+    if ((status.revision ?? since) <= since) return { pool: false, revision: status.revision, lobby: status.lobby };
   }
 }
 
