@@ -77,7 +77,7 @@ type Json = Record<string, unknown>;
 const firstGame = fixture("GET_game_firstGame");
 const gameOver = fixture("GET_game_gameOver");
 const secondGame = fixture("GET_game_secondGame");
-/** The seat's game log as it stood in game two. Forge's client keeps one log through the match. */
+/** The seat's game log as it stood in game two. Forge 2.0.16's client keeps one log through the match. */
 const { log } = fixture<{ log: string[] }>("GET_game_log_secondGame");
 const logStart = Number(secondGame.logStart);
 const isResult = (line: string) => /^(Game Outcome|Match Result):/.test(line);
@@ -143,6 +143,25 @@ describe("the next game of a match", () => {
     const earlier = log.slice(Number(firstGame.logCount), logStart);
     expect(next.since?.log).toEqual([...earlier.filter(isResult), ...log.slice(logStart, Number(secondGame.logCount)).filter((l) => !isNoise(l))].map((l) => l.trim()));
     expect((await view(mainPhase(secondGame))).since?.log).toBeUndefined();
+  });
+
+  it("tells the whole of its log when each game has its own, as from Forge 2.0.17", async () => {
+    const lines = Array.from({ length: Number(gameOver.logCount) + 4 }, (_, i) => `Line ${i + 1} of game two`);
+    const view = seat(lines);
+    await view(firstGame);
+    await view(gameOver);
+    const next = await view({ ...secondGame, logStart: 0, logCount: lines.length });
+    expect(next.since?.log).toEqual(lines);
+    expect((await view({ ...mainPhase(secondGame), logStart: 0, logCount: lines.length })).since?.log).toBeUndefined();
+  });
+
+  it("does not repeat a refusal from the last game when the new game's own log is shorter", async () => {
+    const view = seat(["Line 1 of game two"]);
+    await view(firstGame);
+    expect((await view({ ...gameOver, incorrectActions: 1 })).refused).toBe(true);
+    const next = { ...secondGame, logStart: 0, logCount: 1, incorrectActions: 1 };
+    expect((await view(next)).refused).toBeUndefined();
+    expect((await view({ ...next, incorrectActions: 2 })).refused).toBe(true);
   });
 
   it("has its first ask emitted", () => {
