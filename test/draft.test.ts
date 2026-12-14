@@ -607,6 +607,26 @@ describe("a draft table", () => {
     await client.close();
   });
 
+  it("refuses the pack tools while a draft is at a table, and says what to call", async () => {
+    const none = { ...named, at: null, pickPending: false, pack: undefined, picks: [] };
+    const ask = async (table: Json, name: string, args: Json = {}) => {
+      const { bridge } = fakeBridge({ "GET /draft/pack": none, "GET /status": { lobby: {} }, "POST /draft/pick": { stale: true, at: null }, "GET /table": table });
+      const client = await connect(bridge);
+      const res = await client.callTool({ name, arguments: args });
+      await client.close();
+      return res;
+    };
+    // Seen in a Rochester draft: told to wait for a pack, the seat ended its turn and the table waited for it.
+    for (const args of [{ card: "Wolf", at: "3:1" }, { card: "Wolf" }, { card: "Wolf", at: "3:1", burn: ["Elk"] }]) {
+      const mine = await ask(turn, "forge_draft_pick", args);
+      expect(mine.isError).toBe(true);
+      expect(JSON.stringify(mine.content)).toMatch(/It is your move: make it with forge_draft_move and `at` .*3:1/);
+    }
+    expect(JSON.stringify((await ask(waiting, "forge_draft_pack")).content)).toContain("The other seat is to move");
+    expect((await ask({ ...turn, over: true }, "forge_draft_pack")).structuredContent).toMatchObject({ waiting: true });
+    expect((await ask({ ...turn, started: false }, "forge_draft_pack")).structuredContent).toMatchObject({ waiting: true });
+  });
+
   it("answers a move with the seat's next turn, with waiting, or with the pool", async () => {
     const answer = async (next: Json, draft: Json = idle) => {
       const { bridge, calls } = fakeBridge({ "POST /table/act": next, "GET /table": next, "GET /wait": { revision: 12, draft, table: summary(next) }, "GET /draft/pool": pool });
