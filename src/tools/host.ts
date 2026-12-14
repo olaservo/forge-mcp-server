@@ -53,7 +53,7 @@ export function registerHostTools(tool: RegisterTool, host: LobbyHost, decks: De
           })
           .optional()
           .describe("A draft or sealed event before the matches, in a Limited lobby. `ai` seats take part and play the deck they build. Needs forge-agent-bridge 0.1.12"),
-        tables: z.number().int().min(0).max(4).default(0).describe("With `event`: lobbies for two players to open for the matches after it, on ports from `port` plus 10. 4 seats a pod of 8. Needs a forge-agent-bridge later than 0.1.12-rc.1"),
+        tables: z.number().int().min(0).max(4).default(0).describe("With `event`: lobbies for two players to open for the matches after it, on ports from `port` plus 10. 4 seats a pod of 8. Needs forge-agent-bridge 0.1.12-rc.2"),
       }),
       outputSchema: out.Host,
       annotations: acting,

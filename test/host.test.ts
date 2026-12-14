@@ -195,7 +195,7 @@ describe("LobbyHost", () => {
     expect(spawned).toHaveLength(1);
 
     const old = fakeHost("MATCH_HOST_READY port=36750 games=1 event=draft\n");
-    await expect(old.host.start({ ...settings, seats: 8, event, tables: 4 })).rejects.toThrow("forge_host with tables needs a forge-agent-bridge later than 0.1.12-rc.1");
+    await expect(old.host.start({ ...settings, seats: 8, event, tables: 4 })).rejects.toThrow("forge_host with tables needs forge-agent-bridge 0.1.12-rc.2 or later");
     expect(old.killed).toEqual([1]);
     expect(old.host.state().running).toBe(false);
   });
