@@ -100,6 +100,10 @@ export class DraftMemory {
   private draftEvent: string | undefined;
   /** The order of picks when the lobby's event is a two-player draft. */
   private steps: string | undefined;
+  /** The packs, as `pack:pick`, whose pick is a burn that a forge_draft_pick call has already named. */
+  private answered = new Set<string>();
+  /** The id of the lobby's event. Two drafts can have a pack and pick of the same number. */
+  private lobbyEvent: string | undefined;
   /** The latest pack seen waiting, as pack number times 100 plus pick number. */
   private lastPack = 0;
   /** Whether the bridge checks a pick's `at` with the pick, known once a draft answer of its has been read. Bridge 0.1.11. */
@@ -118,13 +122,33 @@ export class DraftMemory {
 
   /** Takes from a status's lobby which draft this is. A draft answer does not say. A lobby that shows no event changes nothing. */
   lobby(lobby: unknown): void {
-    const event = (lobby as { event?: { product?: unknown } | null } | null | undefined)?.event;
-    if (event) this.steps = stepsOf(event.product);
+    const event = (lobby as { event?: { product?: unknown; eventId?: unknown } | null } | null | undefined)?.event;
+    if (!event) return;
+    this.steps = stepsOf(event.product);
+    const id = String(event.eventId ?? "");
+    if (id !== this.lobbyEvent) this.answered.clear();
+    this.lobbyEvent = id;
   }
 
   /** Whether the card picked at that place in a pack was burned. */
   burned(pickNumber: unknown): boolean {
     return burns(this.steps, pickNumber);
+  }
+
+  /** A call has named the burns at these places, so the seat is not to be told of them, or it is again when they were not made. */
+  answering(places: string[], on: boolean): void {
+    for (const place of places) {
+      if (on) this.answered.add(place);
+      else this.answered.delete(place);
+    }
+  }
+
+  /** Whether the pick this status asks for is a burn that a call in progress or done has named. */
+  isAnswered(status: { draft?: unknown; lobby?: { event?: { eventId?: unknown } | null } | null }): boolean {
+    const event = status.lobby?.event;
+    if (event && String(event.eventId ?? "") !== this.lobbyEvent) return false;
+    const at = packAt((status.draft ?? {}) as Json);
+    return at !== undefined && this.answered.has(at);
   }
 
   /**

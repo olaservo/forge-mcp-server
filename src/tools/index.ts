@@ -333,7 +333,14 @@ export function registerTools(
         }
         const send = (name: string, from: string) =>
           bridge.post<{ picked?: { name?: string }; packNumber?: number; pickNumber?: number; stale?: boolean }>("/draft/pick", weak ? { card: name } : { card: name, at: from });
-        const answer = await send(card, at);
+        const [packNumber, pickNumber] = at.split(":").map(Number);
+        const places = burn.map((_, i) => `${packNumber}:${pickNumber + i + 1}`);
+        drafts.answering(places, true);
+        const answer = await send(card, at).catch((e: unknown) => {
+          drafts.answering(places, false);
+          throw e;
+        });
+        if (answer.stale === true) drafts.answering(places, false);
         if (answer.stale === true) return stale(await bridge.get<Record<string, unknown>>("/draft/pack"));
         const picked: Record<string, unknown> = { name: answer.picked?.name, packNumber: answer.packNumber, pickNumber: answer.pickNumber };
         // The seat picked from this pack, so it has read the event or the answer that showed it.
@@ -341,7 +348,7 @@ export function registerTools(
         // Each burn is a pick of its own for the host, from the same pack once it is back. The first that cannot be made ends it.
         const burned: string[] = [];
         for (const name of burn) {
-          const from = `${answer.packNumber}:${Number(answer.pickNumber) + burned.length + 1}`;
+          const from = places[burned.length];
           try {
             if (packAt((await afterPick(bridge)).draft) !== from || (await send(name, from)).stale === true) break;
           } catch {
@@ -350,6 +357,7 @@ export function registerTools(
           burned.push(name);
         }
         const notBurned = burn.slice(burned.length);
+        drafts.answering(places.slice(burned.length), false);
         const made = { picked, ...(burned.length > 0 && { burned }), ...(notBurned.length > 0 && { notBurned }), ...(weak && { weakCheck: true }) };
         // The pick is made. What comes next is read on top of it, and a failed read does not fail the pick.
         try {

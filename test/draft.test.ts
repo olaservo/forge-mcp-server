@@ -379,6 +379,26 @@ describe("a two-player draft", () => {
     expect(answer).not.toHaveProperty("notBurned");
   });
 
+  it("does not tell the seat of a burn its pick has named, and does of one that was not made", async () => {
+    const { bridge, names: n } = glimpseBridge(2);
+    const asked: string[] = [];
+    const post = bridge.post.bind(bridge);
+    const told = () => draftFor(bridge).isAnswered({ draft: { pickPending: true, at: "3:2" } });
+    bridge.post = (async (path: string, body: Json) => {
+      const answer = await post(path, body);
+      asked.push(`${String(body.at)} ${String(told())}`);
+      return answer;
+    }) as typeof bridge.post;
+    expect(told()).toBe(false);
+    await pick(bridge, { card: n[0], burn: [n[1], n[2]], at: "3:1" });
+    expect(asked).toEqual(["3:1 true", "3:2 true"]);
+    expect(draftFor(bridge).isAnswered({ draft: { pickPending: true, at: "3:2" } })).toBe(true);
+    expect(draftFor(bridge).isAnswered({ draft: { pickPending: true, at: "3:3" } })).toBe(false);
+    expect(draftFor(bridge).isAnswered({ draft: { pickPending: false } })).toBe(false);
+    // The same place in another draft.
+    expect(draftFor(bridge).isAnswered({ draft: { pickPending: true, at: "3:2" }, lobby: { event: { eventId: "e2" } } })).toBe(false);
+  });
+
   it("asks for the rest when a seat names fewer burns, and says which were not made", async () => {
     const one = glimpseBridge();
     const { answer } = await pick(one.bridge, { card: one.names[0], burn: [one.names[1]], at: "3:1" });
@@ -661,17 +681,39 @@ describe("forge_draft_deck", () => {
 });
 
 describe("forge.your_move for a draft", () => {
-  it("is emitted by the seat's watcher with the pack", async () => {
+  let revision = 4;
+  /** A seat whose bridge has a pack waiting at 3:1. */
+  function waitingSeat() {
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
     const fetchImpl: typeof fetch = async (input) => {
       const path = new URL(String(input)).pathname;
       if (path === "/wait") {
         await new Promise((r) => setTimeout(r, 20));
-        return json({ revision: 4, game: { inGame: false }, draft: { ...named, pack: undefined } });
+        return json({ revision, game: { inGame: false }, draft: { ...named, pack: undefined } });
       }
       return path === "/draft/pack" ? json(named) : json({ error: `unknown route ${path}` }, 400);
     };
-    const seat = createSeat(undefined, new Bridge({ baseUrl: "http://bridge.test", fetch: fetchImpl }));
+    return createSeat(undefined, new Bridge({ baseUrl: "http://bridge.test", fetch: fetchImpl }));
+  }
+
+  it("is not emitted for a burn that a pick has named, until that call gives it up", async () => {
+    const seat = waitingSeat();
+    const kinds: unknown[] = [];
+    seat.events.onEmit((event) => kinds.push(event.data.at));
+    draftFor(seat.bridge).answering(["3:1"], true);
+    seat.start(() => {});
+    await new Promise((r) => setTimeout(r, 120));
+    expect(kinds).toEqual([]);
+    const emitted = new Promise((resolve) => seat.events.onEmit(resolve));
+    draftFor(seat.bridge).answering(["3:1"], false);
+    revision++;
+    await emitted;
+    seat.stop();
+    expect(kinds).toEqual(["3:1"]);
+  });
+
+  it("is emitted by the seat's watcher with the pack", async () => {
+    const seat = waitingSeat();
     const emitted = new Promise<EventOccurrence>((resolve) => seat.events.onEmit(resolve));
     seat.start(() => {});
     const { data } = await emitted;

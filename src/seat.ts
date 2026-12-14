@@ -53,7 +53,8 @@ export function createSeat(log?: ActivityLog, bridge = new Bridge()) {
   const chat = new ChatTracker(events);
   const memory = memoryFor(bridge);
   const observe = async (status: SeatStatus) => {
-    await moves.observeWith(status, (data) => eventView(bridge, memory, status, data));
+    // A burn named with the pick before it is made by that call, and the call's answer has what comes next.
+    if (status.game?.inGame || !draftFor(bridge).isAnswered(status)) await moves.observeWith(status, (data) => eventView(bridge, memory, status, data));
     chat.observe(status);
   };
   // A client that starts following mid-ask, by a poll or stream without a cursor or a new webhook
