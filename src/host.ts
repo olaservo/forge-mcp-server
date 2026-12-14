@@ -107,7 +107,7 @@ const EVENT = /^MATCH_HOST_EVENT format=(\w+) id=(\S+)(?: pod=(\d+) timer=(\d+))
 
 /** What to say when the bridge jar's host ran no two-player draft for the variant asked for. */
 function needsVariant(variant: string): string {
-  return `forge_host with the variant ${variant} needs a forge-agent-bridge that hosts two-player drafts, which is later than 0.1.12. The host was stopped.`;
+  return `forge_host with the variant ${variant} needs a forge-agent-bridge that hosts two-player drafts, which is 0.1.12-rc.1 or later. The host was stopped.`;
 }
 
 /** The host's arguments for an event. */

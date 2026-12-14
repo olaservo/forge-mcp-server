@@ -42,9 +42,11 @@ export function versionMismatch(forge: string, bridge: string): string | undefin
   const forgeVersion = DESKTOP_JAR.exec(basename(forge))?.[1];
   const bridgeForge = /-forge-(.+)\.jar$/.exec(basename(bridge))?.[1];
   if (!forgeVersion || !bridgeForge || forgeVersion === bridgeForge) return undefined;
+  // Forge has no release for a snapshot. It keeps the newest one under a tag of its own.
+  const tag = bridgeForge.endsWith("-SNAPSHOT") ? "daily-snapshots" : `forge-${bridgeForge}`;
   return (
     `The Forge jar is version ${forgeVersion} and the bridge jar is built for Forge ${bridgeForge}. ` +
-    `Install Forge ${bridgeForge} (https://github.com/Card-Forge/forge/releases/tag/forge-${bridgeForge}), ` +
+    `Install Forge ${bridgeForge} (https://github.com/Card-Forge/forge/releases/tag/${tag}), ` +
     `or set FORGE_BRIDGE_JAR to a bridge built for ${forgeVersion} (https://github.com/olaservo/forge-agent-bridge/releases).`
   );
 }

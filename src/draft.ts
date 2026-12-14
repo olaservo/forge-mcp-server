@@ -96,7 +96,7 @@ export class DraftMemory {
   private deckTold = new Set<string>();
   private pickCount = 0;
   private poolEvent: string | undefined;
-  /** The draft event the bridge named last. A bridge that hosts two-player drafts names it, and 0.1.12 does not. */
+  /** The draft event the bridge named last. Bridge 0.1.12-rc.1. */
   private draftEvent: string | undefined;
   /** The order of picks when the lobby's event is a two-player draft. */
   private steps: string | undefined;

@@ -26,4 +26,5 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
-      - run: npm publish --access public
+      # A prerelease version, such as 0.7.0-rc.1, goes under `next`, so a plain install still gets the last release.
+      - run: npm publish --access public --tag ${{ contains(github.event.release.tag_name, '-') && 'next' || 'latest' }}
