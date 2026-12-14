@@ -21,7 +21,7 @@ export interface HostSettings {
   copilot?: string;
   /** A draft or sealed event the host runs before the matches. Needs forge-agent-bridge 0.1.12. */
   event?: EventSettings;
-  /** With `event`: more lobbies for two players, for the matches after it. Needs a forge-agent-bridge after 0.1.12-rc.1. */
+  /** With `event`: more lobbies for two players, for the matches after it. Needs forge-agent-bridge 0.1.12-rc.2. */
   tables?: number;
 }
 
@@ -324,7 +324,7 @@ export class LobbyHost {
         }
         // A MatchHost that does not know --tables ignores it and names none in this line.
         if (settings.tables && !new RegExp(` tables=${settings.tables}\\b`).test(line)) {
-          return fail("forge_host with tables needs a forge-agent-bridge later than 0.1.12-rc.1. The host was stopped.");
+          return fail("forge_host with tables needs forge-agent-bridge 0.1.12-rc.2 or later. The host was stopped.");
         }
         if (settings.ai) {
           this.aiSeats = [...output.matchAll(AI_SEAT)].map((m) => ({ slot: Number(m[1]), name: m[2], deck: m[3] }));
