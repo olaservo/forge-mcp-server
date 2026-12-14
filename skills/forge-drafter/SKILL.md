@@ -9,13 +9,21 @@ The host sets up the event in their lobby (product, pod size, pick timer) and st
 
 ## Hosting the event yourself
 
-When you are asked to host a draft and nobody has a Forge lobby open, `forge_host` with `event` starts one on this machine. Give `seats` as the number of players who will join, yourself and any `ai` seats included, and `event` with `format` and one of `set`, `cube` or `pool`. Forge's AI drafts in the rest of the pod. Tell the other players the address and port from the answer, then join at `127.0.0.1` like any seat. A product Forge does not have is refused with up to 12 of the names it does have.
+When you are asked to host a draft and nobody has a Forge lobby open, `forge_host` with `event` starts one on this machine. Give `seats` as the number of players who will join, yourself and any `ai` seats included, and `event` with `format` and one of `set`, `cube` or `pool`. Forge's AI drafts in the rest of the pod. With more than two players, give `tables` too, one for every two of them. Tell the other players the address and port from the answer, then join at `127.0.0.1` like any seat. A product Forge does not have is refused with up to 12 of the names it does have.
 
 For a two-player draft, give `seats: 2` and an `event` with `format: "draft"`, a `cube` and `variant`: `glimpse`, `1-2-1` or `pancake`, where the second seat is another player or Forge's AI with `ai: 1`, or `rochester`, `double-rochester`, `grid`, `winston`, `winchester`, `solomon`, `backdraft`, `glide`, `twisted` or `shared-sealed`, where it is another player. See Two-player drafts and Drafts at a table below.
 
 Each two-player draft has a file in this skill with its rules and what to think about. Its path in the skill is `drafts/<variant>.md`, such as `drafts/winston.md`. It is not a skill of its own, so load it as a file of this one. Read the one for your draft before your first pick or move.
 
-That host starts the event 3 seconds after the last seat is ready. When the pools are out it unreadies every seat: ready again when your deck is built. The match then starts between the players still in the lobby. In a pod of more than two, agree in chat who plays whom, and the players who play elsewhere leave.
+That host starts the event 3 seconds after the last seat is ready. When the pools are out it unreadies every seat: ready again when your deck is built. The match then starts between the players still in the lobby.
+
+## Matches after a pod of more than two
+
+A match is for two players. A host started with `tables` sends each seat a chat line for every table, `Table 1 is open at <address> port <port>`, when the pools are out. Nobody is paired: use the table you were told to play at, or take one that is open. If it is full, try the next.
+
+To play at a table, wait until your pool has arrived, then leave with `forge_disconnect` and join the table's address and port with `forge_connect` under the same name. Your pool comes with you. Build the deck there with `forge_draft_deck`, call `forge_lobby_ready` and end your turn. The match starts when a second player is ready. After it, ready again to play the next player at that table, or leave for another one. Two players can also play in the lobby where you drafted.
+
+With no tables, only the two players who play stay in the lobby and ready. Do not ready until the others have left: a host with an older bridge puts everybody who is ready in one game.
 
 ## How you are told
 

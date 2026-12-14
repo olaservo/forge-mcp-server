@@ -478,6 +478,8 @@ export const Host = z.looseObject({
   copilot: z.string().optional(),
   /** The draft or sealed event the host runs before the matches, as Forge set it up. */
   event: z.looseObject({ format: z.string(), id: z.string().optional(), pod: z.number().optional(), timer: z.number().optional(), variant: z.string().optional(), product: z.string().optional() }).optional(),
+  /** Lobbies for two players the host opens for the matches after the event. */
+  tables: z.number().optional(),
   addresses: z.array(z.string()),
 });
 

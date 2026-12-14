@@ -21,6 +21,8 @@ export interface HostSettings {
   copilot?: string;
   /** A draft or sealed event the host runs before the matches. Needs forge-agent-bridge 0.1.12. */
   event?: EventSettings;
+  /** With `event`: more lobbies for two players, for the matches after it. Needs a forge-agent-bridge after 0.1.12-rc.1. */
+  tables?: number;
 }
 
 /** The pool types of Forge's own event setup. */
@@ -181,6 +183,7 @@ export class LobbyHost {
         (this.settings.ai ?? 0) === (settings.ai ?? 0) &&
         (this.settings.aiDecks ?? []).join("\n") === (settings.aiDecks ?? []).join("\n") &&
         this.settings.copilot === settings.copilot &&
+        (this.settings.tables ?? 0) === (settings.tables ?? 0) &&
         (this.settings.event ? eventArgs(this.settings.event) : []).join("\n") === (settings.event ? eventArgs(settings.event) : []).join("\n");
       if (!same) {
         return Promise.reject(new Error(`Already hosting on port ${this.settings.port} with other settings. Stop it with forge_host_stop first.`));
@@ -193,6 +196,7 @@ export class LobbyHost {
     const event = settings.event;
     if (ai > 0 && settings.limited && !event) return Promise.reject(new Error("forge_host has no AI seats in a Limited lobby without an event."));
     if (aiDecks.length > ai) return Promise.reject(new Error(`forge_host was given ${aiDecks.length} AI decks for ${ai} AI seats.`));
+    if ((settings.tables ?? 0) > 0 && !event) return Promise.reject(new Error("forge_host takes `tables` with an `event`: they are for the matches after it."));
     if (event) {
       const products = [event.set, event.cube, event.pool].filter((p) => p !== undefined).length;
       if (products !== 1) return Promise.reject(new Error("forge_host with an event takes one of `set`, `cube` and `pool` for the product."));
@@ -268,6 +272,7 @@ export class LobbyHost {
       // and without the flag it comes up and is told apart by its ready line.
       ...(settings.limited && !settings.event ? ["--limited"] : []),
       ...(settings.event ? eventArgs(settings.event) : []),
+      ...(settings.tables ? ["--tables", String(settings.tables)] : []),
       ...rules,
       ...(access ? ["--copilot", access.seat, "--copilot-port", String(copilotPort)] : []),
       "--exit-with-parent",
@@ -316,6 +321,10 @@ export class LobbyHost {
         // A MatchHost before 0.1.12 ignores the event's arguments and opens a plain Limited lobby.
         if (settings.event && !line.includes(` event=${settings.event.format}`)) {
           return fail(settings.event.variant !== undefined ? needsVariant(settings.event.variant) : "forge_host with an event needs forge-agent-bridge 0.1.12 or later. The host was stopped.");
+        }
+        // A MatchHost that does not know --tables ignores it and names none in this line.
+        if (settings.tables && !new RegExp(` tables=${settings.tables}\\b`).test(line)) {
+          return fail("forge_host with tables needs a forge-agent-bridge later than 0.1.12-rc.1. The host was stopped.");
         }
         if (settings.ai) {
           this.aiSeats = [...output.matchAll(AI_SEAT)].map((m) => ({ slot: Number(m[1]), name: m[2], deck: m[3] }));
