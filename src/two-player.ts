@@ -3,9 +3,8 @@
  * it. `A` is the seat the pack starts with and `B` the other. A lower-case letter is a card that seat burns.
  */
 const STEPS: Record<string, string> = {
-  Rochester: "ABABABABABABABA",
-  Glimpse: "ABBA",
-  "Double Rochester": "ABBAAAA",
+  Glimpse: "AaaBbbAaaBbbA",
+  "1-2-1": "ABBA",
   Pancake: "ABBbbAA",
 };
 

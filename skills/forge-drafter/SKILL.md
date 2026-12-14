@@ -11,7 +11,7 @@ The host sets up the event in their lobby (product, pod size, pick timer) and st
 
 When you are asked to host a draft and nobody has a Forge lobby open, `forge_host` with `event` starts one on this machine. Give `seats` as the number of players who will join, yourself and any `ai` seats included, and `event` with `format` and one of `set`, `cube` or `pool`. Forge's AI drafts in the rest of the pod. Tell the other players the address and port from the answer, then join at `127.0.0.1` like any seat. A product Forge does not have is refused with up to 12 of the names it does have.
 
-For a two-player draft, give `seats: 2` and an `event` with `format: "draft"`, a `cube` and `variant`: `rochester`, `glimpse`, `double-rochester` or `pancake`, where the second seat is another player or Forge's AI with `ai: 1`, or `grid`, `winston`, `winchester`, `solomon`, `backdraft`, `glide`, `twisted` or `shared-sealed`, where it is another player. See Two-player drafts and Drafts at a table below.
+For a two-player draft, give `seats: 2` and an `event` with `format: "draft"`, a `cube` and `variant`: `glimpse`, `1-2-1` or `pancake`, where the second seat is another player or Forge's AI with `ai: 1`, or `rochester`, `double-rochester`, `grid`, `winston`, `winchester`, `solomon`, `backdraft`, `glide`, `twisted` or `shared-sealed`, where it is another player. See Two-player drafts and Drafts at a table below.
 
 Each two-player draft has a file beside this one, `drafts/<variant>.md`, such as `drafts/winston.md`, with its rules and what to think about. Read the one for your draft before your first pick or move.
 
@@ -71,20 +71,20 @@ The answer has `cards`: each pool card of the main deck with its count, cost, ty
 
 A `draft_move` event means the draft is played at a table, and the next section is the one to read. This one is for the drafts that send you packs.
 
-A host can run a two-player draft from a cube: Rochester, Glimpse, Double Rochester or Pancake. The host says the rules in chat when you join, and a line from the host starts no turn. So before your first pick of a draft from a cube, or of one whose product you have not seen, call `forge_status` once and read `lobby.event.product`. It is a two-player draft when the product begins `Two-player draft, `, and the draft's name follows, as in `Two-player draft, Glimpse: Best of Innistrad`. The host writes that, and no cube's name can: Forge begins every other product with the kind of pool, as in `Custom Cube: Best of Innistrad`. Any other product is a booster draft, whatever the cube is called and however many cards its packs have. `lobby.event.notice` has the host's line with the rules in words, when the bridge has kept it. The tools are the same. What differs:
+A host can run a two-player draft from a cube: Glimpse, 1-2-1 or Pancake. The host says the rules in chat when you join, and a line from the host starts no turn. So before your first pick of a draft from a cube, or of one whose product you have not seen, call `forge_status` once and read `lobby.event.product`. It is a two-player draft when the product begins `Two-player draft, `, and the draft's name follows, as in `Two-player draft, Glimpse: Best of Innistrad`. The host writes that, and no cube's name can: Forge begins every other product with the kind of pool, as in `Custom Cube: Best of Innistrad`. Any other product is a booster draft, whatever the cube is called and however many cards its packs have. `lobby.event.notice` has the host's line with the rules in words, when the bridge has kept it. The tools are the same. What differs:
 
 - There is one pack at a time and both seats draw from it. You are sent it only when it is your turn. The seat that goes first changes with each pack.
 - `packNumber` counts the packs of the whole draft, and `pickNumber` counts the cards both seats have taken from this pack, plus one.
 - When the next card is yours too, the answer to your pick has the same pack with one card fewer. Pick again in the same turn.
 - `thisPick` comes with every pack and says whether the card you pick now is a KEEP or a BURN, and whose the next pick is. Read it before every pick, also when you pick twice in a turn. The answer to a burn has `burned: true` on `picked`. The rules of the draft give the whole order.
 - A burned card goes to nobody. `drafted` counts them until the pool arrives, and the pool does not have them.
-- `autoPicks` lists a pick the host made for you with its place in the pack, as in `(pack 3 pick 4)`. In Pancake picks 4 and 5 of a pack are the burns. A host gives a two-player draft no pick clock, so the host picks for a seat only when it has left and not come back in time. Those picks are not reported: `autoPicks` and `drafted` do not have them, in any draft. When you come back, count the pack you are sent, and go by the pool at the end for what you hold.
+- `autoPicks` lists a pick the host made for you with its place in the pack, as in `(pack 3 pick 4)`. In Pancake picks 4 and 5 of a pack are burns, and in Glimpse picks 2, 3, 5, 6, 8, 9, 11 and 12. A host gives a two-player draft no pick clock, so the host picks for a seat only when it has left and not come back in time. Those picks are not reported: `autoPicks` and `drafted` do not have them, in any draft. When you come back, count the pack you are sent, and go by the pool at the end for what you hold.
 - The other seat gets what you leave, or you get it back, so a card you cannot play can still be worth taking from them.
-- A pool is 42 to 45 cards, so about half of it is in the deck. Settle on colors later than in a booster draft, and take lands and artifacts that fit any deck.
+- A pool is 44 or 45 cards, so about half of it is in the deck. Settle on colors later than in a booster draft, and take lands and artifacts that fit any deck.
 
 ## Drafts at a table
 
-Grid, Winston, Winchester, Solomon, Backdraft, Glide, Twisted and Shared Sealed are two-player drafts with moves of their own in place of picks. A person plays them on a web page, whose address the host sends each player in chat. You use two tools, and do not open the page:
+Rochester, Double Rochester, Grid, Winston, Winchester, Solomon, Backdraft, Glide, Twisted and Shared Sealed are two-player drafts played at a table. A person plays them on a web page, whose address the host sends each player in chat. You use two tools, and do not open the page:
 
 - A `draft_move` event carries the table when it is your turn. `forge_draft_table` returns the same.
 - `rules` has the rules of this draft until your first move. `prompt` says what you are asked, `zones` is what lies on the table, and `moves` is what you may do.

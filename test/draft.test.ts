@@ -286,9 +286,9 @@ describe("a two-player draft", () => {
   it("knows which picks of a pack are kept and which are burned", () => {
     const kinds = (product: string) => Array.from({ length: 15 }, (_, i) => thisPick(stepsOf(product), i + 1)?.slice(0, 4));
     expect(kinds("Two-player draft, Pancake: A: B")).toEqual(["KEEP", "KEEP", "KEEP", "BURN", "BURN", "KEEP", "KEEP", ...Array<undefined>(8).fill(undefined)]);
-    expect(kinds("Two-player draft, Glimpse: Cube").filter(Boolean)).toEqual(Array(4).fill("KEEP"));
-    expect(kinds("Two-player draft, Double Rochester: Cube").filter(Boolean)).toEqual(Array(7).fill("KEEP"));
-    expect(kinds("Two-player draft, Rochester: Cube").filter(Boolean)).toEqual(Array(15).fill("KEEP"));
+    expect(kinds("Two-player draft, 1-2-1: Cube").filter(Boolean)).toEqual(Array(4).fill("KEEP"));
+    const turn = ["KEEP", "BURN", "BURN"];
+    expect(kinds("Two-player draft, Glimpse: Cube").filter(Boolean)).toEqual([...turn, ...turn, ...turn, ...turn, "KEEP"]);
     // Any other event, also one whose cube is named like a two-player draft.
     for (const other of ["Custom Cube: Two-player draft, Pancake: x", "Two-player draft, Grid: Cube", "Two-player draft, constructor: x", undefined]) expect(stepsOf(other)).toBeUndefined();
     expect(burns(undefined, 4)).toBe(false);

@@ -4,5 +4,6 @@
 
 ## What to think about
 
+- Near the end you cannot pass the last pile unless the stock has two cards, one for the pile and one for you.
 - A pile you pass grows for the other seat too.
 - A pile of three or four playable cards beats one good card, so pass a single card you would not play.
