@@ -115,7 +115,7 @@ function Describe($game) {
 }
 
 function Ask-Game($last, [string]$forge) {
-    $game = New-Object PSObject -Property @{ mode = 'host'; format = '1-2-1'; cube = 'Best of Innistrad'; haiku = $true; copilot = ''; copilotKind = 'codex'; openForge = $false; address = '10.0.0.9'; port = $Port }
+    $game = New-Object PSObject -Property @{ mode = 'host'; format = '1-2-1'; cube = 'Best of Innistrad'; haiku = $true; copilot = ''; copilotKind = 'codex'; openForge = $false; address = ''; port = $Port }
     if ($last) { foreach ($p in $last.PSObject.Properties) { Set-Setting $game $p.Name $p.Value } }
     Say ''
     if ($last) { Say "  Enter  Same as last time: $(Describe $last)" }
@@ -128,8 +128,10 @@ function Ask-Game($last, [string]$forge) {
     }
     if ($answer -eq '2') {
         $game.mode = 'join'
-        $a = (Read-Host "Address of the host [$($game.address)]").Trim()
-        if ($a) { $game.address = $a }
+        do {
+            $a = (Read-Host "Address of the host$(if ($game.address) { " [$($game.address)]" })").Trim()
+            if ($a) { $game.address = $a }
+        } until ($game.address)
         return $game
     }
     $game.mode = 'host'
@@ -137,7 +139,7 @@ function Ask-Game($last, [string]$forge) {
     $formats = @($PACKS) + @($TABLES) + 'booster', 'pod'
     $labels = @($PACKS) + @($TABLES | ForEach-Object { "$_ (web page)" }) + 'booster draft, pod of 8, Forge drafts the empty seats', 'booster draft for two people and six Haiku agents, then matches of two at tables'
     $game.format = $formats[(Ask-Number 'Number' $labels ([Array]::IndexOf($formats, $game.format) + 1))]
-    # Our cubes are the ones in the shared folder. Forge's own cubes can be named.
+    # The listed cubes are the ones in the shared folder. Forge's own cubes can be named.
     $cubes = @($ourCubes)
     if ($cubes -notcontains $game.cube) { $cubes += $game.cube }
     Say "`nWhich cube? Or type the name of another cube in Forge."
