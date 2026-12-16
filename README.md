@@ -32,7 +32,7 @@ Claude Code 2.1.332 on Windows starts `npx` as it is. An older version may need 
 
 ### Prerelease
 
-`@olaservo/forge-mcp-server@next` is the newest prerelease. 0.7.0-rc.4 adds a read-only copilot for drafts, deck building and matches. It bundles bridge 0.1.12-rc.3 for Forge 2.0.17, which is a daily snapshot so far, and was built against 2.0.17-SNAPSHOT-12.15. Set `FORGE_HOME` to a folder with that version, and have every player run it. For Forge 2.0.16, set `FORGE_BRIDGE_JAR` to the 2.0.16 jar of the [bridge's prerelease](https://github.com/olaservo/forge-agent-bridge/releases/tag/v0.1.12-rc.3).
+`@olaservo/forge-mcp-server@next` is the newest prerelease. 0.7.0-rc.5 adds the Windows [launcher](docs/launcher.md) and `forge-mcp-server copilot-chat`, a Haiku copilot in the console, to the read-only copilot of 0.7.0-rc.4. It bundles bridge 0.1.12-rc.3 for Forge 2.0.17, which is a daily snapshot so far, and was built against 2.0.17-SNAPSHOT-12.15. Set `FORGE_HOME` to a folder with that version, and have every player run it. For Forge 2.0.16, set `FORGE_BRIDGE_JAR` to the 2.0.16 jar of the [bridge's prerelease](https://github.com/olaservo/forge-agent-bridge/releases/tag/v0.1.12-rc.3).
 
 From a clone, which bundles the same bridge as the prerelease:
 
