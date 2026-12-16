@@ -113,6 +113,8 @@ async function read(access: CopilotAccess, fetchImpl: typeof fetch): Promise<Jso
 }
 
 export interface CopilotViewOptions {
+  /** Only the dedicated adviser consumes the browser table before a match. */
+  includeTable?: boolean;
   /** A `revision` already read: wait until the seat's view differs from it. */
   since?: number;
   /** The longest wait, in seconds. */
@@ -144,6 +146,9 @@ export async function copilotView(host: LobbyHost, bridge: Bridge, opts: Copilot
   // A seat taken during the wait gets no view either.
   if (waited) await refuseSeated(host, bridge);
   if (body.watching !== true) {
+    if (opts.includeTable && body.table && body.seat === access.seat) {
+      return { seat: access.seat, watching: false, table: body.table };
+    }
     const why = typeof body.reason === "string" ? body.reason : `${access.seat} is in no game now. The view starts when a game with that seat starts.`;
     return { seat: access.seat, watching: false, message: why };
   }

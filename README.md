@@ -46,6 +46,24 @@ npm run start:http        # Streamable HTTP on http://127.0.0.1:3080/mcp (FORGE_
 
 `node scripts/call.mjs <tool> '<json arguments>'` calls one tool on a server running over HTTP, and `node scripts/call.mjs --poll forge.your_move [cursor]` polls an event. `FORGE_MCP_URL` names the endpoint.
 
+### A read-only copilot client
+
+Run the host in one terminal with `FORGE_HOME` set. The player joins from Forge under the exact lobby name given to `--seat`. The opponent uses a separate client. As with `forge_host`, the game lobby is open on the LAN and players are told about the copilot.
+
+```sh
+forge-mcp-server copilot-host --seat Player --cube "Best of Innistrad" --variant 1-2-1 --desktop
+```
+
+Set `FORGE_BRIDGE_JAR` to a matching bridge build with DesktopCopilot for the desktop reader and draft table support. The currently bundled 0.1.12-rc.2 predates those additions. Omit `--desktop` for a separate Forge client and match-only advice. Omit both `--cube` and `--variant` for a constructed match. The default port is 36743. Use `--port` to change it. Type `/stop` in the terminal to end the host.
+
+In the advising MCP client configure a stdio server with command `forge-mcp-server` and arguments `["copilot"]`. It can start before the host. It registers exactly three zero-argument reads, with no playing seat, host controls, event subscription or webhook.
+
+- `forge_copilot_draft` reads the active desktop network pack and picks or the watched player's browser table with legal moves. No table code is required.
+- `forge_copilot_deck` reads the active network event deck and sideboard, including unsaved edits.
+- `forge_copilot_view` reads a fresh match view. During other phases a tool can return an idle result.
+
+The desktop reader observes the active network editor of the Forge process launched by this host. Only run it for the human being advised. It uses private pipes and leaves Forge open after the host stops. Draft tables and matches use the bridge's authenticated watched seat. The local host writes a short-lived loopback port and bearer token in `~/.forge-seat/copilot.json`. Programs with access to that file can read the same views. For concurrent sessions set `FORGE_COPILOT_SESSION` to a distinct private file path in both processes. Keep session files out of version control.
+
 ### The bridge
 
 The server starts the bridge on first use. Loading cards takes about 40 s. Each server process starts a bridge of its own on a free loopback port, with `--exit-with-parent`, and stops it on exit, so two agent sessions on one machine hold two seats. `forge_status` shows its URL as `bridge.url`.
