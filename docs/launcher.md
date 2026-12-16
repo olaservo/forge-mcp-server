@@ -1,0 +1,35 @@
+# Launcher
+
+A Windows launcher in `launcher/` that hosts a Forge draft on a PC, or sends a Haiku seat to one hosted on another PC. Every PC that uses it plays on the Forge build and server version one `pin.json` names, in a folder they all reach, such as a share on the home network. Windows PowerShell 5.1, Java 17 or newer and Node 24 or newer. A Haiku seat also needs [uv](https://docs.astral.sh/uv/) and an Anthropic API key.
+
+## The pin
+
+`pin.json` names the Forge build with the sha256 of its installer and Android app, the forge-mcp-server version and the bridge jar it bundles, and the fast-agent version and the commit of its `examples/mcp/events/event_loop.py`, which a Haiku seat runs. Next to it are a folder per Forge build with the files from its GitHub release, `res/` with cubes and drafts to copy into Forge, and the launcher's `Forge game.cmd`, `bootstrap.ps1` and `pin.psm1`.
+
+`move.ps1` changes the pin:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File launcher\move.ps1 -PinRoot \\server\share\forge -Server 0.7.0-rc.5
+```
+
+It takes the newest daily snapshot by default, a release with `-Release forge-2.0.17`, or a build already in the folder with `-Build`. It checks each download against the sha256 GitHub publishes, checks that the server's bridge is built for that Forge, installs both on the PC it runs on, and writes `pin.json` last. Forge's network play fails when a class it sends differs between builds, so every player should be on the pinned build.
+
+## Starting it
+
+The first time on a PC, double-click `Forge game.cmd` in the pin folder. `bootstrap.ps1` installs the pinned server version from npm in `C:\tools\forge-game\server\<version>` and runs its `launcher\play.ps1`. That unpacks the pinned Forge in `C:\tools\forge-game\forge\<build>`, copies `res/` into it, copies the three launcher files to `C:\tools\forge-game`, and puts a "Forge game" shortcut on the desktop. `forge\current` and `server\current` are junctions to the pinned ones. When the pin moves, the next start installs the new build and version. When the pin folder cannot be reached, the launcher uses the pin it saved last time.
+
+It asks what to play, and Enter repeats the last game:
+
+- Host a draft here: one of the two-player drafts, a booster draft in a pod of 8 with Forge drafting the empty seats, or a booster draft for two people and six Haiku seats followed by matches of two at tables. Then the cube, whether Haiku plays, and the lobby name of a player who wants a copilot.
+- Send Haiku to a game hosted on another PC, at an address.
+
+A copilot is Codex on the hosting PC with `forge-mcp-server copilot`, or Haiku in the launcher window with `forge-mcp-server copilot-chat`, which asks Haiku once per question. Both read `%USERPROFILE%\.forge-seat\copilot.json`, which the host writes, and both run on the hosting PC.
+
+`Forge game.cmd -CheckOnly` hosts on port 36753 and starts a Haiku seat that loads its skill and subscribes to the events but sends no prompt, so no model is called.
+
+## Settings
+
+`%USERPROFILE%\.forge-seat\launcher.json` keeps the last game and, optionally:
+
+- `anthropicKey`: `{"env": "<path of a .env file with ANTHROPIC_API_KEY>"}` or `{"dpapi": "<path>"}`. Without it the launcher asks for the key once and keeps it encrypted for the Windows user. `ANTHROPIC_API_KEY` in the environment comes first.
+- `logs`: where the host, seat and usage logs and the seats' transcripts go. Default `C:\tools\forge-game\logs`.

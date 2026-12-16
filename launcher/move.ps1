@@ -1,0 +1,112 @@
+# Moves every launcher that reads this pin to another Forge build or forge-mcp-server version. Windows PowerShell 5.1.
+#   move.ps1 -PinRoot <shared folder>                      the newest Forge daily snapshot
+#   move.ps1 -PinRoot <shared folder> -Release forge-2.0.17  a Forge release
+#   move.ps1 -PinRoot <shared folder> -Build <build>        a build already in the shared folder, to go back to it
+#   -Server <version>                                       another forge-mcp-server version. Without it the pin keeps its own.
+# It downloads the installer and the Android app, checks them against GitHub's sha256, copies them to <shared folder>\<build>,
+# installs the build and the server on this PC, and changes pin.json last. A build that fails any step leaves the pin as it was.
+param(
+    [Parameter(Mandatory)][string]$PinRoot,
+    [string]$Release = 'daily-snapshots',
+    [string]$Build,
+    [string]$Server,
+    [string]$GameDir = 'C:\tools\forge-game'
+)
+$ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'pin.psm1') -Force
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+$pinPath = Join-Path $PinRoot 'pin.json'
+$old = if (Test-Path -LiteralPath $pinPath) { [IO.File]::ReadAllText($pinPath) | ConvertFrom-Json } else { $null }
+if (-not $Server) { if ($old) { $Server = $old.server } else { throw 'This is the first pin here, so -Server <forge-mcp-server version> is needed.' } }
+
+if ($Build) {
+    # Back to a build already in the shared folder: its files are checked against the sha256s recorded with them.
+    $folder = Join-Path $PinRoot $Build
+    $assets = @(Get-Content -LiteralPath (Join-Path $folder 'assets.txt') | ForEach-Object {
+        $name, $size, $time, $digest = $_ -split ' '
+        New-Object PSObject -Property @{ name = $name; digest = $digest }
+    })
+} else {
+    $published = Invoke-RestMethod "https://api.github.com/repos/Card-Forge/forge/releases/tags/$Release" -Headers @{ 'User-Agent' = 'forge-game-launcher' }
+    $installer = $published.assets | Where-Object name -match '^forge-installer-(.+)\.tar\.bz2$' | Select-Object -First 1
+    if (-not $installer) { throw "Release $Release has no forge-installer-*.tar.bz2." }
+    $Build = [regex]::Match($installer.name, '^forge-installer-(.+)\.tar\.bz2$').Groups[1].Value
+    $folder = Join-Path $PinRoot $Build
+    $assets = @($published.assets | Where-Object { $_.name -eq $installer.name -or $_.name -match '^forge-android-.*\.apk$' -or $_.name -in 'assets.zip', 'build.txt', 'version.txt' })
+    New-Item -ItemType Directory -Force $folder | Out-Null
+    $download = Join-Path $GameDir 'download'
+    New-Item -ItemType Directory -Force $download | Out-Null
+    foreach ($a in $assets) {
+        $target = Join-Path $folder $a.name
+        $want = $a.digest -replace '^sha256:', ''
+        if ((Test-Path -LiteralPath $target) -and (Get-Sha256 $target) -eq $want) { Write-Host "Already in the shared folder: $($a.name)"; continue }
+        Write-Host "Downloading $($a.name), $([math]::Round($a.size / 1MB)) MB"
+        $local = Join-Path $download $a.name
+        Invoke-WebRequest -UseBasicParsing $a.browser_download_url -OutFile $local
+        if ((Get-Sha256 $local) -ne $want) { Remove-Item -LiteralPath $local; throw "$($a.name) does not match GitHub's sha256." }
+        Move-Item -LiteralPath $local $target -Force
+    }
+    $lines = $assets | ForEach-Object { "$($_.name) $($_.size) $($_.updated_at) $($_.digest)" }
+    [IO.File]::WriteAllText((Join-Path $folder 'assets.txt'), (($lines -join "`n") + "`n"))
+}
+
+function Asset([string]$pattern) {
+    $a = $assets | Where-Object name -match $pattern | Select-Object -First 1
+    if (-not $a) { return $null }
+    $path = Join-Path $folder $a.name
+    $want = $a.digest -replace '^sha256:', ''
+    if (-not (Test-Path -LiteralPath $path)) { throw "Missing $path" }
+    if ((Get-Sha256 $path) -ne $want) { throw "$path does not match the sha256 recorded for it." }
+    return [ordered]@{ name = $a.name; sha256 = $want }
+}
+$installerPin = Asset '^forge-installer-.*\.tar\.bz2$'
+if (-not $installerPin) { throw "No installer in $folder" }
+$apkPin = Asset '^forge-android-.*\.apk$'
+
+# The bridge the server bundles has to be built for this Forge version.
+$ErrorActionPreference = 'Continue'
+$view = (& npm.cmd view "@olaservo/forge-mcp-server@$Server" forgeAgentBridge --json 2>$null | Out-String)
+$code = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
+if ($code -or -not $view.Trim()) { throw "npm has no forge-mcp-server $Server." }
+$bridge = $view | ConvertFrom-Json
+if (-not $Build.StartsWith($bridge.forge)) { throw "forge-mcp-server $Server bundles a bridge built for Forge $($bridge.forge), not $Build." }
+
+$fastAgent = if ($old -and $old.fastAgent) { $old.fastAgent } else {
+    [ordered]@{ version = '0.10.82'; eventLoop = [ordered]@{ commit = 'ccff3c43d6517177d13a8bfa9496abc8c0088fa2'; sha256 = '661b4283fffae0444d6c37ef3814b608d433afb9c482614bc168f74eb6135ec2' } }
+}
+$pin = [ordered]@{
+    forge = $Build
+    installer = $installerPin
+    apk = $apkPin
+    server = $Server
+    bridge = [ordered]@{ name = "forge-agent-bridge-$($bridge.version)-forge-$($bridge.forge).jar"; sha256 = $bridge.sha256 }
+    fastAgent = $fastAgent
+    moved = [ordered]@{ at = (Get-Date).ToString('s'); by = $env:COMPUTERNAME }
+}
+
+# Install on this PC first. A build that will not unpack, or a server that will not install, stops here.
+$check = ($pin | ConvertTo-Json -Depth 5) | ConvertFrom-Json
+$check | Add-Member -NotePropertyName offline -NotePropertyValue $false
+$forge = Install-Forge $check $PinRoot $GameDir
+$pkg = Install-Server $check $GameDir
+$jar = Join-Path $pkg "bridge\$($pin.bridge.name)"
+if ((Get-Sha256 $jar) -ne $pin.bridge.sha256) { throw "$jar does not match the sha256 npm records." }
+
+# The launcher's own files next to the pin, so a PC that has never run it can start from the shared folder.
+foreach ($f in 'Forge game.cmd', 'bootstrap.ps1', 'pin.psm1') {
+    $from = Join-Path $pkg "launcher\$f"
+    if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from (Join-Path $PinRoot $f) -Force }
+    else { Write-Host "forge-mcp-server $Server has no launcher\$f. A PC with the launcher already installed still starts." -ForegroundColor Yellow }
+}
+
+$text = $pin | ConvertTo-Json -Depth 5
+[IO.File]::WriteAllText("$pinPath.new", $text)
+Move-Item -LiteralPath "$pinPath.new" $pinPath -Force
+Write-Host ''
+if ($old) { Write-Host "Moved from Forge $($old.forge) and forge-mcp-server $($old.server)." }
+Write-Host "pin.json now names Forge $Build and forge-mcp-server $Server, installed here in $forge." -ForegroundColor Green
+if ($apkPin) {
+    Write-Host "Tablet: install $(Join-Path $folder $apkPin.name), or press Update Now in Forge if the daily it offers is $Build."
+    Write-Host 'Android will not install an older daily over a newer one without uninstalling Forge first.'
+}

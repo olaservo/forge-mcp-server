@@ -10,7 +10,8 @@
   "files": [
     "dist",
     "skills",
-    "bridge"
+    "bridge",
+    "launcher"
   ],
   "forgeAgentBridge": {
     "version": "0.1.12-rc.3",
@@ -52,6 +53,7 @@
     "check:decks": "node scripts/check-deck-sites.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
     "pngjs": "^7.0.0",

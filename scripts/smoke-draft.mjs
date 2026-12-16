@@ -12,6 +12,7 @@
 //                     for example '{"event":{"format":"draft","set":"M11","pod":4}}'. `seats` defaults to the number of servers
 //                     plus `ai`, and a sealed event needs no --sealed
 //     --play N        only the first N seats ready for the match. The others leave the lobby once their deck is built
+//     --ready         without --host: the host is a MatchHost, which starts the match only once the seats ready again
 // Without --host, start a host first (DraftHost in forge-agent-bridge's test sources). Start each server over HTTP with
 // FORGE_JAR, FORGE_HOME and FORGE_BRIDGE_JAR, so that each has a bridge of its own.
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -22,6 +23,7 @@ const options = {};
 const positional = [];
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--sealed") options.sealed = true;
+  else if (args[i] === "--ready") options.ready = true;
   else if (args[i] === "--host") options.host = JSON.parse(args[++i]);
   else if (args[i].startsWith("--")) options[args[i].slice(2)] = Number(args[++i]);
   else positional.push(args[i]);
@@ -405,7 +407,7 @@ for (const s of seats.slice(playing.length)) {
   await s.call("forge_disconnect");
   console.log(`${s.name} left the lobby with its deck built`);
 }
-if (options.host) {
+if (options.host || options.ready) {
   for (const s of playing) {
     const ask = await s.nextEvent((e) => e.kind === "lobby", 20);
     console.log(`${s.name} lobby event after the deck: ${ask.prompt}`);

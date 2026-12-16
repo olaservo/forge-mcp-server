@@ -1,0 +1,406 @@
+# Hosts a Forge game on this PC, or sends a Haiku seat to one hosted elsewhere. Windows PowerShell 5.1.
+# It plays on the Forge build that pin.json names, and uses this package's server and bridge for the host and the seats.
+# bootstrap.ps1 starts it. -NoInstall skips copying the launcher and the desktop shortcut, for a run from a checkout.
+# -CheckOnly starts a host on another port and a Haiku seat that loads its skill and stops before any model call.
+param([string]$PinRoot, [string]$GameDir = 'C:\tools\forge-game', [int]$Port = 36743, [switch]$NoInstall, [switch]$CheckOnly)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Import-Module (Join-Path $PSScriptRoot 'pin.psm1') -Force
+
+$pkg = Split-Path $PSScriptRoot
+$package = [IO.File]::ReadAllText((Join-Path $pkg 'package.json')) | ConvertFrom-Json
+$settingsPath = Join-Path $env:USERPROFILE '.forge-seat\launcher.json'
+$copilotSession = Join-Path $env:USERPROFILE '.forge-seat\copilot.json'
+$model = 'anthropic.claude-haiku-5-5'
+$PACKS = 'glimpse', '1-2-1', 'pancake'
+$TABLES = 'rochester', 'double-rochester', 'grid', 'winston', 'winchester', 'solomon', 'backdraft', 'glide', 'twisted', 'shared-sealed'
+$started = New-Object System.Collections.ArrayList
+
+function Say([string]$text, [string]$color) { if ($color) { Write-Host $text -ForegroundColor $color } else { Write-Host $text } }
+
+# Windows command-line quoting for one argument, as Java, node and uv read it.
+function Quote([string]$arg) {
+    if ($arg -and $arg -notmatch '[\s"]') { return $arg }
+    $out = '"'; $slashes = 0
+    foreach ($c in $arg.ToCharArray()) {
+        if ($c -eq '\') { $slashes++; continue }
+        if ($c -eq '"') { $out += '\' * (2 * $slashes + 1) + '"' } else { $out += '\' * $slashes + $c }
+        $slashes = 0
+    }
+    return $out + '\' * (2 * $slashes) + '"'
+}
+
+function Read-Settings {
+    if (Test-Path -LiteralPath $settingsPath) { return [IO.File]::ReadAllText($settingsPath) | ConvertFrom-Json }
+    return New-Object PSObject
+}
+
+function Save-Settings($settings) {
+    New-Item -ItemType Directory -Force (Split-Path $settingsPath) | Out-Null
+    [IO.File]::WriteAllText($settingsPath, ($settings | ConvertTo-Json -Depth 5))
+}
+
+function Set-Setting($settings, [string]$name, $value) {
+    if ($settings.PSObject.Properties[$name]) { $settings.$name = $value } else { $settings | Add-Member -NotePropertyName $name -NotePropertyValue $value }
+}
+
+# The Anthropic key for a Haiku seat: ANTHROPIC_API_KEY, or the .env or DPAPI file launcher.json names,
+# or one pasted here once and kept encrypted for this Windows user.
+function Get-AnthropicKey($settings) {
+    if ($env:ANTHROPIC_API_KEY) { return $env:ANTHROPIC_API_KEY }
+    $source = $settings.anthropicKey
+    if ($source -and $source.env) {
+        $line = Get-Content -LiteralPath $source.env | Where-Object { $_ -match '^ANTHROPIC_API_KEY=' } | Select-Object -First 1
+        if (-not $line) { throw "No ANTHROPIC_API_KEY in $($source.env)" }
+        return ($line -replace '^ANTHROPIC_API_KEY=', '').Trim().Trim('"')
+    }
+    if (-not ($source -and $source.dpapi)) {
+        $file = Join-Path $env:USERPROFILE '.forge-seat\anthropic.dpapi'
+        $secure = Read-Host "`nHaiku needs an Anthropic API key. Paste it here. It is kept encrypted for this Windows user in $file" -AsSecureString
+        $secure | ConvertFrom-SecureString | Set-Content -LiteralPath $file
+        $source = New-Object PSObject -Property @{ dpapi = $file }
+        Set-Setting $settings 'anthropicKey' $source
+        Save-Settings $settings
+    }
+    $secure = Get-Content -LiteralPath $source.dpapi | ConvertTo-SecureString
+    return (New-Object System.Management.Automation.PSCredential('anthropic', $secure)).GetNetworkCredential().Password
+}
+
+# Home-network addresses: adapters with an IPv4 gateway, skipping VPN tunnels and virtual switches.
+function Get-LanAddresses {
+    $found = @()
+    foreach ($nic in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+        if ($nic.OperationalStatus -ne 'Up' -or $nic.NetworkInterfaceType -notin 'Ethernet', 'Wireless80211', 'GigabitEthernet') { continue }
+        if ($nic.Description -match 'Virtual|VPN|TAP|WireGuard|Hyper-V|VMware|Tailscale|ZeroTier') { continue }
+        $ip = $nic.GetIPProperties()
+        if (-not ($ip.GatewayAddresses | Where-Object { $_.Address.AddressFamily -eq 'InterNetwork' })) { continue }
+        foreach ($a in $ip.UnicastAddresses) {
+            $s = $a.Address.IPAddressToString
+            if ($s -match '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)') { $found += $s }
+        }
+    }
+    return $found
+}
+
+function Test-Listening([int]$p) { [bool](Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue) }
+
+function Ask-Number([string]$prompt, [string[]]$items, [int]$default) {
+    for ($i = 0; $i -lt $items.Count; $i++) { Say ('  {0,2}  {1}' -f ($i + 1), $items[$i]) }
+    while ($true) {
+        $answer = (Read-Host "$prompt [$default]").Trim()
+        if (-not $answer) { return $default - 1 }
+        $n = 0
+        if ([int]::TryParse($answer, [ref]$n) -and $n -ge 1 -and $n -le $items.Count) { return $n - 1 }
+    }
+}
+
+function Ask-YesNo([string]$prompt, [bool]$default) {
+    $hint = if ($default) { 'Y/n' } else { 'y/N' }
+    while ($true) {
+        $answer = (Read-Host "$prompt [$hint]").Trim().ToLower()
+        if (-not $answer) { return $default }
+        if ($answer -in 'y', 'yes') { return $true }
+        if ($answer -in 'n', 'no') { return $false }
+    }
+}
+
+function Describe($game) {
+    if ($game.mode -eq 'join') { return "send Haiku to the game at $($game.address):$($game.port)" }
+    $what = switch ($game.format) { 'booster' { 'booster draft, pod of 8' } 'pod' { 'booster draft for two people and six Haiku agents, then tables' } default { $game.format } }
+    $text = "host $what, $($game.cube)"
+    if ($game.format -ne 'pod') { $text += if ($game.haiku) { ', Haiku plays' } else { ', two people' } }
+    if ($game.copilot) { $text += ", copilot for $($game.copilot) ($(if ($game.copilotKind -eq 'haiku') { 'Haiku, in this window' } else { 'Codex' }))" }
+    if ($game.openForge) { $text += ', Forge opens on this PC' }
+    return $text
+}
+
+function Ask-Game($last, [string]$forge) {
+    $game = New-Object PSObject -Property @{ mode = 'host'; format = '1-2-1'; cube = 'Best of Innistrad'; haiku = $true; copilot = ''; copilotKind = 'codex'; openForge = $false; address = '10.0.0.9'; port = $Port }
+    if ($last) { foreach ($p in $last.PSObject.Properties) { Set-Setting $game $p.Name $p.Value } }
+    Say ''
+    if ($last) { Say "  Enter  Same as last time: $(Describe $last)" }
+    Say '      1  Host a game here'
+    Say '      2  Send Haiku to a game hosted on another PC'
+    while ($true) {
+        $answer = (Read-Host "`nWhich one?").Trim()
+        if (-not $answer -and $last) { return $game }
+        if ($answer -in '1', '2') { break }
+    }
+    if ($answer -eq '2') {
+        $game.mode = 'join'
+        $a = (Read-Host "Address of the host [$($game.address)]").Trim()
+        if ($a) { $game.address = $a }
+        return $game
+    }
+    $game.mode = 'host'
+    Say "`nWhat to draft? 1 to 3 are drafted in Forge. 4 to 13 are drafted on a web page, at an address the lobby chat gives."
+    $formats = @($PACKS) + @($TABLES) + 'booster', 'pod'
+    $labels = @($PACKS) + @($TABLES | ForEach-Object { "$_ (web page)" }) + 'booster draft, pod of 8, Forge drafts the empty seats', 'booster draft for two people and six Haiku agents, then matches of two at tables'
+    $game.format = $formats[(Ask-Number 'Number' $labels ([Array]::IndexOf($formats, $game.format) + 1))]
+    # Our cubes are the ones in the shared folder. Forge's own cubes can be named.
+    $cubes = @($ourCubes)
+    if ($cubes -notcontains $game.cube) { $cubes += $game.cube }
+    Say "`nWhich cube? Or type the name of another cube in Forge."
+    for ($i = 0; $i -lt $cubes.Count; $i++) { Say ('  {0,2}  {1}' -f ($i + 1), $cubes[$i]) }
+    while ($true) {
+        $answer = (Read-Host "Number or name [$([Array]::IndexOf($cubes, $game.cube) + 1)]").Trim()
+        $n = 0
+        if (-not $answer) { break }
+        if ([int]::TryParse($answer, [ref]$n) -and $n -ge 1 -and $n -le $cubes.Count) { $game.cube = $cubes[$n - 1]; break }
+        if (Test-Path -LiteralPath (Join-Path $forge "res\draft\$answer.draft")) { $game.cube = $answer; break }
+        Say "Forge has no cube named $answer." 'Yellow'
+    }
+    if ($game.format -ne 'pod') { $game.haiku = Ask-YesNo "`nShould Haiku play?" ([bool]$game.haiku) }
+    $c = (Read-Host "`nLobby name of a player who wants a copilot, or - for none [$(if ($game.copilot) { $game.copilot } else { 'none' })]").Trim()
+    if ($c -eq '-') { $game.copilot = '' } elseif ($c) { $game.copilot = $c }
+    if ($game.copilot) {
+        while ($true) {
+            $k = (Read-Host "Copilot: C for Codex on this PC, H for Haiku in this window, paid per question [$(if ($game.copilotKind -eq 'haiku') { 'H' } else { 'C' })]").Trim().ToLower()
+            if (-not $k) { break }
+            if ($k -eq 'c') { $game.copilotKind = 'codex'; break }
+            if ($k -eq 'h') { $game.copilotKind = 'haiku'; break }
+        }
+    }
+    $game.openForge = Ask-YesNo 'Open Forge on this PC to play here too?' ([bool]$game.openForge)
+    return $game
+}
+
+# Starts one Haiku seat with fast-agent. The prompt and arguments go through a JSON file, never the command line.
+function Start-Seat([string]$name, [string]$task, [string[]]$extra, [string]$logs, [string]$stamp, [string]$forge) {
+    $dir = Join-Path $GameDir "seats\$name"
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $base = Join-Path $logs "$stamp-$($name.ToLower() -replace '\W', '-')"
+    $config = [ordered]@{
+        default_model = $model
+        logger = [ordered]@{ level = 'error'; type = 'console' }
+        mcp = [ordered]@{
+            client = [ordered]@{ max_consecutive_wakes = 0 }
+            servers = [ordered]@{ forge = [ordered]@{
+                command = 'node'; args = @((Join-Path $pkg 'dist\index.js')); protocol_mode = 'modern'
+                env = [ordered]@{ FORGE_HOME = $forge; FORGE_HOSTING = '0'; FORGE_MCP_LOG = "$base-activity.log" }
+                events = @([ordered]@{ name = 'forge.your_move'; wake = $true }, [ordered]@{ name = 'forge.chat'; wake = $true })
+            } }
+        }
+    }
+    # JSON is YAML.
+    [IO.File]::WriteAllText((Join-Path $dir 'fastagent.config.yaml'), ($config | ConvertTo-Json -Depth 8))
+    $player = [IO.File]::ReadAllText((Join-Path $pkg 'skills\forge-player\SKILL.md'))
+    $argv = @($eventLoop, '--config', (Join-Path $dir 'fastagent.config.yaml'), '--model', $model, '--server', 'forge',
+        '--skill', 'skill://forge/forge-drafter/SKILL.md',
+        '--wake-prompt', 'Events arrived. Only the newest state matters. Act if it is your move, then end your turn.',
+        '--usage', "$base.usage.json") + $extra
+    # A check sends no opening prompt, so the model is never called.
+    if (-not $CheckOnly) { $argv += '--start', "$player`n`n$task The forge-player skill is above, so you do not need to load it.", '--export', "$base.jsonl" }
+    [IO.File]::WriteAllText((Join-Path $dir 'argv.json'), (ConvertTo-Json -InputObject $argv -Depth 2))
+    $uvArgs = "run --no-project --python 3.13 --with fast-agent-mcp==$($pin.fastAgent.version) python $(Quote (Join-Path $PSScriptRoot 'seat.py')) $(Quote (Join-Path $dir 'argv.json'))"
+    $p = Start-Process uv.exe $uvArgs -WorkingDirectory $dir -NoNewWindow -PassThru -RedirectStandardOutput "$base.log" -RedirectStandardError "$base.err.log"
+    [void]$started.Add($p)
+    return $p
+}
+
+# Waits for $proc to end. With a Haiku copilot the chat runs in this window meanwhile, and closing it ends the game.
+function Wait-Game($proc) {
+    if (-not $haikuCopilot) { $proc.WaitForExit(); return }
+    $env:FORGE_COPILOT_SESSION = $copilotSession
+    $chatArgs = @((Join-Path $pkg 'dist\index.js'), 'copilot-chat')
+    if ($variant) { $chatArgs += '--variant', $variant }
+    $ErrorActionPreference = 'Continue'
+    & node.exe @chatArgs
+    $ErrorActionPreference = 'Stop'
+}
+
+$exitCode = 0
+try {
+    $pin = Read-Pin $PinRoot $GameDir
+    if ($pin.offline) { Say "The shared folder '$PinRoot' cannot be reached. Using the pin saved here, Forge $($pin.forge)." 'Yellow' }
+    if ($pin.server -ne $package.version) { Say "pin.json names forge-mcp-server $($pin.server), and this launcher is $($package.version). The game uses $($package.version)." 'Yellow' }
+    $bridgeJar = Join-Path $pkg "bridge\forge-agent-bridge-$($package.forgeAgentBridge.version)-forge-$($package.forgeAgentBridge.forge).jar"
+    if (-not (Test-Path -LiteralPath $bridgeJar)) { throw "Missing the bridge jar $bridgeJar" }
+    if ((Get-Sha256 $bridgeJar) -ne $package.forgeAgentBridge.sha256) { throw "$bridgeJar does not match the sha256 in package.json." }
+
+    $java = (Get-Command java.exe -ErrorAction SilentlyContinue).Source
+    if (-not $java) { $java = @(Get-ChildItem 'C:\Program Files\Eclipse Adoptium\*\bin\java.exe' -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | ForEach-Object FullName)[0] }
+    if (-not $java) { throw 'Java is not installed. Forge needs Java 17 or newer.' }
+    if ((Get-Item $java).VersionInfo.ProductMajorPart -lt 17) { throw "Java here is older than 17 ($java). Forge needs 17 or newer." }
+
+    $forge = Install-Forge $pin $PinRoot $GameDir
+    $forgeJar = @(Get-ChildItem -LiteralPath $forge -Filter 'forge-gui-desktop-*-jar-with-dependencies.jar' | ForEach-Object FullName)[0]
+    if (-not $forgeJar) { throw "No Forge desktop jar in $forge" }
+
+    if (-not $NoInstall) {
+        # The launcher of this version for next time, and the shortcut to it.
+        foreach ($f in 'Forge game.cmd', 'bootstrap.ps1', 'pin.psm1') {
+            $from = Join-Path $PSScriptRoot $f; $to = Join-Path $GameDir $f
+            if (-not (Test-Path -LiteralPath $to) -or (Get-Sha256 $from) -ne (Get-Sha256 $to)) { Copy-Item -LiteralPath $from $to -Force }
+        }
+        if ($PinRoot) { [IO.File]::WriteAllText((Join-Path $GameDir 'pin-root.txt'), $PinRoot) }
+        $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Forge game.lnk'
+        if (-not (Test-Path -LiteralPath $lnk)) {
+            $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+            $s.TargetPath = Join-Path $GameDir 'Forge game.cmd'; $s.WorkingDirectory = $GameDir; $s.Save()
+            Say 'Put a "Forge game" shortcut on the desktop. Use it next time.' 'Green'
+        }
+    }
+
+    $settings = Read-Settings
+    $ourCubes = @()
+    $saved = Join-Path $GameDir 'our-cubes.txt'
+    if ($PinRoot -and (Test-Path -LiteralPath (Join-Path $PinRoot 'res\draft'))) {
+        $ourCubes = @(Get-ChildItem -LiteralPath (Join-Path $PinRoot 'res\draft') -Filter *.draft | ForEach-Object { $_.BaseName } | Sort-Object)
+        [IO.File]::WriteAllLines($saved, [string[]]$ourCubes)
+    } elseif (Test-Path -LiteralPath $saved) { $ourCubes = @(Get-Content -LiteralPath $saved) }
+    if (-not $ourCubes.Count) { $ourCubes = @('Best of Innistrad') }
+    Say "`nForge $($pin.forge), forge-mcp-server $($package.version)." 'Cyan'
+    Say 'Every player needs this Forge build. On the tablet, press Update Later when Forge offers an update.'
+    if ($CheckOnly) {
+        $game = New-Object PSObject -Property @{ mode = 'host'; format = '1-2-1'; cube = 'Best of Innistrad'; haiku = $true; copilot = 'Tester'; openForge = $false }
+        $Port = 36753
+        $copilotSession = Join-Path $GameDir 'check-copilot.json'
+    } else {
+        $game = Ask-Game $settings.last $forge
+        Set-Setting $settings 'last' $game
+        Save-Settings $settings
+    }
+
+    $logs = if ($settings.logs) { $settings.logs } else { Join-Path $GameDir 'logs' }
+    New-Item -ItemType Directory -Force $logs | Out-Null
+    $stamp = Get-Date -Format 'yyyy-MM-dd_HHmm'
+    $needsHaiku = $game.mode -eq 'join' -or $game.format -eq 'pod' -or $game.haiku
+    $haikuCopilot = $game.mode -eq 'host' -and $game.copilot -and $game.copilotKind -eq 'haiku'
+    if ($needsHaiku) {
+        if (-not (Get-Command uv.exe -ErrorAction SilentlyContinue)) { throw 'A Haiku seat needs uv. Install it with: winget install astral-sh.uv' }
+        $eventLoop = Get-EventLoop $pin $GameDir
+        $env:PYTHONUTF8 = '1'
+    }
+    if ($needsHaiku -or $haikuCopilot) { $env:ANTHROPIC_API_KEY = if ($CheckOnly) { 'not-used-in-a-check' } else { Get-AnthropicKey $settings } }
+    $variant = if ($PACKS -contains $game.format -or $TABLES -contains $game.format) { $game.format } else { '' }
+    $rules = ''
+    if ($variant) {
+        $module = 'file:///' + ((Join-Path $pkg 'dist\draft-rules.js') -replace '\\', '/' -replace ' ', '%20')
+        $ErrorActionPreference = 'Continue'
+        $rules = (& node.exe -e "import('$module').then(m => console.log(m.draftRules(process.argv[1])))" $variant 2>$null | Out-String).Trim()
+        $ErrorActionPreference = 'Stop'
+    }
+
+    if ($game.mode -eq 'join') {
+        $address = $game.address; $gamePort = [int]$game.port
+        Say "`nLooking for the host at ${address}, port $gamePort..."
+        $found = $false
+        for ($i = 0; $i -lt 60 -and -not $found; $i++) {
+            $c = New-Object Net.Sockets.TcpClient
+            try { $found = $c.ConnectAsync($address, $gamePort).Wait(2000) -and $c.Connected } catch { } finally { $c.Dispose() }
+            if (-not $found) { if ($i -eq 0) { Say 'Nothing answers yet. Start the host there. This keeps looking for a few minutes.' }; Start-Sleep 2 }
+        }
+        if (-not $found) { throw "No answer from $address, port $gamePort. Is the host window at READY, and does its firewall allow Java?" }
+        $task = "Join the Forge lobby at ${address}:$gamePort as Haiku and ready up. The host runs a draft there. The other player is a person, who may join after you and may take a while on a pick or a turn, so end your turn and wait for the next event. Draft, build your deck from the pool, ready again, and play the match to its end. Do not concede."
+        $seat = Start-Seat 'Haiku' $task @('--stop-on', 'kind=game_over', '--max-turns', '600', '--finish', 'The match is over. Say good game in chat, then leave the lobby with forge_disconnect.') $logs $stamp $forge
+        Say "`nHaiku is taking its seat. Leave this window open until the match is over. Close it to take Haiku out.`nLogs: $logs\$stamp-haiku.*"
+        $seat.WaitForExit()
+        Say "`nHaiku has left."
+        return
+    }
+
+    # Host here.
+    $gamePort = $Port
+    if (Test-Listening $gamePort) { throw "Port $gamePort is in use. Close the other Forge host first." }
+    $seats = 2
+    $event = @('--draft', '--cube', $game.cube)
+    switch ($game.format) {
+        'booster' { $event += '--pod', '8' }
+        'pod' {
+            $seats = 8; $event += '--pod', '8', '--tables', '4'
+            foreach ($t in 10..13) { if (Test-Listening ($gamePort + $t)) { throw "Port $($gamePort + $t) is in use, and a table needs it. Close what uses it first." } }
+        }
+        default { $event += '--variant', $variant; if ($rules) { $event += '--rules', $rules } }
+    }
+    $hostArgs = @('-Djava.awt.headless=true', '-Dfile.encoding=UTF-8', '-Dio.netty.tryReflectionSetAccessible=true', '-Xmx2048m',
+        '-cp', "$bridgeJar;$forgeJar", 'forge.agent.MatchHost', '--port', "$gamePort", '--seats', "$seats", '--games', '1') + $event
+    if ($game.copilot) { $hostArgs += '--copilot', $game.copilot, '--copilot-session', $copilotSession }
+    $hostArgs += '--exit-with-parent'
+    $hostLog = Join-Path $logs "$stamp-host.log"
+    $server = Start-Process $java (($hostArgs | ForEach-Object { Quote $_ }) -join ' ') -WorkingDirectory $forge -NoNewWindow -PassThru -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err"
+    [void]$started.Add($server)
+    Say "`nStarting the host. Loading cards takes about 40 seconds. If Windows asks about Java, allow it on private networks."
+    while (-not (Select-String -LiteralPath $hostLog -Pattern '^MATCH_HOST_READY' -Quiet)) {
+        if ($server.HasExited) { Get-Content "$hostLog.err", $hostLog -Tail 8; throw "The host stopped. Its log: $hostLog" }
+        Start-Sleep 1
+    }
+    $lan = @(Get-LanAddresses)
+    $where = if ($lan.Count) { $lan -join ' or ' } else { 'this PC''s address' }
+    $Host.UI.RawUI.WindowTitle = "Forge game | join $(if ($lan.Count) { $lan[0] } else { '127.0.0.1' }):$gamePort | keep open"
+    Say "`nREADY: $(Describe $game)." 'Green'
+    Say "Forge $($pin.forge). In Forge: Online Multiplayer, Join, address $where, port $gamePort. On this PC: 127.0.0.1. Then press Ready."
+    if (@(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object NetworkCategory -eq 'Public').Count) {
+        Say 'Windows calls a network here Public. If nobody can join, Java has to be allowed on public networks too.' 'Yellow'
+    }
+    $blocked = @(Get-NetFirewallApplicationFilter -Program $java -ErrorAction SilentlyContinue | Get-NetFirewallRule | Where-Object { $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' })
+    if ($blocked.Count) { Say "Windows Firewall has a rule that blocks Java here ($java), so other devices may not be able to join." 'Yellow' }
+    if ($haikuCopilot) {
+        Say "Copilot: the host watches $($game.copilot). Ask Haiku below, in this window."
+    } elseif ($game.copilot) {
+        Say "Copilot: the host watches $($game.copilot) and writes $copilotSession. Ask Codex on this PC."
+        $codexConfig = Join-Path $env:USERPROFILE '.codex\config.toml'
+        if (-not ((Test-Path -LiteralPath $codexConfig) -and ([IO.File]::ReadAllText($codexConfig) -match '"copilot"\s*\]'))) {
+            Say 'Codex has no Forge copilot yet. Add it once with:' 'Yellow'
+            Say "  codex mcp add forge_copilot -- node $(Join-Path $GameDir 'server\current\node_modules\@olaservo\forge-mcp-server\dist\index.js') copilot"
+        }
+    }
+    if ($variant -and $TABLES -contains $variant) { Say 'The draft is on a web page. The lobby chat gives each player their own address.' }
+    if ($game.openForge -and -not $CheckOnly) { Start-Process (Join-Path $forge 'forge.exe') -WorkingDirectory $forge }
+
+    if ($game.format -eq 'pod') {
+        Say "`nSix Haiku agents are taking their seats. The draft starts when both of you have joined and pressed Ready."
+        Say "After the draft, build your deck, leave the lobby, and join a table at ${where}:"
+        Say "   port $($gamePort + 10)   table 1, an agent waits there"
+        Say "   port $($gamePort + 11)   table 2, an agent waits there"
+        Say "   port $gamePort   the draft lobby, to play each other"
+        Say 'At a table, choose your drafted deck and press Ready. After a match you can leave and join another one.'
+        Say 'The other four agents play at tables 3 and 4 and leave when they are done.'
+        foreach ($n in 1..6) {
+            $t = switch ($n) { 1 { 1 } 2 { 2 } { $_ -in 3, 4 } { 3 } default { 4 } }
+            if ($n -le 2) {
+                $stay = 'The other player there is a person, who may join long after you, so end your turn and wait for the next event. When a match is over, send quit once, call forge_lobby_ready with ready true straight away, and end your turn. Do both in the same turn, because nothing wakes you when the next person sits down, and the match starts only if you are ready. Your deck stays set. Never leave the table.'
+                $extra = @('--max-turns', '1500')
+            } else {
+                $stay = 'The other player there is another agent.'
+                $extra = @('--max-turns', '1500', '--stop-on', 'kind=game_over', '--finish', 'The match is over. Send quit if you have not, then leave the lobby with forge_disconnect.')
+            }
+            $task = "Join the Forge lobby at 127.0.0.1:$gamePort as Haiku $n and ready up. The host runs a booster draft there for two people and six agents. The people may join after you and may take a while on a pick or a turn, so end your turn and wait for the next event.`n`nDraft. When your pool arrives, do not build your deck in the draft lobby and do not ready there. Leave with forge_disconnect, then join your table with forge_connect at 127.0.0.1 port $($gamePort + 9 + $t) under the same name. Your pool comes with you. Build your deck there with forge_draft_deck, ready up and end your turn. Do this in the turn the pool arrives in. $stay Play each match to its end and do not concede."
+            [void](Start-Seat "Haiku $n" $task $extra $logs $stamp $forge)
+            Start-Sleep 3
+        }
+        Say "`nLeave this window open while you play. Close it when you are both done.`nLogs: $logs\$stamp-*"
+        Wait-Game $server
+    } elseif ($game.haiku) {
+        $task = "Join the Forge lobby at 127.0.0.1:$gamePort as Haiku and ready up. The host runs a draft there"
+        $task += if ($variant) { ": $variant, from the cube $($game.cube). $rules" } else { '.' }
+        $task += ' The other player is a person, who may join after you and may take a while on a pick or a turn, so end your turn and wait for the next event. Draft, build your deck from the pool, ready again, and play the match to its end. Do not concede.'
+        $extra = if ($CheckOnly) { @('--stop-on', 'kind=game_over', '--stop-count', '0') } else { @('--stop-on', 'kind=game_over', '--max-turns', '600', '--finish', 'The match is over. Say good game in chat, then leave the lobby with forge_disconnect.') }
+        $seat = Start-Seat 'Haiku' $task $extra $logs $stamp $forge
+        Say "`nHaiku is taking its seat. You can join before or after it. Leave this window open while you play.`nLogs: $logs\$stamp-*"
+        if ($CheckOnly) { $seat.WaitForExit() } else { Wait-Game $seat }
+        if ($CheckOnly) {
+            $out = Get-Content -LiteralPath (Join-Path $logs "$stamp-haiku.log") -Raw -ErrorAction SilentlyContinue
+            if ($seat.ExitCode) { Get-Content (Join-Path $logs "$stamp-haiku.err.log") -Tail 15; throw "The Haiku seat check failed with exit code $($seat.ExitCode)." }
+            # The Haiku copilot's chat reads the watched seat's view. /view asks no model.
+            $env:FORGE_COPILOT_SESSION = $copilotSession
+            $ErrorActionPreference = 'Continue'
+            $chat = ('/view' | & node.exe (Join-Path $pkg 'dist\index.js') copilot-chat 2>&1 | Out-String)
+            $ErrorActionPreference = 'Stop'
+            if ($chat -notmatch 'Copilot > Tester is in no draft or game') { Say $chat; throw 'The copilot chat check failed.' }
+            Say "Check passed: the host was ready, the Haiku seat started and stopped before any model call, and the copilot chat read the view.`n$out" 'Green'
+        } else { Say "`nHaiku has left. The host stops now." }
+    } else {
+        Say "`nLeave this window open while you play. Close it to stop the host.`nLog: $hostLog"
+        Wait-Game $server
+        Say "`nThe host has ended."
+    }
+} catch {
+    Say "`n$($_.Exception.Message)" 'Yellow'
+    $exitCode = 1
+} finally {
+    $env:ANTHROPIC_API_KEY = $null
+    $env:FORGE_COPILOT_SESSION = $null
+    foreach ($p in $started) { if (-not $p.HasExited) { & taskkill.exe /T /F /PID $p.Id 2>&1 | Out-Null } }
+}
+exit $exitCode
