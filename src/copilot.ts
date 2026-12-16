@@ -149,7 +149,7 @@ export async function watchSeat(access: CopilotAccess, memory: SeatMemory, opts:
   // A seat taken during the wait gets no view either.
   if (waited) await opts.check?.();
   if (body.watching !== true) {
-    // Before the seat's game: its draft, its draft at a web page, or its pool and deck. A host before 0.1.13 has no stage.
+    // Before the seat's game: its draft, its draft at a web page, or its pool and deck. A host before 0.1.12-rc.3 has no stage.
     if (typeof body.stage === "string") return { ...body, seat: access.seat, watching: false };
     const why = typeof body.reason === "string" ? body.reason : `${access.seat} is in no draft or game now. The view starts when the event or a game with that seat starts.`;
     return { seat: access.seat, watching: false, message: why };
