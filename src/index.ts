@@ -3,6 +3,9 @@
 const transportName = process.argv[2] ?? "stdio";
 
 switch (transportName) {
+  case "copilot":
+    await import("./transports/copilot.js");
+    break;
   case "stdio":
     await import("./transports/stdio.js");
     break;
@@ -11,6 +14,6 @@ switch (transportName) {
     await import("./transports/streamableHttp.js");
     break;
   default:
-    console.error(`Unknown transport: ${transportName}. Use stdio or streamableHttp.`);
+    console.error(`Unknown transport: ${transportName}. Use stdio, streamableHttp or copilot.`);
     process.exit(1);
 }

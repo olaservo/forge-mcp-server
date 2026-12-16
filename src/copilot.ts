@@ -131,6 +131,11 @@ export async function copilotView(host: LobbyHost, bridge: Bridge, opts: Copilot
     return { watching: false, message: "This server's host has no copilot. Start one with forge_host and `copilot` set to the lobby name of the seat to watch." };
   }
   await refuseSeated(host, bridge);
+  return watchSeat(access, memoryFor(host, access), { ...opts, check: () => refuseSeated(host, bridge) });
+}
+
+/** A seat's view from a host's copilot port, with the memory that shortens what was already said. */
+export async function watchSeat(access: CopilotAccess, memory: SeatMemory, opts: CopilotViewOptions & { check?: () => Promise<void> } = {}): Promise<Json> {
   const fetchImpl = opts.fetch ?? fetch;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const deadline = Date.now() + (opts.timeout ?? 0) * 1000;
@@ -142,13 +147,15 @@ export async function copilotView(host: LobbyHost, bridge: Bridge, opts: Copilot
     waited = true;
   }
   // A seat taken during the wait gets no view either.
-  if (waited) await refuseSeated(host, bridge);
+  if (waited) await opts.check?.();
   if (body.watching !== true) {
-    const why = typeof body.reason === "string" ? body.reason : `${access.seat} is in no game now. The view starts when a game with that seat starts.`;
+    // Before the seat's game: its draft, its draft at a web page, or its pool and deck. A host before 0.1.13 has no stage.
+    if (typeof body.stage === "string") return { ...body, seat: access.seat, watching: false };
+    const why = typeof body.reason === "string" ? body.reason : `${access.seat} is in no draft or game now. The view starts when the event or a game with that seat starts.`;
     return { seat: access.seat, watching: false, message: why };
   }
-  const view = await memoryFor(host, access).view(logOf(body), asGame(body), { commit: true, board: true });
-  const out: Json = { seat: access.seat, watching: true, revision: body.revision, ...view };
+  const view = await memory.view(logOf(body), asGame(body), { commit: true, board: true });
+  const out: Json = { seat: access.seat, watching: true, stage: "match", revision: body.revision, ...view };
   if (opts.since !== undefined && body.revision === opts.since) out.unchanged = true;
   if (body.waiting === true) out.waiting = true;
   for (const key of ["dialog", "lastAnswer", "lastReveal"]) if (body[key] !== null && body[key] !== undefined) out[key] = body[key];

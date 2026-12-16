@@ -171,7 +171,7 @@ describe("forge_copilot_view", () => {
     const { host } = copilotHost();
     await host.start(settings);
     const idle = await copilotView(host, unseated, { fetch: copilotPort(host, [{ seat: "Johnny", watching: false }]).fetch });
-    expect(idle).toEqual({ seat: "Johnny", watching: false, message: "Johnny is in no game now. The view starts when a game with that seat starts." });
+    expect(idle).toEqual({ seat: "Johnny", watching: false, message: "Johnny is in no draft or game now. The view starts when the event or a game with that seat starts." });
     const refusing: typeof fetch = async () => new Response("{}", { status: 401 });
     await expect(copilotView(host, unseated, { fetch: refusing })).rejects.toThrow("answered 401");
     const none = await copilotView(fakeHost().host, unseated);

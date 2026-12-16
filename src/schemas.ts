@@ -488,6 +488,8 @@ export const CopilotView = View.extend({
   seat: str,
   /** False while the watched seat is in no game. */
   watching: bool,
+  /** Where the seat is: `draft`, `table`, `deck` or `match`. Missing outside an event and a game. */
+  stage: str,
   /** Goes up each time what the seat is shown changes. */
   revision: num,
   /** With `since`: nothing changed before the timeout. */
