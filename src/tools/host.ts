@@ -32,10 +32,10 @@ export function registerHostTools(tool: RegisterTool, host: LobbyHost, decks: De
         port: z.number().int().min(1024).max(65535).default(36743).describe("Forge's default is 36743, which a Forge client offers when joining"),
         seats: z.number().int().min(2).max(8).default(2).describe("Number of players, your own seat and the AI seats included"),
         limited: z.boolean().default(false).describe("Limited lobby, for 40-card decks"),
-        games: z.literal([1, 3, 5]).default(1).describe("Games per match: 1, or the best of 3 or 5, which needs forge-agent-bridge 0.1.11"),
-        ai: z.number().int().min(0).max(7).default(0).describe("Seats played by Forge's AI, fewer than `seats`. In a Limited lobby only with `event`. Needs forge-agent-bridge 0.1.11"),
+        games: z.literal([1, 3, 5]).default(1).describe("Games per match: 1, or the best of 3 or 5"),
+        ai: z.number().int().min(0).max(7).default(0).describe("Seats played by Forge's AI, fewer than `seats`. In a Limited lobby only with `event`"),
         aiDecks: z.array(z.string()).default([]).describe("A deck id from forge_decks for each AI seat, in order. An AI seat with none plays a precon picked at random"),
-        copilot: z.string().min(1).optional().describe("The lobby name of a seat to watch for forge_copilot_view, a human player you advise. Needs forge-agent-bridge 0.1.11"),
+        copilot: z.string().min(1).optional().describe("The lobby name of a seat to watch for forge_copilot_view, a human player you advise"),
         event: z
           .object({
             format: z.enum(["draft", "sealed"]),
@@ -52,8 +52,8 @@ export function registerHostTools(tool: RegisterTool, host: LobbyHost, decks: De
             grace: z.number().int().min(0).max(3600).optional().describe("Seconds a player who lost the connection has to come back before the host picks for them. Default 120"),
           })
           .optional()
-          .describe("A draft or sealed event before the matches, in a Limited lobby. `ai` seats take part and play the deck they build. Needs forge-agent-bridge 0.1.12"),
-        tables: z.number().int().min(0).max(4).default(0).describe("With `event`: lobbies for two players to open for the matches after it, on ports from `port` plus 10. 4 seats a pod of 8. Needs forge-agent-bridge 0.1.12-rc.2"),
+          .describe("A draft or sealed event before the matches, in a Limited lobby. `ai` seats take part and play the deck they build"),
+        tables: z.number().int().min(0).max(4).default(0).describe("With `event`: lobbies for two players to open for the matches after it, on ports from `port` plus 10. 4 seats a pod of 8"),
       }),
       outputSchema: out.Host,
       annotations: acting,

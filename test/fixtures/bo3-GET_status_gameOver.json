@@ -1,5 +1,9 @@
 {
   "revision": 19,
+  "build": {
+    "bridge": "dev",
+    "forge": "2.0.17-SNAPSHOT-12.21"
+  },
   "connection": {
     "connected": true,
     "host": "127.0.0.1",

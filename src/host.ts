@@ -11,17 +11,17 @@ export interface HostSettings {
   port: number;
   seats: number;
   limited: boolean;
-  /** Games per match: 1, 3 or 5. More than 1 needs forge-agent-bridge 0.1.11. */
+  /** Games per match: 1, 3 or 5. */
   games: number;
-  /** Seats played by Forge's AI. Needs forge-agent-bridge 0.1.11. */
+  /** Seats played by Forge's AI. */
   ai?: number;
   /** A deck file for each AI seat in slot order. An AI seat with none gets a precon the host picks. */
   aiDecks?: string[];
-  /** The lobby name of a seat the host watches for an advising agent. Needs forge-agent-bridge 0.1.11. */
+  /** The lobby name of a seat the host watches for an advising agent. */
   copilot?: string;
-  /** A draft or sealed event the host runs before the matches. Needs forge-agent-bridge 0.1.12. */
+  /** A draft or sealed event the host runs before the matches. */
   event?: EventSettings;
-  /** With `event`: more lobbies for two players, for the matches after it. Needs forge-agent-bridge 0.1.12-rc.2. */
+  /** With `event`: more lobbies for two players, for the matches after it. */
   tables?: number;
 }
 
@@ -93,7 +93,7 @@ export interface HostState extends Partial<Omit<HostSettings, "aiDecks" | "event
 export interface LobbyHostOptions {
   /** Path to the Forge desktop jar-with-dependencies. Default: FORGE_JAR, or the one in FORGE_HOME. */
   jar?: string;
-  /** Path to the forge-agent-bridge jar, 0.1.7 or later. Default: FORGE_BRIDGE_JAR, or the one bundled with this package. */
+  /** Path to the forge-agent-bridge jar, `MIN_BRIDGE` or later. Default: FORGE_BRIDGE_JAR, or the one bundled with this package. */
   bridgeJar?: string;
   /** Working directory, the folder that holds `res/`. Default: FORGE_HOME. */
   cwd?: string;
@@ -107,9 +107,23 @@ const READY = "MATCH_HOST_READY";
 const AI_SEAT = /^MATCH_HOST_AI slot=(\d+) name=(.*?) deck=(.*?)\r?$/gm;
 const EVENT = /^MATCH_HOST_EVENT format=(\w+) id=(\S+)(?: pod=(\d+) timer=(\d+))?(?: variant=(\S+))? product=(.*?)\r?$/m;
 
-/** What to say when the bridge jar's host ran no two-player draft for the variant asked for. */
-function needsVariant(variant: string): string {
-  return `forge_host with the variant ${variant} needs a forge-agent-bridge that hosts two-player drafts, which is 0.1.12-rc.1 or later. The host was stopped.`;
+/** The oldest forge-agent-bridge whose MatchHost takes every argument forge_host sends. It is the first to name its version. */
+export const MIN_BRIDGE = "0.1.12-rc.4";
+
+/** Whether a bridge's version is `min` or later. `dev` is a bridge run from its classes. A release is later than its prereleases. */
+export function atLeast(version: string | undefined, min: string): boolean {
+  if (version === undefined) return false;
+  if (version === "dev") return true;
+  const parts = (v: string) => {
+    const [core, pre] = v.split("-");
+    return [...core.split(".").map(Number), pre === undefined ? Infinity : Number(/\d+$/.exec(pre)?.[0] ?? 0)];
+  };
+  const a = parts(version);
+  const b = parts(min);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  }
+  return true;
 }
 
 /** The host's arguments for an event. */
@@ -306,25 +320,10 @@ export class LobbyHost {
         ready = true;
         // The watched seat's name ends the line and is the player's own text, so the fields are read before it.
         const line = whole.split(" copilot=")[0];
-        // A MatchHost before 0.1.11 ignores --games and does not name the games in this line.
-        if (settings.games !== 1 && !line.includes(` games=${settings.games}`)) {
-          return fail(`forge_host with games ${settings.games} needs forge-agent-bridge 0.1.11 or later. The host was stopped.`);
-        }
-        // A MatchHost before 0.1.11 ignores --ai too, and every slot of its lobby is open.
-        if (settings.ai && !new RegExp(` ai=${settings.ai}\\b`).test(line)) {
-          return fail(`forge_host with ai ${settings.ai} needs forge-agent-bridge 0.1.11 or later. The host was stopped.`);
-        }
-        // A MatchHost before 0.1.11 ignores --copilot and names no copilot port in this line.
-        if (access && !line.includes(` copilotPort=${copilotPort}`)) {
-          return fail("forge_host with copilot needs forge-agent-bridge 0.1.11 or later. The host was stopped.");
-        }
-        // A MatchHost before 0.1.12 ignores the event's arguments and opens a plain Limited lobby.
-        if (settings.event && !line.includes(` event=${settings.event.format}`)) {
-          return fail(settings.event.variant !== undefined ? needsVariant(settings.event.variant) : "forge_host with an event needs forge-agent-bridge 0.1.12 or later. The host was stopped.");
-        }
-        // A MatchHost that does not know --tables ignores it and names none in this line.
-        if (settings.tables && !new RegExp(` tables=${settings.tables}\\b`).test(line)) {
-          return fail("forge_host with tables needs forge-agent-bridge 0.1.12-rc.2 or later. The host was stopped.");
+        // The line names the bridge's version from 0.1.12-rc.4. An older MatchHost ignores arguments it does not know.
+        const version = / bridge=(\S+)/.exec(line)?.[1];
+        if (!atLeast(version, MIN_BRIDGE)) {
+          return fail(`forge_host needs forge-agent-bridge ${MIN_BRIDGE} or later, and the bridge jar is ${version ?? "older"}. The host was stopped.`);
         }
         if (settings.ai) {
           this.aiSeats = [...output.matchAll(AI_SEAT)].map((m) => ({ slot: Number(m[1]), name: m[2], deck: m[3] }));
@@ -335,10 +334,6 @@ export class LobbyHost {
             format: settings.event.format,
             ...(m && { id: m[2], ...(m[3] !== undefined && { pod: Number(m[3]), timer: Number(m[4]) }), ...(m[5] !== undefined && { variant: m[5] }), product: m[6] }),
           };
-          // A MatchHost that does not know --variant ignores it and runs a booster draft from the cube.
-          if (settings.event.variant !== undefined && this.event.variant !== settings.event.variant) {
-            return fail(needsVariant(settings.event.variant));
-          }
         }
         clearTimeout(timer);
         resolve(this.state());
@@ -353,7 +348,7 @@ export class LobbyHost {
       child.on("error", (e) => fail(`The Forge host could not be started: ${e.message}`));
       child.on("exit", (code) => {
         if (this.child !== child) return;
-        const missing = errors.includes("ClassNotFoundException") ? " The bridge jar has no MatchHost; it needs forge-agent-bridge 0.1.7 or later." : "";
+        const missing = errors.includes("ClassNotFoundException") ? ` The bridge jar has no MatchHost; forge_host needs forge-agent-bridge ${MIN_BRIDGE} or later.` : "";
         const inUse = errors.includes("BindException") ? ` Port ${settings.port} is in use.` : "";
         // The host says why it refuses its arguments, an AI deck it cannot find among them.
         const said = code === 2 ? (/\[match-host\] (.*?)\s*$/.exec(errors)?.[1] ?? "") : "";

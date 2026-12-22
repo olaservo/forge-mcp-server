@@ -149,12 +149,14 @@ describe("a status", () => {
   });
 
   it("names the bridge's version and Forge build in forge_status only", async () => {
-    const build = { bridge: "0.1.13", forge: "2.0.17-SNAPSHOT-12.18" };
+    const build = { bridge: "0.1.12-rc.4", forge: "2.0.17-SNAPSHOT-12.18" };
     const { bridge } = fakeBridge({ "GET /status": { revision: 1, build } });
     const status = await seatStatus(bridge);
-    expect(status.bridge).toEqual({ url: "http://bridge.test", startup: "already-running", version: "0.1.13", forge: "2.0.17-SNAPSHOT-12.18" });
+    expect(status.bridge).toEqual({ url: "http://bridge.test", startup: "already-running", version: "0.1.12-rc.4", forge: "2.0.17-SNAPSHOT-12.18" });
     expect(status).not.toHaveProperty("build");
     expect(withoutIdleDraft({ revision: 1, build })).toEqual({ revision: 1 });
+    const old = await seatStatus(fakeBridge({ "GET /status": { revision: 1 } }).bridge);
+    expect((old.bridge as { outdated?: string }).outdated).toContain("needs forge-agent-bridge");
   });
 });
 
