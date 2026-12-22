@@ -12,6 +12,8 @@ A Windows launcher in `launcher/` that hosts a Forge draft on a PC, or sends a H
 powershell -ExecutionPolicy Bypass -File launcher\move.ps1 -PinRoot \\server\share\forge -Server 0.7.0-rc.5
 ```
 
+The launcher's third choice, "Move every PC to today's Forge build", runs it with `-Server auto`: npm's `latest`, or its `next`, whichever bundles a bridge for the build. When the pin is behind Forge's daily, the launcher says so at start. Forge on Android offers each daily as an update in the app, so move the pin and press Update Now on the phone on the same day.
+
 It takes the newest daily snapshot by default, a release with `-Release forge-2.0.17`, or a build already in the folder with `-Build`. It checks each download against the sha256 GitHub publishes, checks that the server's bridge is built for that Forge, installs both on the PC it runs on, and writes `pin.json` last. Forge's network play fails when a class it sends differs between builds, so every player should be on the pinned build.
 
 ## Starting it

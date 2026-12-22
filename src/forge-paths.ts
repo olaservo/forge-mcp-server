@@ -37,17 +37,21 @@ export function bridgeJar(env: NodeJS.ProcessEnv = process.env, bundled = BUNDLE
 /**
  * Why the two jars do not go together, or undefined when they do or the names do not say.
  * A bridge jar is built against one Forge version and named `forge-agent-bridge-<version>-forge-<forge version>.jar`.
+ * A snapshot of a version and its release go together. `FORGE_ALLOW_VERSION_MISMATCH=1` lets any pair through.
  */
-export function versionMismatch(forge: string, bridge: string): string | undefined {
+export function versionMismatch(forge: string, bridge: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
   const forgeVersion = DESKTOP_JAR.exec(basename(forge))?.[1];
   const bridgeForge = /-forge-(.+)\.jar$/.exec(basename(bridge))?.[1];
-  if (!forgeVersion || !bridgeForge || forgeVersion === bridgeForge) return undefined;
+  const release = (version: string) => version.replace(/-SNAPSHOT.*$/, "");
+  if (!forgeVersion || !bridgeForge || release(forgeVersion) === release(bridgeForge)) return undefined;
+  if (env.FORGE_ALLOW_VERSION_MISMATCH === "1") return undefined;
   // Forge has no release for a snapshot. It keeps the newest one under a tag of its own.
   const tag = bridgeForge.endsWith("-SNAPSHOT") ? "daily-snapshots" : `forge-${bridgeForge}`;
   return (
     `The Forge jar is version ${forgeVersion} and the bridge jar is built for Forge ${bridgeForge}. ` +
     `Install Forge ${bridgeForge} (https://github.com/Card-Forge/forge/releases/tag/${tag}), ` +
-    `or set FORGE_BRIDGE_JAR to a bridge built for ${forgeVersion} (https://github.com/olaservo/forge-agent-bridge/releases).`
+    `or set FORGE_BRIDGE_JAR to a bridge built for ${forgeVersion} (https://github.com/olaservo/forge-agent-bridge/releases). ` +
+    `FORGE_ALLOW_VERSION_MISMATCH=1 starts it anyway.`
   );
 }
 

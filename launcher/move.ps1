@@ -3,6 +3,7 @@
 #   move.ps1 -PinRoot <shared folder> -Release forge-2.0.17  a Forge release
 #   move.ps1 -PinRoot <shared folder> -Build <build>        a build already in the shared folder, to go back to it
 #   -Server <version>                                       another forge-mcp-server version. Without it the pin keeps its own.
+#   -Server auto                                            npm's latest, or its next, whichever has a bridge for the build
 # It downloads the installer and the Android app, checks them against GitHub's sha256, copies them to <shared folder>\<build>,
 # installs the build and the server on this PC, and changes pin.json last. A build that fails any step leaves the pin as it was.
 param(
@@ -64,13 +65,23 @@ $installerPin = Asset '^forge-installer-.*\.tar\.bz2$'
 if (-not $installerPin) { throw "No installer in $folder" }
 $apkPin = Asset '^forge-android-.*\.apk$'
 
-# The bridge the server bundles has to be built for this Forge version.
-$ErrorActionPreference = 'Continue'
-$view = (& npm.cmd view "@olaservo/forge-mcp-server@$Server" forgeAgentBridge --json 2>$null | Out-String)
-$code = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
-if ($code -or -not $view.Trim()) { throw "npm has no forge-mcp-server $Server." }
-$bridge = $view | ConvertFrom-Json
-if (-not $Build.StartsWith($bridge.forge)) { throw "forge-mcp-server $Server bundles a bridge built for Forge $($bridge.forge), not $Build." }
+# The bridge the server bundles has to be built for this Forge version. A snapshot of a version and its release go together.
+function Npm-View([string]$spec, [string]$field) {
+    $ErrorActionPreference = 'Continue'
+    $view = (& npm.cmd view $spec $field --json 2>$null | Out-String)
+    $code = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
+    if ($code -or -not $view.Trim()) { return $null }
+    return $view | ConvertFrom-Json
+}
+function Fits($bridge) { $bridge -and ($bridge.forge -replace '-SNAPSHOT.*$', '') -eq ($Build -replace '-SNAPSHOT.*$', '') }
+if ($Server -eq 'auto') {
+    $tags = Npm-View '@olaservo/forge-mcp-server' 'dist-tags'
+    $Server = @('latest', 'next' | ForEach-Object { $tags.$_ } | Where-Object { $_ -and (Fits (Npm-View "@olaservo/forge-mcp-server@$_" 'forgeAgentBridge')) })[0]
+    if (-not $Server) { if ($old) { $Server = $old.server } else { throw "npm has no forge-mcp-server with a bridge for Forge $Build." } }
+}
+$bridge = Npm-View "@olaservo/forge-mcp-server@$Server" 'forgeAgentBridge'
+if (-not $bridge) { throw "npm has no forge-mcp-server $Server." }
+if (-not (Fits $bridge)) { throw "forge-mcp-server $Server bundles a bridge built for Forge $($bridge.forge), not $Build." }
 
 $fastAgent = if ($old -and $old.fastAgent) { $old.fastAgent } else {
     [ordered]@{ version = '0.10.82'; eventLoop = [ordered]@{ commit = 'ccff3c43d6517177d13a8bfa9496abc8c0088fa2'; sha256 = '661b4283fffae0444d6c37ef3814b608d433afb9c482614bc168f74eb6135ec2' } }
@@ -107,6 +118,6 @@ Write-Host ''
 if ($old) { Write-Host "Moved from Forge $($old.forge) and forge-mcp-server $($old.server)." }
 Write-Host "pin.json now names Forge $Build and forge-mcp-server $Server, installed here in $forge." -ForegroundColor Green
 if ($apkPin) {
-    Write-Host "Phone or tablet: install $(Join-Path $folder $apkPin.name), or press Update Now in Forge if the daily it offers is $Build."
+    Write-Host "Phone or tablet: press Update Now when Forge offers $Build. The app is also in $(Join-Path $folder $apkPin.name)."
     Write-Host 'Android will not install an older daily over a newer one without uninstalling Forge first.'
 }

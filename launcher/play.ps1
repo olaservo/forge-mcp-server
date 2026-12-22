@@ -121,11 +121,13 @@ function Ask-Game($last, [string]$forge) {
     if ($last) { Say "  Enter  Same as last time: $(Describe $last)" }
     Say '      1  Host a game here'
     Say '      2  Send Haiku to a game hosted on another PC'
+    if ($canMove) { Say "      3  Move every PC to today's Forge build$(if ($daily) { ", $daily" })" }
     while ($true) {
         $answer = (Read-Host "`nWhich one?").Trim()
         if (-not $answer -and $last) { return $game }
-        if ($answer -in '1', '2') { break }
+        if ($answer -in '1', '2' -or ($answer -eq '3' -and $canMove)) { break }
     }
+    if ($answer -eq '3') { $game.mode = 'move'; return $game }
     if ($answer -eq '2') {
         $game.mode = 'join'
         do {
@@ -261,13 +263,37 @@ try {
     if (-not $ourCubes.Count) { $ourCubes = @(Get-ChildItem -LiteralPath (Join-Path $forge 'res\draft') -Filter *.draft | ForEach-Object { $_.BaseName } | Sort-Object | Select-Object -First 1) }
     if (-not $ourCubes.Count) { throw "No cubes in $forge\res\draft" }
     Say "`nForge $($pin.forge), forge-mcp-server $($package.version)." 'Cyan'
-    Say 'Every player needs this Forge build. On a phone or tablet, press Update Later when Forge offers an update.'
+    # Forge's newest daily, which a phone that updated today is on.
+    $canMove = -not $CheckOnly -and $PinRoot -and -not $pin.offline -and $pin.forge -match '-SNAPSHOT-'
+    $daily = ''
+    if ($canMove) {
+        try {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            # GitHub serves the file as bytes.
+            $content = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 'https://github.com/Card-Forge/forge/releases/download/daily-snapshots/version.txt').Content
+            $daily = $(if ($content -is [byte[]]) { [Text.Encoding]::ASCII.GetString($content) } else { [string]$content }).Trim()
+            if ($daily -notmatch '^[0-9.]+-SNAPSHOT-[0-9.]+$') { $daily = '' }
+        } catch { $daily = '' }
+    }
+    if ($daily -and $daily -ne $pin.forge) {
+        Say "Forge's daily is now $daily. A phone or tablet that took today's update is on it. Every player needs the same build, so choose 3 to move every PC to it." 'Yellow'
+    } else {
+        Say 'Every player needs this Forge build. A phone or tablet gets it with Update Now on the day the pin moves. After that, press Update Later.'
+    }
     if ($CheckOnly) {
         $game = New-Object PSObject -Property @{ mode = 'host'; format = '1-2-1'; cube = $ourCubes[0]; haiku = $true; copilot = 'Tester'; openForge = $false }
         $Port = 36753
         $copilotSession = Join-Path $GameDir 'check-copilot.json'
     } else {
         $game = Ask-Game $settings.last $forge
+        if ($game.mode -eq 'move') {
+            $ErrorActionPreference = 'Continue'
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'move.ps1') -PinRoot $PinRoot -Server auto -GameDir $GameDir
+            $code = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
+            if ($code) { throw 'The pin was not moved.' }
+            Say "`nStart Forge game again to play on the new build. Other PCs get it the next time they start." 'Green'
+            return
+        }
         Set-Setting $settings 'last' $game
         Save-Settings $settings
     }
