@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forge game</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.45 system-ui, sans-serif; max-width: 46rem; margin: 1.5rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.4rem; margin-bottom: 0; }
+  h2 { font-size: 1.05rem; margin: 0 0 .5rem; }
+  section { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 8px; padding: .9rem 1rem; margin: 1rem 0; }
+  button { font: inherit; padding: .5rem .9rem; border-radius: 6px; border: 1px solid color-mix(in srgb, currentColor 40%, transparent); background: color-mix(in srgb, currentColor 8%, transparent); color: inherit; cursor: pointer; }
+  button.main { background: #2563eb; border-color: #2563eb; color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  input[type=text], input[type=number], select { font: inherit; padding: .3rem .4rem; }
+  label { display: block; margin: .15rem 0; }
+  .group { margin: .6rem 0 .2rem; opacity: .75; font-size: .9rem; }
+  .summary { opacity: .75; font-size: .9rem; margin-left: .4rem; }
+  .row { margin: .6rem 0; }
+  .note { opacity: .8; font-size: .9rem; }
+  .warn { color: #b45309; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: .5rem 0 0; font: 14px/1.4 ui-monospace, Consolas, monospace; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<h1>Forge game</h1>
+<p class="note" id="versions"></p>
+
+<div id="choose" hidden>
+  <section>
+    <h2>1. Every player on the same Forge build</h2>
+    <p id="build"></p>
+    <p class="row" id="moveRow" hidden><button id="move">Move every PC to today's build</button> <span class="note">The launcher window shows the move and may ask a question there.</span></p>
+  </section>
+
+  <section>
+    <h2>2. Host a game on this PC</h2>
+    <div id="formats"></div>
+    <div class="row"><label>Cube <select id="cube"></select></label>
+      <label>or the name of another cube in Forge <input type="text" id="otherCube" size="28"></label></div>
+    <div class="row">
+      <label id="haikuRow"><input type="checkbox" id="haiku"> Haiku plays the other seat</label>
+      <label><input type="checkbox" id="openForge"> Open Forge on this PC to play here too</label>
+      <label>Copilot for the player named <input type="text" id="copilot" size="16" maxlength="40" placeholder="none"></label>
+      <label>Copilot is <select id="copilotKind"><option value="codex">Codex on this PC</option><option value="haiku">Haiku in the launcher window, paid per question</option></select></label>
+    </div>
+    <p class="row"><button class="main" id="host">Host this game</button></p>
+  </section>
+
+  <section>
+    <h2>Or send Haiku to a game hosted on another PC</h2>
+    <div class="row"><label>Address of the host <input type="text" id="address" size="20"></label>
+      <label>Port <input type="number" id="port" min="1" max="65535"></label></div>
+    <p class="row"><button id="join">Send Haiku there</button></p>
+  </section>
+</div>
+
+<section id="run" hidden>
+  <h2 id="phase"></h2>
+  <p class="row"><button id="stop">Stop</button></p>
+</section>
+
+<section id="logBox" hidden>
+  <h2>From the launcher window</h2>
+  <pre id="log"></pre>
+</section>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const PHASES = {
+  starting: "Starting. Loading cards takes about 40 seconds.",
+  ready: "Ready. Join with the address below.",
+  moving: "Moving to today's build. Look at the launcher window.",
+  ended: "Ended. Start Forge game again for another one.",
+  failed: "Stopped with a problem. The last lines below say what.",
+  closed: "The launcher window has closed. Start Forge game again.",
+};
+let built = false;
+let misses = 0;
+
+function build(info) {
+  built = true;
+  $("versions").textContent = `Forge ${info.forge}, forge-mcp-server ${info.server}.`;
+  const moved = info.daily && info.daily !== info.forge;
+  $("build").textContent = moved
+    ? `This PC is on ${info.forge}. Forge's daily is now ${info.daily}, and a phone or tablet that took today's update is on it. Move the PCs before you host.`
+    : `This PC is on ${info.forge}. A phone or tablet gets it with Update Now on the day the PCs move. After that, press Update Later.`;
+  $("build").className = moved ? "warn" : "";
+  $("moveRow").hidden = !info.canMove;
+  let group = "";
+  for (const f of info.formats) {
+    if (f.group !== group) {
+      group = f.group;
+      const g = document.createElement("div");
+      g.className = "group";
+      g.textContent = group;
+      $("formats").append(g);
+    }
+    const label = document.createElement("label");
+    const radio = document.createElement("input");
+    radio.type = "radio"; radio.name = "format"; radio.value = f.id; radio.checked = f.id === info.game.format;
+    radio.addEventListener("change", showHaiku);
+    const summary = document.createElement("span");
+    summary.className = "summary"; summary.textContent = f.summary;
+    label.append(radio, ` ${f.id}`, summary);
+    $("formats").append(label);
+  }
+  for (const c of info.cubes) $("cube").append(new Option(c, c, false, c === info.game.cube));
+  $("haiku").checked = !!info.game.haiku;
+  $("openForge").checked = !!info.game.openForge;
+  $("copilot").value = info.game.copilot || "";
+  $("copilotKind").value = info.game.copilotKind === "haiku" ? "haiku" : "codex";
+  $("address").value = info.game.address || "";
+  $("port").value = info.game.port || 36743;
+  showHaiku();
+}
+
+function format() { return document.querySelector("input[name=format]:checked")?.value ?? ""; }
+// The pod of 8 with six agents always has Haiku.
+function showHaiku() { $("haikuRow").hidden = format() === "pod"; }
+
+async function send(what, body) {
+  for (const b of document.querySelectorAll("button")) b.disabled = true;
+  try { await fetch(what, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) }); } catch { /* the next poll says */ }
+  for (const b of document.querySelectorAll("button")) b.disabled = false;
+}
+
+$("host").addEventListener("click", () => send("start", {
+  mode: "host", format: format(), cube: $("otherCube").value.trim() || $("cube").value,
+  haiku: $("haiku").checked, openForge: $("openForge").checked,
+  copilot: $("copilot").value.trim(), copilotKind: $("copilotKind").value,
+}));
+$("join").addEventListener("click", () => send("start", { mode: "join", address: $("address").value.trim(), port: $("port").value }));
+$("move").addEventListener("click", () => send("start", { mode: "move" }));
+$("stop").addEventListener("click", () => send("stop"));
+
+function show(phase, log) {
+  $("choose").hidden = phase !== "choose";
+  $("run").hidden = phase === "choose";
+  $("phase").textContent = PHASES[phase] ?? phase;
+  $("stop").hidden = !(phase === "starting" || phase === "ready");
+  $("logBox").hidden = !log.length;
+  $("log").textContent = log.join("\n").trim();
+}
+
+let lastLog = [];
+async function poll() {
+  try {
+    const state = await (await fetch("state", { cache: "no-store" })).json();
+    misses = 0;
+    if (!built) build(state.info);
+    lastLog = state.log;
+    show(state.phase, state.log);
+  } catch {
+    if (++misses >= 3) { show("closed", lastLog); return; }
+  }
+  setTimeout(poll, 1000);
+}
+poll();
+</script>
+</body>
+</html>

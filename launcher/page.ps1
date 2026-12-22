@@ -1,0 +1,123 @@
+# The launcher's questions as a page in the browser. play.ps1 loads this and calls Ask-GamePage in place of Ask-Game.
+# The page is served on 127.0.0.1 only, under a path with a random token, so another site's page cannot post to it.
+# A second thread answers the browser. The launcher's own thread goes on as it does after the typed questions.
+
+$web = $null
+
+function Start-Page([string]$infoJson) {
+    $probe = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 0
+    $probe.Start(); $port = $probe.LocalEndpoint.Port; $probe.Stop()
+    $bytes = New-Object byte[] 16
+    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    $token = -join ($bytes | ForEach-Object { $_.ToString('x2') })
+    $listener = New-Object Net.HttpListener
+    $listener.Prefixes.Add("http://127.0.0.1:$port/")
+    $listener.Start()
+    $script:web = [hashtable]::Synchronized(@{
+        token = $token; url = "http://127.0.0.1:$port/$token/"; listener = $listener
+        html = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'page.html'))
+        info = $infoJson; phase = 'choose'; choice = $null; started = $started
+        log = [Collections.ArrayList]::Synchronized((New-Object Collections.ArrayList))
+    })
+    $serve = {
+        param($web)
+        while ($web.listener.IsListening) {
+            try { $ctx = $web.listener.GetContext() } catch { break }
+            try {
+                $req = $ctx.Request; $status = 404; $type = 'text/plain; charset=utf-8'; $body = ''
+                $prefix = "/$($web.token)/"
+                if ($req.Url.AbsolutePath.StartsWith($prefix)) {
+                    $what = "$($req.HttpMethod) $($req.Url.AbsolutePath.Substring($prefix.Length))"
+                    if ($what -eq 'GET ') { $status = 200; $type = 'text/html; charset=utf-8'; $body = $web.html }
+                    elseif ($what -eq 'GET state') {
+                        $status = 200; $type = 'application/json; charset=utf-8'
+                        $log = ConvertTo-Json -InputObject ([string[]]$web.log.ToArray()) -Compress
+                        if (-not $log -or $log -notmatch '^\[') { $log = '[]' }
+                        $body = '{"phase":"' + $web.phase + '","log":' + $log + ',"info":' + $web.info + '}'
+                    }
+                    elseif ($what -eq 'POST start' -and $web.phase -eq 'choose' -and $req.ContentLength64 -lt 4096) {
+                        $web.choice = (New-Object IO.StreamReader $req.InputStream, ([Text.Encoding]::UTF8)).ReadToEnd()
+                        $status = 200
+                    }
+                    elseif ($what -eq 'POST stop') {
+                        # Before a game starts this ends the launcher. After, it stops what the launcher started, and the launcher ends by itself.
+                        if ($web.phase -eq 'choose') { $web.choice = '{"mode":"quit"}' }
+                        $web.stopped = $true
+                        foreach ($p in @($web.started.ToArray())) { if (-not $p.HasExited) { & taskkill.exe /T /F /PID $p.Id 2>&1 | Out-Null } }
+                        $status = 200
+                    }
+                }
+                $out = [Text.Encoding]::UTF8.GetBytes($body)
+                $ctx.Response.StatusCode = $status
+                $ctx.Response.ContentType = $type
+                $ctx.Response.Headers['Cache-Control'] = 'no-store'
+                $ctx.Response.OutputStream.Write($out, 0, $out.Length)
+            } catch { } finally { try { $ctx.Response.Close() } catch { } }
+        }
+    }
+    $ps = [PowerShell]::Create()
+    [void]$ps.AddScript($serve).AddArgument($script:web)
+    [void]$ps.BeginInvoke()
+}
+
+# Sets what the page shows as the launcher's step: choose, starting, ready, moving, ended or failed.
+function Set-PagePhase([string]$phase) { if ($web) { $web.phase = $phase } }
+
+function Stop-Page {
+    if (-not $web) { return }
+    # The browser asks once a second. Leave it time to read the last lines.
+    Start-Sleep 3
+    try { $web.listener.Stop() } catch { }
+}
+
+# One answer from the page as a game, or the reason it is not one.
+function Read-PageChoice([string]$json, $game, [string[]]$formats, [string]$forge) {
+    try { $c = $json | ConvertFrom-Json } catch { return 'The page sent something that is not JSON.' }
+    if ($c.mode -notin 'host', 'join', 'move', 'quit') { return 'The page named no choice.' }
+    $game.mode = [string]$c.mode
+    if ($c.mode -in 'move', 'quit') { return $game }
+    if ($c.mode -eq 'join') {
+        $address = ([string]$c.address).Trim(); $n = 0
+        if ($address -notmatch '^[\w.:\-]{1,253}$') { return 'Type the address of the host.' }
+        if (-not ([int]::TryParse([string]$c.port, [ref]$n) -and $n -ge 1 -and $n -le 65535)) { return 'The port is a number from 1 to 65535.' }
+        $game.address = $address; $game.port = $n
+        return $game
+    }
+    if ($formats -notcontains [string]$c.format) { return 'Choose what to draft.' }
+    $cube = ([string]$c.cube).Trim()
+    if ($cube -notmatch '^[^\\/:*?"<>|\x00-\x1f]{1,120}$' -or -not (Test-Path -LiteralPath (Join-Path $forge "res\draft\$cube.draft"))) { return "Forge has no cube named $cube." }
+    $copilot = ([string]$c.copilot).Trim()
+    if ($copilot -match '[\x00-\x1f]' -or $copilot.Length -gt 40) { return 'The copilot''s player name is too long.' }
+    $game.format = [string]$c.format; $game.cube = $cube
+    if ($game.format -ne 'pod') { $game.haiku = [bool]$c.haiku }
+    $game.copilot = $copilot
+    if ($c.copilotKind -in 'codex', 'haiku') { $game.copilotKind = [string]$c.copilotKind }
+    $game.openForge = [bool]$c.openForge
+    return $game
+}
+
+function Ask-GamePage($last, [string]$forge) {
+    $game = New-Object PSObject -Property @{ mode = 'host'; format = '1-2-1'; cube = $ourCubes[0]; haiku = $true; copilot = ''; copilotKind = 'codex'; openForge = $false; address = ''; port = $Port }
+    if ($last) { foreach ($p in $last.PSObject.Properties) { Set-Setting $game $p.Name $p.Value } }
+    $formats = @($PACKS) + @($TABLES) + 'booster', 'pod'
+    $list = @()
+    foreach ($f in $PACKS) { $list += @{ id = $f; group = 'For two players, drafted in Forge'; summary = (Get-Summary $f) } }
+    foreach ($f in $TABLES) { $list += @{ id = $f; group = 'For two players, drafted on a web page'; summary = (Get-Summary $f) } }
+    $list += @{ id = 'booster'; group = 'Booster draft in a pod of 8'; summary = 'Forge drafts the empty seats.' }
+    $list += @{ id = 'pod'; group = 'Booster draft in a pod of 8'; summary = 'Two people and six Haiku agents, then matches of two at tables.' }
+    $cubes = @($ourCubes)
+    if ($cubes -notcontains $game.cube) { $cubes += $game.cube }
+    $info = @{ forge = $pin.forge; server = $package.version; daily = $daily; canMove = [bool]$canMove; formats = $list; cubes = $cubes; game = $game; last = $(if ($last) { Describe $last } else { '' }) }
+    Start-Page (ConvertTo-Json -InputObject $info -Depth 5 -Compress)
+    # Not through Say: the page does not need to show its own address.
+    Write-Host "`nChoose on the page: $($web.url)"
+    Write-Host 'It is open in the browser. Leave this window open. Closing it stops the game.'
+    Start-Process $web.url
+    while ($true) {
+        while (-not $web.choice) { Start-Sleep -Milliseconds 200 }
+        $answer = Read-PageChoice $web.choice $game $formats $forge
+        if ($answer -isnot [string]) { $web.log.Clear(); return $answer }
+        Say $answer 'Yellow'
+        $web.choice = $null
+    }
+}

@@ -29,6 +29,8 @@ It asks what to play, and Enter repeats the last game:
 
 A copilot is Codex on the hosting PC with `forge-mcp-server copilot`, or Haiku in the launcher window with `forge-mcp-server copilot-chat`, which asks Haiku once per question. Both read `%USERPROFILE%\.forge-seat\copilot.json`, which the host writes, and both run on the hosting PC.
 
+`Forge game.cmd -Page`, the "Forge game page" shortcut, or P at the first question asks the same things on a page in the browser, with a button to host, one to send Haiku to another PC, and one to move every PC to today's build. Once the game starts the page shows what the launcher window says, such as the address to join, and has a Stop button. The game still runs in the launcher window: a question from the move, the Anthropic key and a Haiku copilot's chat are there, and closing it stops the game. `page.ps1` serves the page on 127.0.0.1 under an address with a random part, so another device cannot open it and another site's page cannot press its buttons.
+
 `Forge game.cmd -CheckOnly` hosts on port 36753 and starts a Haiku seat that loads its skill and subscribes to the events but sends no prompt, so no model is called.
 
 ## Settings
