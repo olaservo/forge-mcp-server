@@ -402,8 +402,11 @@ try {
     $server = Start-Process $java (($hostArgs | ForEach-Object { Quote $_ }) -join ' ') -WorkingDirectory $forge -NoNewWindow -PassThru -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err"
     [void]$started.Add($server)
     Say "`nStarting the host. Loading cards takes about 40 seconds. If Windows asks about Java, allow it on private networks."
+    $waited = 0
     while (-not (Select-String -LiteralPath $hostLog -Pattern '^MATCH_HOST_READY' -Quiet)) {
         if ($server.HasExited) { Get-Content "$hostLog.err", $hostLog -Tail 8; throw "The host stopped. Its log: $hostLog" }
+        # A bridge up to 0.1.12-rc.4 stays up with no ready line when the Forge build lacks something it calls.
+        if (++$waited -gt 300) { Get-Content "$hostLog.err", $hostLog -Tail 8; throw "The host is not ready after five minutes. Its log: $hostLog" }
         Start-Sleep 1
     }
     $lan = @(Get-LanAddresses)
