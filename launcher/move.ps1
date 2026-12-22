@@ -107,6 +107,6 @@ Write-Host ''
 if ($old) { Write-Host "Moved from Forge $($old.forge) and forge-mcp-server $($old.server)." }
 Write-Host "pin.json now names Forge $Build and forge-mcp-server $Server, installed here in $forge." -ForegroundColor Green
 if ($apkPin) {
-    Write-Host "Tablet: install $(Join-Path $folder $apkPin.name), or press Update Now in Forge if the daily it offers is $Build."
+    Write-Host "Phone or tablet: install $(Join-Path $folder $apkPin.name), or press Update Now in Forge if the daily it offers is $Build."
     Write-Host 'Android will not install an older daily over a newer one without uninstalling Forge first.'
 }

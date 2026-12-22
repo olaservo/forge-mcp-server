@@ -21,7 +21,7 @@ The first time on a PC, double-click `Forge game.cmd` in the pin folder. `bootst
 It asks what to play, and Enter repeats the last game:
 
 - Host a draft here: one of the two-player drafts, a booster draft in a pod of 8 with Forge drafting the empty seats, or a booster draft for two people and six Haiku seats followed by matches of two at tables. Then the cube, whether Haiku plays, and the lobby name of a player who wants a copilot.
-- Send Haiku to a game hosted on another PC, at an address.
+- Send Haiku to a game hosted on another PC, at an address and port.
 
 A copilot is Codex on the hosting PC with `forge-mcp-server copilot`, or Haiku in the launcher window with `forge-mcp-server copilot-chat`, which asks Haiku once per question. Both read `%USERPROFILE%\.forge-seat\copilot.json`, which the host writes, and both run on the hosting PC.
 

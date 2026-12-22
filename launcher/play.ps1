@@ -115,7 +115,7 @@ function Describe($game) {
 }
 
 function Ask-Game($last, [string]$forge) {
-    $game = New-Object PSObject -Property @{ mode = 'host'; format = '1-2-1'; cube = 'Best of Innistrad'; haiku = $true; copilot = ''; copilotKind = 'codex'; openForge = $false; address = ''; port = $Port }
+    $game = New-Object PSObject -Property @{ mode = 'host'; format = '1-2-1'; cube = $ourCubes[0]; haiku = $true; copilot = ''; copilotKind = 'codex'; openForge = $false; address = ''; port = $Port }
     if ($last) { foreach ($p in $last.PSObject.Properties) { Set-Setting $game $p.Name $p.Value } }
     Say ''
     if ($last) { Say "  Enter  Same as last time: $(Describe $last)" }
@@ -132,6 +132,12 @@ function Ask-Game($last, [string]$forge) {
             $a = (Read-Host "Address of the host$(if ($game.address) { " [$($game.address)]" })").Trim()
             if ($a) { $game.address = $a }
         } until ($game.address)
+        while ($true) {
+            $p = (Read-Host "Port [$($game.port)]").Trim()
+            $n = 0
+            if (-not $p) { break }
+            if ([int]::TryParse($p, [ref]$n) -and $n -ge 1 -and $n -le 65535) { $game.port = $n; break }
+        }
         return $game
     }
     $game.mode = 'host'
@@ -251,11 +257,13 @@ try {
         $ourCubes = @(Get-ChildItem -LiteralPath (Join-Path $PinRoot 'res\draft') -Filter *.draft | ForEach-Object { $_.BaseName } | Sort-Object)
         [IO.File]::WriteAllLines($saved, [string[]]$ourCubes)
     } elseif (Test-Path -LiteralPath $saved) { $ourCubes = @(Get-Content -LiteralPath $saved) }
-    if (-not $ourCubes.Count) { $ourCubes = @('Best of Innistrad') }
+    # With no cubes in the shared folder, the first one Forge ships with.
+    if (-not $ourCubes.Count) { $ourCubes = @(Get-ChildItem -LiteralPath (Join-Path $forge 'res\draft') -Filter *.draft | ForEach-Object { $_.BaseName } | Sort-Object | Select-Object -First 1) }
+    if (-not $ourCubes.Count) { throw "No cubes in $forge\res\draft" }
     Say "`nForge $($pin.forge), forge-mcp-server $($package.version)." 'Cyan'
-    Say 'Every player needs this Forge build. On the tablet, press Update Later when Forge offers an update.'
+    Say 'Every player needs this Forge build. On a phone or tablet, press Update Later when Forge offers an update.'
     if ($CheckOnly) {
-        $game = New-Object PSObject -Property @{ mode = 'host'; format = '1-2-1'; cube = 'Best of Innistrad'; haiku = $true; copilot = 'Tester'; openForge = $false }
+        $game = New-Object PSObject -Property @{ mode = 'host'; format = '1-2-1'; cube = $ourCubes[0]; haiku = $true; copilot = 'Tester'; openForge = $false }
         $Port = 36753
         $copilotSession = Join-Path $GameDir 'check-copilot.json'
     } else {
@@ -347,7 +355,11 @@ try {
             Say "  codex mcp add forge_copilot -- node $(Join-Path $GameDir 'server\current\node_modules\@olaservo\forge-mcp-server\dist\index.js') copilot"
         }
     }
-    if ($variant -and $TABLES -contains $variant) { Say 'The draft is on a web page. The lobby chat gives each player their own address.' }
+    if ($variant -and $TABLES -contains $variant) {
+        Say 'The draft is on a web page. The lobby chat gives each player their own address, which ends in a code.'
+        $ready = Select-String -LiteralPath $hostLog -Pattern '^MATCH_HOST_READY.* table=(\d+)' | Select-Object -First 1
+        if ($ready) { Say "On a phone, open http://$(if ($lan.Count) { $lan[0] } else { '127.0.0.1' }):$($ready.Matches[0].Groups[1].Value)/ in the browser and type the code there." }
+    }
     if ($game.openForge -and -not $CheckOnly) { Start-Process (Join-Path $forge 'forge.exe') -WorkingDirectory $forge }
 
     if ($game.format -eq 'pod') {
