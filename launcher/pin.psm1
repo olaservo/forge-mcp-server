@@ -49,6 +49,8 @@ function Install-Forge($pin, [string]$PinRoot, [string]$GameDir) {
     $dir = Join-Path $GameDir "forge\$($pin.forge)"
     if (-not (Test-Path -LiteralPath (Join-Path $dir 'unpacked.txt'))) {
         if ($pin.offline) { Stop-Here "Forge $($pin.forge) is not installed here, and the shared folder '$PinRoot' cannot be reached to install it." }
+        # What is left of a build that Remove-OldInstalls could not take away whole.
+        if (Test-Path -LiteralPath $dir) { cmd /c rmdir /s /q "$dir" | Out-Null }
         $tar = Join-Path $PinRoot "$($pin.forge)\$($pin.installer.name)"
         if (-not (Test-Path -LiteralPath $tar)) { Stop-Here "Missing $tar" }
         $download = Join-Path $GameDir 'download'
@@ -102,6 +104,33 @@ function Install-Server($pin, [string]$GameDir) {
     return $pkg
 }
 
+# Removes the Forge builds or server versions the launcher installed in $GameDir\$kind ('forge' or 'server'), except
+# the ones named in $keep and the newest of the others, which is the one to go back to. Returns the names it removed.
+function Remove-OldInstalls([string]$GameDir, [string]$kind, [string[]]$keep) {
+    $root = Join-Path $GameDir $kind
+    $marker = if ($kind -eq 'forge') { 'unpacked.txt' } else { 'node_modules\@olaservo\forge-mcp-server\package.json' }
+    if (-not (Test-Path -LiteralPath $root)) { return @() }
+    $others = @(Get-ChildItem -LiteralPath $root -Directory | Where-Object {
+        -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $keep -notcontains $_.Name -and (Test-Path -LiteralPath (Join-Path $_.FullName $marker))
+    } | Sort-Object CreationTime -Descending)
+    $removed = @()
+    foreach ($d in $others | Select-Object -Skip 1) {
+        # A Forge or a host that is running has its jar open. Leave that one alone.
+        $busy = $false
+        $jars = if ($kind -eq 'forge') { $d.FullName } else { Join-Path $d.FullName 'node_modules\@olaservo\forge-mcp-server\bridge' }
+        foreach ($jar in Get-ChildItem -LiteralPath $jars -Filter *.jar -ErrorAction SilentlyContinue) {
+            try { [IO.File]::Open($jar.FullName, 'Open', 'ReadWrite', 'None').Dispose() } catch { $busy = $true; break }
+        }
+        if ($busy) { continue }
+        # The marker goes first, so a folder that is only partly removed does not count as installed.
+        Remove-Item -LiteralPath (Join-Path $d.FullName $marker) -Force
+        # rmdir removes a junction inside the folder without touching what it points at.
+        cmd /c rmdir /s /q "$($d.FullName)" 2>&1 | Out-Null
+        $removed += $d.Name
+    }
+    return $removed
+}
+
 # fast-agent's event loop example at the pinned commit, checked against its sha256. It is not in the PyPI package.
 function Get-EventLoop($pin, [string]$GameDir) {
     $loop = $pin.fastAgent.eventLoop
@@ -115,4 +144,4 @@ function Get-EventLoop($pin, [string]$GameDir) {
     return $path
 }
 
-Export-ModuleMember -Function Get-Sha256, Read-Pin, Set-Junction, Install-Forge, Install-Server, Get-EventLoop
+Export-ModuleMember -Function Get-Sha256, Read-Pin, Set-Junction, Install-Forge, Install-Server, Remove-OldInstalls, Get-EventLoop

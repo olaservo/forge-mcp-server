@@ -1,0 +1,77 @@
+name: Forge daily
+
+# Forge replaces its daily snapshot around 18:30 UTC, and a phone that takes the update is on it. This hosts a draft on
+# each one with the released bridge jar that package.json names, and plays the first turns of the match. The bridge's
+# own snapshot workflow tests a bridge compiled that day, which a game does not use.
+on:
+  schedule:
+    - cron: '45 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-daily
+  cancel-in-progress: false
+
+env:
+  SNAPSHOT: https://github.com/Card-Forge/forge/releases/download/daily-snapshots
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      # Forge needs Java 17 or newer. Java 21 is supported until 2031-09-30.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Download the snapshot
+        id: download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(curl -fsSL "$SNAPSHOT/version.txt" | tr -d '\r\n')
+          [[ "$version" =~ ^[0-9.]+-SNAPSHOT-[0-9.]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          mkdir "$RUNNER_TEMP/forge"
+          gh api repos/Card-Forge/forge/releases/tags/daily-snapshots --jq '.assets[] | "\(.digest)  \(.name)" | ltrimstr("sha256:")' > "$RUNNER_TEMP/digests"
+          cd "$RUNNER_TEMP"
+          name="forge-installer-$version.tar.bz2"
+          curl -fsSL -o "$name" "$SNAPSHOT/$name"
+          grep -F "  $name" digests | sha256sum -c -
+          tar -xjf "$name" -C forge
+          jar=$(find "$RUNNER_TEMP/forge" -name 'forge-gui-desktop-*-jar-with-dependencies.jar')
+          test -f "$jar"
+          echo "FORGE_HOME=$(dirname "$jar")" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: npm run fetch-bridge
+      - run: npm run build
+      - name: Draft a cube and play three turns
+        timeout-minutes: 15
+        env:
+          VERSION: ${{ steps.download.outputs.version }}
+        run: |
+          set -euo pipefail
+          for port in 9221 9222; do
+            FORGE_MCP_PORT=$port node dist/index.js streamableHttp > "$RUNNER_TEMP/server-$port.log" 2>&1 &
+          done
+          for port in 9221 9222; do
+            timeout 30 bash -c "until (exec 3<>/dev/tcp/127.0.0.1/$port) 2>/dev/null; do sleep 1; done"
+          done
+          node scripts/smoke-draft.mjs 36980 http://127.0.0.1:9221/mcp http://127.0.0.1:9222/mcp --host '{"event":{"format":"draft","cube":"Cube Tutor 720","pod":4}}' --turns 3
+          bridge=$(node -p "const b = require('./package.json').forgeAgentBridge; b.version")
+          echo "Forge $VERSION with forge-agent-bridge $bridge: the draft and the first three turns passed." >> "$GITHUB_STEP_SUMMARY"
+      - name: Show the servers' logs
+        if: failure()
+        run: tail -n 80 "$RUNNER_TEMP"/server-*.log

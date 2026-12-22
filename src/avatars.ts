@@ -25,9 +25,9 @@ const DIGITS = [
 ];
 
 /** `FORGE_AVATARS`, or the default skin's sheet under `FORGE_HOME`. */
-export function avatarSheetPath(): string | undefined {
-  if (process.env.FORGE_AVATARS) return process.env.FORGE_AVATARS;
-  const home = process.env.FORGE_HOME;
+export function avatarSheetPath(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (env.FORGE_AVATARS) return env.FORGE_AVATARS;
+  const home = env.FORGE_HOME;
   return home ? join(home, "res", "skins", "default", "sprite_avatars.png") : undefined;
 }
 
@@ -104,4 +104,19 @@ export async function avatarPage(path: string, page: number): Promise<AvatarPage
     label(out, String(first + n), x + 4, y + TILE + 3);
   });
   return { png: PNG.sync.write(out, { colorType: 2 }), count: tiles.length, page, pages, first, last: first + shown.length - 1 };
+}
+
+/**
+ * The avatar `FORGE_AVATAR` asks for: its index, or with `random` one from the sheet that no slot in `taken` shows.
+ * Undefined when it is not set, is no index, or `random` has no sheet to count.
+ */
+export async function avatarSetting(taken: number[], env: NodeJS.ProcessEnv = process.env, random: () => number = Math.random): Promise<number | undefined> {
+  const setting = env.FORGE_AVATAR?.trim();
+  if (!setting) return undefined;
+  if (/^\d+$/.test(setting)) return Number(setting);
+  const path = setting === "random" ? avatarSheetPath(env) : undefined;
+  if (!path) return undefined;
+  const count = await readFile(path).then((file) => avatarTiles(PNG.sync.read(file)).length, () => 0);
+  const free = Array.from({ length: count }, (_, i) => i).filter((i) => !taken.includes(i));
+  return free[Math.floor(random() * free.length)];
 }

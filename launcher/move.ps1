@@ -21,6 +21,20 @@ $pinPath = Join-Path $PinRoot 'pin.json'
 $old = if (Test-Path -LiteralPath $pinPath) { [IO.File]::ReadAllText($pinPath) | ConvertFrom-Json } else { $null }
 if (-not $Server) { if ($old) { $Server = $old.server } else { throw 'This is the first pin here, so -Server <forge-mcp-server version> is needed.' } }
 
+# forge-mcp-server's "Forge daily" workflow on GitHub hosts a draft on each new daily with the released bridge. This says
+# how its run on a daily published at $published went, and asks before a move to a daily it failed on.
+function Show-DailyCheck([datetime]$published, [string]$what, [string]$branch = 'main') {
+    try {
+        $url = "https://api.github.com/repos/olaservo/forge-mcp-server/actions/workflows/forge-daily.yml/runs?branch=$branch&per_page=10"
+        $runs = @((Invoke-RestMethod $url -Headers @{ 'User-Agent' = 'forge-game-launcher' } -TimeoutSec 10).workflow_runs)
+    } catch { return }
+    $run = $runs | Where-Object { $_.status -eq 'completed' -and ([datetime]$_.run_started_at).ToUniversalTime() -gt $published.ToUniversalTime() } | Select-Object -First 1
+    if (-not $run) { Write-Host "No scripted draft has run on $what yet. One runs each day at 19:45 UTC."; return }
+    if ($run.conclusion -eq 'success') { Write-Host "forge-mcp-server's scripted draft passed on $what." -ForegroundColor Green; return }
+    Write-Host "forge-mcp-server's scripted draft did not pass on ${what}: $($run.html_url)" -ForegroundColor Yellow
+    if ((Read-Host 'Move to it anyway? [y/N]').Trim().ToLower() -notin 'y', 'yes') { throw 'Stopped before anything was downloaded.' }
+}
+
 if ($Build) {
     # Back to a build already in the shared folder: its files are checked against the sha256s recorded with them.
     $folder = Join-Path $PinRoot $Build
@@ -33,6 +47,7 @@ if ($Build) {
     $installer = $published.assets | Where-Object name -match '^forge-installer-(.+)\.tar\.bz2$' | Select-Object -First 1
     if (-not $installer) { throw "Release $Release has no forge-installer-*.tar.bz2." }
     $Build = [regex]::Match($installer.name, '^forge-installer-(.+)\.tar\.bz2$').Groups[1].Value
+    if ($Release -eq 'daily-snapshots') { Show-DailyCheck $installer.updated_at "Forge $Build" }
     $folder = Join-Path $PinRoot $Build
     $assets = @($published.assets | Where-Object { $_.name -eq $installer.name -or $_.name -match '^forge-android-.*\.apk$' -or $_.name -in 'assets.zip', 'build.txt', 'version.txt' })
     New-Item -ItemType Directory -Force $folder | Out-Null

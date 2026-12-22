@@ -104,6 +104,16 @@ function Ask-YesNo([string]$prompt, [bool]$default) {
     }
 }
 
+# Who plays besides the people, the copilot, and whether Forge opens here.
+function Describe-Extras($game) {
+    $parts = @()
+    if ($game.format -ne 'pod') { $parts += if ($game.haiku) { 'Haiku plays' } else { 'two people play' } }
+    $parts += if (-not $game.copilot) { 'no copilot' } else { "a copilot for $($game.copilot) ($(if ($game.copilotKind -eq 'haiku') { 'Haiku, in this window' } else { 'Codex' }))" }
+    $parts += if ($game.openForge) { 'Forge opens on this PC' } else { 'Forge does not open on this PC' }
+    $text = $parts -join ', '
+    return $text.Substring(0, 1).ToUpper() + $text.Substring(1) + '.'
+}
+
 function Describe($game) {
     if ($game.mode -eq 'join') { return "send Haiku to the game at $($game.address):$($game.port)" }
     $what = switch ($game.format) { 'booster' { 'booster draft, pod of 8' } 'pod' { 'booster draft for two people and six Haiku agents, then tables' } default { $game.format } }
@@ -113,6 +123,16 @@ function Describe($game) {
     if ($game.openForge) { $text += ', Forge opens on this PC' }
     return $text
 }
+
+# The first sentence of a two-player draft's rules, from the drafter skill.
+function Get-Summary([string]$variant) {
+    $file = Join-Path $pkg "skills\forge-drafter\drafts\$variant.md"
+    if (-not (Test-Path -LiteralPath $file)) { return '' }
+    $line = Get-Content -LiteralPath $file -Encoding UTF8 | Where-Object { $_ -and $_ -notmatch '^#' } | Select-Object -First 1
+    return ([string]$line -replace '(?<=\.)\s.*$', '')
+}
+
+function Format-Line([int]$number, [string]$name, [string]$summary) { '  {0,4}  {1,-17} {2}' -f $number, $name, $summary }
 
 function Ask-Game($last, [string]$forge) {
     $game = New-Object PSObject -Property @{ mode = 'host'; format = '1-2-1'; cube = $ourCubes[0]; haiku = $true; copilot = ''; copilotKind = 'codex'; openForge = $false; address = ''; port = $Port }
@@ -143,10 +163,22 @@ function Ask-Game($last, [string]$forge) {
         return $game
     }
     $game.mode = 'host'
-    Say "`nWhat to draft? 1 to 3 are drafted in Forge. 4 to 13 are drafted on a web page, at an address the lobby chat gives."
     $formats = @($PACKS) + @($TABLES) + 'booster', 'pod'
-    $labels = @($PACKS) + @($TABLES | ForEach-Object { "$_ (web page)" }) + 'booster draft, pod of 8, Forge drafts the empty seats', 'booster draft for two people and six Haiku agents, then matches of two at tables'
-    $game.format = $formats[(Ask-Number 'Number' $labels ([Array]::IndexOf($formats, $game.format) + 1))]
+    Say "`nWhat to draft?"
+    Say '  For two players, drafted in Forge:'
+    foreach ($f in $PACKS) { Say (Format-Line ([Array]::IndexOf($formats, $f) + 1) $f (Get-Summary $f)) }
+    Say '  For two players, drafted on a web page. The lobby chat gives each player the address:'
+    foreach ($f in $TABLES) { Say (Format-Line ([Array]::IndexOf($formats, $f) + 1) $f (Get-Summary $f)) }
+    Say '  Booster draft in a pod of 8:'
+    Say (Format-Line ($formats.Count - 1) 'booster' 'Forge drafts the empty seats.')
+    Say (Format-Line $formats.Count 'pod' 'Two people and six Haiku agents, then matches of two at tables.')
+    $default = [Array]::IndexOf($formats, $game.format) + 1
+    while ($true) {
+        $answer = (Read-Host "Number [$default]").Trim()
+        $n = 0
+        if (-not $answer) { break }
+        if ([int]::TryParse($answer, [ref]$n) -and $n -ge 1 -and $n -le $formats.Count) { $game.format = $formats[$n - 1]; break }
+    }
     # The listed cubes are the ones in the shared folder. Forge's own cubes can be named.
     $cubes = @($ourCubes)
     if ($cubes -notcontains $game.cube) { $cubes += $game.cube }
@@ -160,8 +192,11 @@ function Ask-Game($last, [string]$forge) {
         if (Test-Path -LiteralPath (Join-Path $forge "res\draft\$answer.draft")) { $game.cube = $answer; break }
         Say "Forge has no cube named $answer." 'Yellow'
     }
+    # The rest keeps its last answers unless asked for.
+    Say "`n$(Describe-Extras $game)"
+    if (-not (Ask-YesNo 'Change any of that?' $false)) { return $game }
     if ($game.format -ne 'pod') { $game.haiku = Ask-YesNo "`nShould Haiku play?" ([bool]$game.haiku) }
-    $c = (Read-Host "`nLobby name of a player who wants a copilot, or - for none [$(if ($game.copilot) { $game.copilot } else { 'none' })]").Trim()
+    $c = (Read-Host "Lobby name of a player who wants a copilot, or - for none [$(if ($game.copilot) { $game.copilot } else { 'none' })]").Trim()
     if ($c -eq '-') { $game.copilot = '' } elseif ($c) { $game.copilot = $c }
     if ($game.copilot) {
         while ($true) {
@@ -187,7 +222,7 @@ function Start-Seat([string]$name, [string]$task, [string[]]$extra, [string]$log
             client = [ordered]@{ max_consecutive_wakes = 0 }
             servers = [ordered]@{ forge = [ordered]@{
                 command = 'node'; args = @((Join-Path $pkg 'dist\index.js')); protocol_mode = 'modern'
-                env = [ordered]@{ FORGE_HOME = $forge; FORGE_HOSTING = '0'; FORGE_MCP_LOG = "$base-activity.log" }
+                env = [ordered]@{ FORGE_HOME = $forge; FORGE_HOSTING = '0'; FORGE_AVATAR = 'random'; FORGE_MCP_LOG = "$base-activity.log" }
                 events = @([ordered]@{ name = 'forge.your_move'; wake = $true }, [ordered]@{ name = 'forge.chat'; wake = $true })
             } }
         }
@@ -250,6 +285,12 @@ try {
             $s.TargetPath = Join-Path $GameDir 'Forge game.cmd'; $s.WorkingDirectory = $GameDir; $s.Save()
             Say 'Put a "Forge game" shortcut on the desktop. Use it next time.' 'Green'
         }
+    }
+
+    if (-not $pin.offline) {
+        # Each Forge build is about 470 MB. The pinned one and the one before it stay.
+        $gone = @(Remove-OldInstalls $GameDir 'forge' @($pin.forge)) + @(Remove-OldInstalls $GameDir 'server' @($pin.server, $package.version, (Split-Path (Split-Path (Split-Path $pkg)) -Leaf)))
+        if ($gone.Count) { Say "Removed from this PC, since the pin has moved on: $($gone -join ', ')." }
     }
 
     $settings = Read-Settings
@@ -361,8 +402,11 @@ try {
     $server = Start-Process $java (($hostArgs | ForEach-Object { Quote $_ }) -join ' ') -WorkingDirectory $forge -NoNewWindow -PassThru -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err"
     [void]$started.Add($server)
     Say "`nStarting the host. Loading cards takes about 40 seconds. If Windows asks about Java, allow it on private networks."
+    $waited = 0
     while (-not (Select-String -LiteralPath $hostLog -Pattern '^MATCH_HOST_READY' -Quiet)) {
         if ($server.HasExited) { Get-Content "$hostLog.err", $hostLog -Tail 8; throw "The host stopped. Its log: $hostLog" }
+        # A bridge up to 0.1.12-rc.4 stays up with no ready line when the Forge build lacks something it calls.
+        if (++$waited -gt 300) { Get-Content "$hostLog.err", $hostLog -Tail 8; throw "The host is not ready after five minutes. Its log: $hostLog" }
         Start-Sleep 1
     }
     $lan = @(Get-LanAddresses)

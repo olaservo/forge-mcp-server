@@ -1,6 +1,7 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { CallToolResult, McpServer, ToolCallback } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { avatarPage, avatarSheetPath, AVATARS_PER_PAGE } from "../avatars.js";
+import { avatarPage, avatarSetting, avatarSheetPath, AVATARS_PER_PAGE } from "../avatars.js";
 import { Bridge } from "../bridge.js";
 import { parseDck } from "../decks/decklist.js";
 import { sharedLibrary, type DeckLibrary } from "../decks/library.js";
@@ -27,6 +28,32 @@ async function lobbyChange(bridge: Bridge, path: string, body: unknown): Promise
   const answer = await bridge.post(path, body);
   await bridge.get("/wait", { since: before, timeout: 2 });
   return (await bridge.get<{ lobby?: unknown }>("/status")).lobby ?? answer;
+}
+
+/**
+ * Gives the seat the picture `FORGE_AVATAR` asks for, with no tool call. The bridge answers a join before the lobby
+ * has arrived, so this waits up to 3 seconds for the seat's slot, and then up to 2 for the host to show the picture.
+ * Returns the lobby with it, or undefined when nothing was set.
+ */
+async function avatarOnJoin(bridge: Bridge): Promise<unknown> {
+  if (!process.env.FORGE_AVATAR?.trim()) return undefined;
+  type Lobby = { mySlot?: number | null; slots?: { index?: number | null; avatar?: number | null }[] | null };
+  const read = async () => (await bridge.get<{ lobby?: Lobby | null }>("/status")).lobby ?? undefined;
+  const mine = (lobby: Lobby | undefined) => lobby?.slots?.find((slot) => slot.index === lobby.mySlot);
+  let lobby = await read();
+  for (let i = 0; i < 30 && !mine(lobby); i++) {
+    await sleep(100);
+    lobby = await read();
+  }
+  if (!mine(lobby)) return undefined;
+  const index = await avatarSetting((lobby?.slots ?? []).flatMap((slot) => (typeof slot.avatar === "number" ? [slot.avatar] : [])));
+  if (index === undefined) return undefined;
+  await bridge.post("/lobby/avatar", { index });
+  for (let i = 0; i < 20 && mine(lobby)?.avatar !== index; i++) {
+    await sleep(100);
+    lobby = await read();
+  }
+  return lobby;
 }
 
 /** What forge_draft_pick answers a pick that names no pack. */
@@ -138,7 +165,10 @@ export function registerTools(
           throw new Error(`This server's host watches ${watched} for a copilot. ${WATCHES_ONLY} Another session takes the seat, or host again without \`copilot\`.`);
         }
         await bridge.ensureStarted();
-        return withoutIdleDraft(await bridge.post<Record<string, unknown>>("/connect", { host: address, port, name }));
+        const joined = await bridge.post<Record<string, unknown>>("/connect", { host: address, port, name });
+        // The seat is joined whether or not its picture could be set.
+        const lobby = await avatarOnJoin(bridge).catch(() => undefined);
+        return withoutIdleDraft(lobby === undefined ? joined : { ...joined, lobby });
       }),
   );
 
@@ -216,7 +246,7 @@ export function registerTools(
       title: "Set lobby avatar",
       description:
         "Choose the avatar picture for our lobby slot by its index. forge_lobby_avatars shows the pictures and their indices. " +
-        "Without this the seat uses the avatar from the Forge preferences on the bridge's machine, which matches the host's when both run there.",
+        "Without this the seat uses the avatar from the Forge preferences on the bridge's machine, which matches the host's when both run there, or the one `FORGE_AVATAR` set when it joined.",
       inputSchema: z.object({ index: z.number().int().min(0) }),
       outputSchema: out.Lobby,
       annotations: acting,
