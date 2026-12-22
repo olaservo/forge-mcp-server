@@ -333,6 +333,8 @@ export const TableStatus = z.looseObject({ started: bool, variant: str, over: bo
 
 export const Status = z.looseObject({
   revision: num,
+  /** The bridge's version and the Forge build it runs. Bridge 0.1.12-rc.4. forge_status shows them under `bridge`. */
+  build: z.looseObject({ bridge: str, forge: str }).nullish(),
   connection: Connection.nullish(),
   lobby: Lobby.nullish(),
   draft: Draft.nullish(),
@@ -343,7 +345,7 @@ export const Status = z.looseObject({
 });
 
 export const StatusWithBridge = Status.extend({
-  bridge: z.looseObject({ url: str, startup: str }).nullish(),
+  bridge: z.looseObject({ url: str, startup: str, version: str, forge: str, outdated: str }).nullish(),
   events: z.looseObject({ source: str, http: bool, url: str, registry: str }).nullish(),
 });
 

@@ -38,7 +38,7 @@ mcp:
       args: ["<seat folder>/node_modules/@olaservo/scryfall-mcp-server/dist/index.js"]
 ```
 
-`FORGE_HOME` is the only variable the forge server needs. The [README](../README.md#the-bridge) has the others. `wake: true` starts a turn when the event arrives while the prompt is idle. fast-agent takes both events by push.
+`FORGE_HOME` is the only variable the forge server needs. [Settings](settings.md) has the others. `wake: true` starts a turn when the event arrives while the prompt is idle. fast-agent takes both events by push.
 
 ## Skills
 

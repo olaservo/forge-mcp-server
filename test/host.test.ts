@@ -1,7 +1,7 @@
 import { delimiter } from "node:path";
 import { describe, expect, it } from "vitest";
 import { draftRules } from "../src/draft-rules.js";
-import { DRAFT_VARIANTS, TABLE_VARIANTS } from "../src/host.js";
+import { atLeast, DRAFT_VARIANTS, MIN_BRIDGE, TABLE_VARIANTS } from "../src/host.js";
 import { fakeHost } from "./helpers.js";
 
 const settings = { port: 36750, seats: 2, limited: true, games: 1 };
@@ -34,7 +34,7 @@ describe("LobbyHost", () => {
   });
 
   it("passes the games per match and takes the host's word for them", async () => {
-    const { host, spawned } = fakeHost("MATCH_HOST_READY port=36750 games=3\n");
+    const { host, spawned } = fakeHost("MATCH_HOST_READY port=36750 games=3 forge=2.0.17-SNAPSHOT-12.21 bridge=0.1.12-rc.4\n");
     const state = await host.start({ ...settings, games: 3 });
     expect(state).toMatchObject({ running: true, games: 3 });
     const args = spawned[0];
@@ -43,25 +43,18 @@ describe("LobbyHost", () => {
   });
 
   it("reads a ready line that ends as Java ends a line on Windows", async () => {
-    const { host } = fakeHost("MATCH_HOST_READY port=36750 games=3\r\n");
+    const { host } = fakeHost("MATCH_HOST_READY port=36750 games=3 forge=2.0.17-SNAPSHOT-12.21 bridge=0.1.12-rc.4\r\n");
     expect(await host.start({ ...settings, games: 3 })).toMatchObject({ running: true, games: 3 });
   });
 
   it("reads the ready line as Java prints it on Windows", async () => {
-    const { host } = fakeHost("MATCH_HOST_AI slot=1 name=Henry deck=Rebel's Call\r\nMATCH_HOST_READY port=36750 games=3 ai=1\r\n");
+    const { host } = fakeHost("MATCH_HOST_AI slot=1 name=Henry deck=Rebel's Call\r\nMATCH_HOST_READY port=36750 games=3 forge=2.0.17-SNAPSHOT-12.21 bridge=0.1.12-rc.4 ai=1\r\n");
     const state = await host.start({ ...settings, limited: false, games: 3, ai: 1 }, 500);
     expect(state).toMatchObject({ running: true, games: 3, ai: 1, aiSeats: [{ slot: 1, name: "Henry", deck: "Rebel's Call" }] });
   });
 
-  it("refuses a longer match on a bridge jar that ignores the games", async () => {
-    const { host, killed } = fakeHost("MATCH_HOST_READY port=36750\n");
-    await expect(host.start({ ...settings, games: 3 })).rejects.toThrow("forge_host with games 3 needs forge-agent-bridge 0.1.11 or later");
-    expect(killed).toEqual([1]);
-    expect(host.state().running).toBe(false);
-  });
-
   it("passes the AI seats and their decks and answers with the host's names for them", async () => {
-    const { host, spawned } = fakeHost("MATCH_HOST_AI slot=1 name=Brian deck=Azorius Advance\nMATCH_HOST_AI slot=2 name=Mylene Wipedolt deck=Basri, Devoted Paladin\r\nMATCH_HOST_READY port=36750 games=1 ai=2\n");
+    const { host, spawned } = fakeHost("MATCH_HOST_AI slot=1 name=Brian deck=Azorius Advance\nMATCH_HOST_AI slot=2 name=Mylene Wipedolt deck=Basri, Devoted Paladin\r\nMATCH_HOST_READY port=36750 games=1 forge=2.0.17-SNAPSHOT-12.21 bridge=0.1.12-rc.4 ai=2\n");
     const open = { ...settings, limited: false, seats: 3 };
     const state = await host.start({ ...open, ai: 2, aiDecks: ["res/quest/precons/Azorius Advance.dck"] });
     expect(state).toEqual({
@@ -81,13 +74,6 @@ describe("LobbyHost", () => {
     expect(host.stop()).toEqual({ running: false, addresses: ["192.0.2.10"] });
   });
 
-  it("refuses an AI seat on a bridge jar that ignores it", async () => {
-    const { host, killed } = fakeHost("MATCH_HOST_READY port=36750 games=1\n");
-    await expect(host.start({ ...settings, limited: false, ai: 1 })).rejects.toThrow("forge_host with ai 1 needs forge-agent-bridge 0.1.11 or later");
-    expect(killed).toEqual([1]);
-    expect(host.state().running).toBe(false);
-  });
-
   it("refuses AI seats it cannot host before it starts anything", async () => {
     const { host, spawned } = fakeHost();
     await expect(host.start({ ...settings, ai: 1 })).rejects.toThrow("no AI seats in a Limited lobby");
@@ -98,7 +84,7 @@ describe("LobbyHost", () => {
   });
 
   it("passes a draft with its product and answers with the event as the host set it up", async () => {
-    const { host, spawned } = fakeHost("MATCH_HOST_EVENT format=draft id=b90bbaf1 pod=8 timer=60 product=Custom Cube: Best of Innistrad\r\nMATCH_HOST_READY port=36750 games=1 event=draft\r\n");
+    const { host, spawned } = fakeHost("MATCH_HOST_EVENT format=draft id=b90bbaf1 pod=8 timer=60 product=Custom Cube: Best of Innistrad\r\nMATCH_HOST_READY port=36750 games=1 forge=2.0.17-SNAPSHOT-12.21 bridge=0.1.12-rc.4 event=draft\r\n");
     const event = { format: "draft" as const, cube: "Best of Innistrad", timer: 60 };
     const state = await host.start({ ...settings, limited: false, seats: 4, event });
     expect(state).toEqual({
@@ -124,8 +110,8 @@ describe("LobbyHost", () => {
     }
   });
 
-  it("passes a two-player draft and refuses one it cannot host", async () => {
-    const line = "MATCH_HOST_EVENT format=draft id=3a099b0f pod=2 timer=0 variant=glimpse product=Two-player draft, Glimpse: Best of Innistrad\r\nMATCH_HOST_READY port=36750 games=1 event=draft\r\n";
+  it("passes a two-player draft", async () => {
+    const line = "MATCH_HOST_EVENT format=draft id=3a099b0f pod=2 timer=0 variant=glimpse product=Two-player draft, Glimpse: Best of Innistrad\r\nMATCH_HOST_READY port=36750 games=1 forge=2.0.17-SNAPSHOT-12.21 bridge=0.1.12-rc.4 event=draft\r\n";
     const { host, spawned } = fakeHost(line);
     const event = { format: "draft" as const, cube: "Best of Innistrad", variant: "glimpse" as const };
     const state = await host.start({ ...settings, limited: false, event });
@@ -146,18 +132,10 @@ describe("LobbyHost", () => {
     await expect(host.start({ ...settings, event: { format: "draft", set: "ISD", variant: "glimpse" } })).rejects.toThrow("with a draft from a `cube`");
     await expect(host.start({ ...settings, event: { format: "sealed", cube: "Best of Innistrad", variant: "glimpse" } })).rejects.toThrow("with a draft from a `cube`");
     expect(spawned).toHaveLength(1);
-
-    // A bridge that does not know the option runs a booster draft and names no variant.
-    const old = fakeHost("MATCH_HOST_EVENT format=draft id=3a099b0f pod=2 timer=0 product=Custom Cube: Best of Innistrad\nMATCH_HOST_READY port=36750 games=1 event=draft\n");
-    await expect(old.host.start({ ...settings, event })).rejects.toThrow("needs a forge-agent-bridge that hosts two-player drafts");
-    expect(old.host.state().running).toBe(false);
-    // A bridge with no events at all is told the same.
-    const older = fakeHost("MATCH_HOST_READY port=36750 games=1\n");
-    await expect(older.host.start({ ...settings, event })).rejects.toThrow("needs a forge-agent-bridge that hosts two-player drafts, which is 0.1.12-rc.1 or later");
   });
 
   it("passes a sealed event with an AI seat and the answers to Forge's choices", async () => {
-    const { host, spawned } = fakeHost("MATCH_HOST_AI slot=1 name=Melvin deck=\nMATCH_HOST_EVENT format=sealed id=a3a6443a product=Block / Set: Innistrad (6 ISD)\nMATCH_HOST_READY port=36750 games=1 ai=1 event=sealed\n");
+    const { host, spawned } = fakeHost("MATCH_HOST_AI slot=1 name=Melvin deck=\nMATCH_HOST_EVENT format=sealed id=a3a6443a product=Block / Set: Innistrad (6 ISD)\nMATCH_HOST_READY port=36750 games=1 forge=2.0.17-SNAPSHOT-12.21 bridge=0.1.12-rc.4 ai=1 event=sealed\n");
     const state = await host.start({ ...settings, ai: 1, event: { format: "sealed", pool: "block", choose: ["Innistrad", "6 ISD"], grace: 30 } });
     expect(state).toMatchObject({
       limited: true,
@@ -182,9 +160,9 @@ describe("LobbyHost", () => {
     expect(host.state().running).toBe(false);
   });
 
-  it("passes the tables and refuses them on a bridge jar that ignores them", async () => {
+  it("passes the tables", async () => {
     const event = { format: "draft" as const, cube: "Best of Innistrad" };
-    const { host, spawned } = fakeHost("MATCH_HOST_EVENT format=draft id=3a099b0f pod=8 timer=0 product=Custom Cube: Best of Innistrad\nMATCH_HOST_READY port=36750 games=1 event=draft tables=4\n");
+    const { host, spawned } = fakeHost("MATCH_HOST_EVENT format=draft id=3a099b0f pod=8 timer=0 product=Custom Cube: Best of Innistrad\nMATCH_HOST_READY port=36750 games=1 forge=2.0.17-SNAPSHOT-12.21 bridge=0.1.12-rc.4 event=draft tables=4\n");
     expect(await host.start({ ...settings, seats: 8, event, tables: 4 })).toMatchObject({ running: true, seats: 8, tables: 4 });
     const args = spawned[0];
     expect(args.slice(args.indexOf("--draft"))).toEqual(["--draft", "--cube", "Best of Innistrad", "--tables", "4", "--exit-with-parent"]);
@@ -194,23 +172,28 @@ describe("LobbyHost", () => {
     await expect(host.start({ ...settings, tables: 1 })).rejects.toThrow("takes `tables` with an `event`");
     expect(spawned).toHaveLength(1);
 
-    const old = fakeHost("MATCH_HOST_READY port=36750 games=1 event=draft\n");
-    await expect(old.host.start({ ...settings, seats: 8, event, tables: 4 })).rejects.toThrow("forge_host with tables needs forge-agent-bridge 0.1.12-rc.2 or later");
-    expect(old.killed).toEqual([1]);
-    expect(old.host.state().running).toBe(false);
   });
 
-  it("refuses an event on a bridge jar that ignores it", async () => {
-    const { host, killed } = fakeHost("MATCH_HOST_READY port=36750 games=1\n");
-    await expect(host.start({ ...settings, event: { format: "draft", set: "ISD" } })).rejects.toThrow("forge_host with an event needs forge-agent-bridge 0.1.12 or later");
-    expect(killed).toEqual([1]);
-    expect(host.state().running).toBe(false);
+  it("refuses a bridge jar older than the one it needs", async () => {
+    // Before 0.1.12-rc.4 the ready line named no version.
+    const unnamed = fakeHost("MATCH_HOST_READY port=36750 games=1\n");
+    await expect(unnamed.host.start(settings)).rejects.toThrow(`forge_host needs forge-agent-bridge ${MIN_BRIDGE} or later, and the bridge jar is older`);
+    expect(unnamed.killed).toEqual([1]);
+    expect(unnamed.host.state().running).toBe(false);
+    // The watched seat's name ends the line and is the player's own text.
+    const named = fakeHost("MATCH_HOST_READY port=36750 games=1 copilotPort=40123 copilot=Alice bridge=0.1.12\n", undefined, 1, async () => 40123);
+    await expect(named.host.start({ ...settings, copilot: "Alice bridge=0.1.12" })).rejects.toThrow("the bridge jar is older");
   });
 
-  it("reads the event from the ready line before the watched seat's name", async () => {
-    const { host, killed } = fakeHost("MATCH_HOST_READY port=36750 games=1 copilotPort=40123 copilot=Alice event=draft\n", undefined, 1, async () => 40123);
-    await expect(host.start({ ...settings, copilot: "Alice event=draft", event: { format: "draft", set: "ISD" } })).rejects.toThrow("forge_host with an event needs forge-agent-bridge 0.1.12 or later");
-    expect(killed).toEqual([1]);
+  it("compares bridge versions", () => {
+    expect(atLeast("0.1.12-rc.4", "0.1.12-rc.4")).toBe(true);
+    expect(atLeast("0.1.12-rc.10", "0.1.12-rc.4")).toBe(true);
+    expect(atLeast("0.1.12", "0.1.12-rc.4")).toBe(true);
+    expect(atLeast("0.2.0-rc.1", "0.1.12-rc.4")).toBe(true);
+    expect(atLeast("dev", "0.1.12-rc.4")).toBe(true);
+    expect(atLeast("0.1.12-rc.3", "0.1.12-rc.4")).toBe(false);
+    expect(atLeast("0.1.11", "0.1.12-rc.4")).toBe(false);
+    expect(atLeast(undefined, "0.1.12-rc.4")).toBe(false);
   });
 
   it("says why the host refused the product", async () => {
@@ -226,7 +209,7 @@ describe("LobbyHost", () => {
 
   it("says when the bridge jar is too old to host", async () => {
     const { host } = fakeHost("", "Error: Could not find or load main class forge.agent.MatchHost\nCaused by: java.lang.ClassNotFoundException: forge.agent.MatchHost\n");
-    await expect(host.start(settings)).rejects.toThrow("needs forge-agent-bridge 0.1.7 or later");
+    await expect(host.start(settings)).rejects.toThrow(`forge_host needs forge-agent-bridge ${MIN_BRIDGE} or later`);
     expect(host.state().running).toBe(false);
   });
 });

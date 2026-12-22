@@ -347,7 +347,11 @@ try {
             $seats = 8; $event += '--pod', '8', '--tables', '4'
             foreach ($t in 10..13) { if (Test-Listening ($gamePort + $t)) { throw "Port $($gamePort + $t) is in use, and a table needs it. Close what uses it first." } }
         }
-        default { $event += '--variant', $variant; if ($rules) { $event += '--rules', $rules } }
+        default {
+            $event += '--variant', $variant; if ($rules) { $event += '--rules', $rules }
+            # A phone drops Forge's connection while its browser is in front. Ten minutes to open Forge again when the draft ends.
+            if ($TABLES -contains $variant) { $event += '--grace', '600' }
+        }
     }
     $hostArgs = @('-Djava.awt.headless=true', '-Dfile.encoding=UTF-8', '-Dio.netty.tryReflectionSetAccessible=true', '-Xmx2048m',
         '-cp', "$bridgeJar;$forgeJar", 'forge.agent.MatchHost', '--port', "$gamePort", '--seats', "$seats", '--games', '1') + $event

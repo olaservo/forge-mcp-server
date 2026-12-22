@@ -20,7 +20,7 @@ const settings = { port: 36750, seats: 2, limited: true, games: 1, copilot: "Joh
 const unseated = fakeBridge({ "GET /status": { connection: { connected: false, host: null, port: null, name: null } } }).bridge;
 
 /** A host whose MatchHost is a fake process. `ready` is its ready line, given the copilot port it was started with. */
-function copilotHost(ready = (port: number) => `MATCH_HOST_READY port=36750 copilotPort=${port} copilot=Johnny\n`) {
+function copilotHost(ready = (port: number) => `MATCH_HOST_READY port=36750 forge=2.0.17-SNAPSHOT-12.21 bridge=0.1.12-rc.4 copilotPort=${port} copilot=Johnny\n`) {
   const spawned: { args: string[]; env: Record<string, string | undefined> }[] = [];
   const killed: number[] = [];
   const fakeSpawn = ((_command: string, args: string[], options: { env: Record<string, string | undefined> }) => {
@@ -63,7 +63,7 @@ describe("forge_host with a copilot", () => {
   });
 
   it("takes games, ai, aiDecks and copilot in one call and reads each from one ready line", async () => {
-    const ready = (port: number) => `MATCH_HOST_AI slot=1 name=Henry deck=Goblin Mob\r\nMATCH_HOST_READY port=36750 games=3 ai=1 copilotPort=${port} copilot=Johnny\r\n`;
+    const ready = (port: number) => `MATCH_HOST_AI slot=1 name=Henry deck=Goblin Mob\r\nMATCH_HOST_READY port=36750 games=3 forge=2.0.17-SNAPSHOT-12.21 bridge=0.1.12-rc.4 ai=1 copilotPort=${port} copilot=Johnny\r\n`;
     const { host, spawned } = copilotHost(ready);
     const state = await host.start({ ...settings, limited: false, games: 3, ai: 1, aiDecks: ["goblins.dck"] }, 500);
     expect(state).toMatchObject({ running: true, port: 36750, games: 3, ai: 1, copilot: "Johnny", aiSeats: [{ slot: 1, name: "Henry", deck: "Goblin Mob" }] });
@@ -76,15 +76,6 @@ describe("forge_host with a copilot", () => {
     expect(out.Host.parse(state)).toMatchObject({ games: 3, ai: 1, copilot: "Johnny" });
   });
 
-  it("finds each field's older-bridge check in a line that has the others", async () => {
-    const noCopilot = copilotHost(() => "MATCH_HOST_READY port=36750 games=3 ai=1\r\n");
-    await expect(noCopilot.host.start({ ...settings, limited: false, games: 3, ai: 1 }, 500)).rejects.toThrow("forge_host with copilot needs");
-    const noAi = copilotHost((port) => `MATCH_HOST_READY port=36750 games=3 copilotPort=${port} copilot=Johnny\r\n`);
-    await expect(noAi.host.start({ ...settings, limited: false, games: 3, ai: 1 }, 500)).rejects.toThrow("forge_host with ai 1 needs");
-    const noGames = copilotHost((port) => `MATCH_HOST_READY port=36750 ai=1 copilotPort=${port} copilot=Johnny\r\n`);
-    await expect(noGames.host.start({ ...settings, limited: false, games: 3, ai: 1 }, 500)).rejects.toThrow("forge_host with games 3 needs");
-  });
-
   it("has no copilot without the argument, and forgets it when the host stops", async () => {
     const plain = fakeHost();
     await plain.host.start({ port: 36750, seats: 2, limited: true, games: 1 });
@@ -94,13 +85,6 @@ describe("forge_host with a copilot", () => {
     await host.start(settings);
     await expect(host.start({ ...settings, copilot: "Ola" })).rejects.toThrow("Already hosting on port 36750");
     host.stop();
-    expect(host.copilot()).toBeUndefined();
-  });
-
-  it("refuses a copilot on a bridge jar that ignores it", async () => {
-    const { host, killed } = copilotHost(() => "MATCH_HOST_READY port=36750\n");
-    await expect(host.start(settings)).rejects.toThrow("forge_host with copilot needs forge-agent-bridge 0.1.11 or later");
-    expect(killed).toEqual([1]);
     expect(host.copilot()).toBeUndefined();
   });
 });
@@ -248,7 +232,7 @@ describe("a copilot session holds no seat in the game it watches", () => {
   });
 
   it("forge_connect to a host without a copilot is not refused", async () => {
-    const plain = fakeHost("MATCH_HOST_READY port=36750\n");
+    const plain = fakeHost("MATCH_HOST_READY port=36750 forge=2.0.17-SNAPSHOT-12.21 bridge=0.1.12-rc.4\n");
     await plain.host.start({ port: 36750, seats: 2, limited: true, games: 1 });
     const { bridge, calls } = seated(36750);
     const client = await connect(bridge, undefined, undefined, undefined, undefined, plain.host);
