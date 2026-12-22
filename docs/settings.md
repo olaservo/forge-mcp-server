@@ -13,4 +13,6 @@ The server refuses to start a bridge whose jar name says it is built for a diffe
 
 Auto-join is off unless `FORGE_AUTO_JOIN` is set to the host's `host:port`, for example `127.0.0.1:36743`. The server then starts the bridge at start-up, and the bridge takes the first Open slot of each lobby that appears there, with no tool call. `FORGE_AUTO_JOIN_NAME` is the seat name (default `Agent`). `FORGE_AUTO_JOIN_DECK` is the path of a `.dck` file, or the name of a deck in the profile's `constructed` or `network-events` folder. A relative path is read from `FORGE_HOME`, for example `res/quest/precons/Azorius Advance.dck`. With a deck the seat also readies. The variables apply only to a bridge this server starts. Leave it off when another player is joining.
 
+`FORGE_AVATAR` gives the seat a lobby picture when `forge_connect` joins, with no tool call: an avatar index, or `random` for one from Forge's sheet that no other slot in the lobby shows. A seat that auto-joins is not covered. The launcher sets `random` for its Haiku seats.
+
 `FORGE_SKILLS=0` stops the server serving its skills, for a client that has them as local files. `FORGE_HOSTING=0` and `FORGE_DECKS_READONLY=1` remove tools; see [Security](../README.md#security).
