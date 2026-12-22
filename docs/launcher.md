@@ -12,6 +12,8 @@ A Windows launcher in `launcher/` that hosts a Forge draft on a PC, or sends a H
 powershell -ExecutionPolicy Bypass -File launcher\move.ps1 -PinRoot \\server\share\forge -Server 0.7.0-rc.5
 ```
 
+The launcher's third choice, "Move every PC to today's Forge build", runs it with `-Server auto`: npm's `latest`, or its `next`, whichever bundles a bridge for the build. When the pin is behind Forge's daily, the launcher says so at start. Forge on Android offers each daily as an update in the app, so move the pin and press Update Now on the phone on the same day.
+
 It takes the newest daily snapshot by default, a release with `-Release forge-2.0.17`, or a build already in the folder with `-Build`. It checks each download against the sha256 GitHub publishes, checks that the server's bridge is built for that Forge, installs both on the PC it runs on, and writes `pin.json` last. Forge's network play fails when a class it sends differs between builds, so every player should be on the pinned build.
 
 ## Starting it
@@ -21,7 +23,7 @@ The first time on a PC, double-click `Forge game.cmd` in the pin folder. `bootst
 It asks what to play, and Enter repeats the last game:
 
 - Host a draft here: one of the two-player drafts, a booster draft in a pod of 8 with Forge drafting the empty seats, or a booster draft for two people and six Haiku seats followed by matches of two at tables. Then the cube, whether Haiku plays, and the lobby name of a player who wants a copilot.
-- Send Haiku to a game hosted on another PC, at an address.
+- Send Haiku to a game hosted on another PC, at an address and port.
 
 A copilot is Codex on the hosting PC with `forge-mcp-server copilot`, or Haiku in the launcher window with `forge-mcp-server copilot-chat`, which asks Haiku once per question. Both read `%USERPROFILE%\.forge-seat\copilot.json`, which the host writes, and both run on the hosting PC.
 

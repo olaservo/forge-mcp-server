@@ -64,6 +64,18 @@ describe("versionMismatch", () => {
     expect(versionMismatch(forge("2.0.16"), bridge)).toContain("releases/tag/daily-snapshots)");
   });
 
+  it("takes a snapshot and the release of one version together", () => {
+    const bridge = "/b/forge-agent-bridge-0.1.12-forge-2.0.17-SNAPSHOT.jar";
+    expect(versionMismatch(forge("2.0.17"), bridge, {})).toBeUndefined();
+    expect(versionMismatch(forge("2.0.17-SNAPSHOT"), "/b/forge-agent-bridge-0.1.12-forge-2.0.17.jar", {})).toBeUndefined();
+    expect(versionMismatch(forge("2.0.18-SNAPSHOT"), bridge, {})).toContain("version 2.0.18-SNAPSHOT");
+  });
+
+  it("lets any pair through with FORGE_ALLOW_VERSION_MISMATCH=1", () => {
+    const bridge = "/b/forge-agent-bridge-0.1.12-forge-2.0.17-SNAPSHOT.jar";
+    expect(versionMismatch(forge("2.0.18-SNAPSHOT"), bridge, { FORGE_ALLOW_VERSION_MISMATCH: "1" })).toBeUndefined();
+  });
+
   it("says nothing when a name carries no version", () => {
     expect(versionMismatch("/f/forge.jar", "/b/forge-agent-bridge-0.1.11-forge-2.0.16.jar")).toBeUndefined();
     expect(versionMismatch(forge("2.0.16"), "/b/bridge.jar")).toBeUndefined();
