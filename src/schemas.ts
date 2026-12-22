@@ -343,7 +343,7 @@ export const Status = z.looseObject({
 });
 
 export const StatusWithBridge = Status.extend({
-  bridge: z.looseObject({ url: str, startup: str }).nullish(),
+  bridge: z.looseObject({ url: str, startup: str, version: str, forge: str }).nullish(),
   events: z.looseObject({ source: str, http: bool, url: str, registry: str }).nullish(),
 });
 

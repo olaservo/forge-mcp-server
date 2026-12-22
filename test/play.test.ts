@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Bridge } from "../src/bridge.js";
 import { EventLog } from "../src/event-log.js";
 import { MoveTracker, type SeatStatus } from "../src/seat-events.js";
-import { withoutIdleDraft } from "../src/tools/index.js";
+import { seatStatus, withoutIdleDraft } from "../src/tools/index.js";
 import { connect, fakeBridge } from "./helpers.js";
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8")) as Record<string, unknown>;
@@ -146,6 +146,15 @@ describe("a status", () => {
     for (const draft of [{ ...idle, pickPending: true }, { ...idle, poolReceived: true }, { ...idle, packNumber: 2 }, { ...idle, picks: ["Shock"] }]) {
       expect(withoutIdleDraft({ revision: 1, draft })).toEqual({ revision: 1, draft });
     }
+  });
+
+  it("names the bridge's version and Forge build in forge_status only", async () => {
+    const build = { bridge: "0.1.13", forge: "2.0.17-SNAPSHOT-12.18" };
+    const { bridge } = fakeBridge({ "GET /status": { revision: 1, build } });
+    const status = await seatStatus(bridge);
+    expect(status.bridge).toEqual({ url: "http://bridge.test", startup: "already-running", version: "0.1.13", forge: "2.0.17-SNAPSHOT-12.18" });
+    expect(status).not.toHaveProperty("build");
+    expect(withoutIdleDraft({ revision: 1, build })).toEqual({ revision: 1 });
   });
 });
 

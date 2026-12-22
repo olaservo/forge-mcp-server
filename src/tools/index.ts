@@ -52,19 +52,25 @@ async function notAtTable(bridge: Bridge, draft: Record<string, unknown>): Promi
 export const WAIT_WITH_STREAM =
   "A forge.your_move event stream is open, and the next event starts a turn when the seat is asked something. End your turn. forge_wait is for a client with no event subscription.";
 
-/** A status without the draft block when the seat has no draft and no pool, as in a constructed lobby. */
-export function withoutIdleDraft<T extends object>(status: T): T {
+/**
+ * A status without the draft block when the seat has no draft and no pool, as in a constructed lobby, and without
+ * the bridge's `build`, which only forge_status reports.
+ */
+export function withoutIdleDraft<T extends object>(whole: T): T {
+  const { build: _build, ...status } = whole as T & { build?: unknown };
   const draft = (status as { draft?: { packNumber?: number | null; pickPending?: boolean | null; poolReceived?: boolean | null; picks?: unknown[] | null } | null }).draft;
-  if (!draft || draft.pickPending || draft.poolReceived || (draft.packNumber ?? 0) > 0 || (draft.picks?.length ?? 0) > 0) return status;
-  const { draft: _idle, ...rest } = status as T & { draft?: unknown };
+  if (!draft || draft.pickPending || draft.poolReceived || (draft.packNumber ?? 0) > 0 || (draft.picks?.length ?? 0) > 0) return status as unknown as T;
+  const { draft: _idle, ...rest } = status as { draft?: unknown };
   return rest as T;
 }
 
 /** What forge_status and the forge://status resource return. Starts the bridge when it is down. */
 export async function seatStatus(bridge: Bridge, events?: () => { source: string; http: boolean; url?: string; registry?: string }): Promise<Record<string, unknown>> {
   const started = await bridge.ensureStarted().catch((e: Error) => `error: ${e.message}`);
-  const status = withoutIdleDraft(await bridge.get<Record<string, unknown>>("/status"));
-  return { bridge: { url: bridge.url, startup: started }, events: events?.(), ...status };
+  const whole = await bridge.get<Record<string, unknown>>("/status");
+  // A bridge from 0.1.13 names its version and the Forge build it runs.
+  const build = whole.build as { bridge?: string; forge?: string } | undefined;
+  return { bridge: { url: bridge.url, startup: started, version: build?.bridge, forge: build?.forge }, events: events?.(), ...withoutIdleDraft(whole) };
 }
 
 export function registerTools(
@@ -99,6 +105,7 @@ export function registerTools(
       description:
         "Everything about this seat in one call: bridge connection to the Forge host, lobby slots and event, " +
         "draft progress (whether a pick is pending), game summary (prompt, buttons, pending decision) and recent chat. " +
+        "`bridge` has the bridge's `version` and the Forge build it runs as `forge`, which every player in the lobby has to run too. " +
         "`events` has the prefix of this process's event ids (`source`) and whether it serves them over HTTP (`http`) and at which address (`url`). " +
         "Call this first, and after forge_wait.",
       inputSchema: z.object({}),
