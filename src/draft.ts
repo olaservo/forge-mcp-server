@@ -5,7 +5,7 @@ import { plainText } from "./view.js";
 type Json = Record<string, unknown>;
 
 /** How long forge_draft_pick holds its answer for the next pack or the pool. The bridge waits in whole seconds, so it can be up to a second more. */
-export const PICK_HOLD_MS = 2000;
+const PICK_HOLD_MS = 2000;
 /** How many event views are kept for a pick or a deck to name. */
 const PEEKS = 4;
 /** In a zone with more cards than this, the ones sent before are listed by name alone. */

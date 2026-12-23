@@ -9,12 +9,12 @@ interface BundledBridge {
   sha256: string;
 }
 
-export const BUNDLED_BRIDGE: BundledBridge = (
+const BUNDLED_BRIDGE: BundledBridge = (
   JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { forgeAgentBridge: BundledBridge }
 ).forgeAgentBridge;
 
 /** Where `scripts/fetch-bridge.mjs` puts the bundled jar: `bridge/` next to `dist/` (or `src/`). */
-export const BUNDLED_BRIDGE_JAR = fileURLToPath(
+const BUNDLED_BRIDGE_JAR = fileURLToPath(
   new URL(`../bridge/forge-agent-bridge-${BUNDLED_BRIDGE.version}-forge-${BUNDLED_BRIDGE.forge}.jar`, import.meta.url),
 );
 

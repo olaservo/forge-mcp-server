@@ -23,7 +23,7 @@ export type Section =
   | "Stickers";
 
 /** Forge's deck sections, in the order a deck file lists them. */
-export const SECTIONS: Section[] = [
+const SECTIONS: Section[] = [
   "Commander",
   "Main",
   "Sideboard",
@@ -101,7 +101,7 @@ const xmlEntities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: 
 export const decodeEntities = (s: string): string => s.replace(/&(#?\w+);/g, (all, e: string) => xmlEntities[e] ?? all);
 
 /** Parses a Magic Online `.dek` file. */
-export function parseDek(xml: string): Decklist {
+function parseDek(xml: string): Decklist {
   const deck = emptyDecklist();
   for (const tag of xml.match(/<Cards\b[^>]*>/g) ?? []) {
     const attrs: Record<string, string> = {};

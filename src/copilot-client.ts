@@ -10,7 +10,7 @@ import { readOnly, run } from "./tools/common.js";
 import { SeatMemory } from "./view.js";
 
 /** Where a host started with `--copilot-session` writes its copilot port's address and token. */
-export const sessionPath = (): string => process.env.FORGE_COPILOT_SESSION || join(homedir(), ".forge-seat", "copilot.json");
+const sessionPath = (): string => process.env.FORGE_COPILOT_SESSION || join(homedir(), ".forge-seat", "copilot.json");
 
 const Session = z.object({
   url: z.string().regex(/^http:\/\/127\.0\.0\.1:\d{1,5}\/copilot$/),
