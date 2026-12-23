@@ -28,7 +28,7 @@ export interface HostSettings {
 export const EVENT_POOLS = ["full", "block", "fantasy", "cube", "chaos", "cubecobra", "prerelease"] as const;
 
 /** The two-player drafts the host deals from a cube, one pack at a time. */
-export const PACK_VARIANTS = ["glimpse", "1-2-1", "pancake"] as const;
+const PACK_VARIANTS = ["glimpse", "1-2-1", "pancake"] as const;
 /** The two-player drafts the host deals from a cube to a table, which a person plays on a web page and a seat with forge_draft_move. */
 export const TABLE_VARIANTS = ["rochester", "double-rochester", "grid", "winston", "winchester", "solomon", "backdraft", "glide", "twisted", "shared-sealed"] as const;
 export const DRAFT_VARIANTS = [...PACK_VARIANTS, ...TABLE_VARIANTS] as const;
