@@ -1,5 +1,5 @@
 import { decodeEntities } from "./decklist.js";
-import { fetchText, type FetchText } from "./sites.js";
+import { fetchText, paced, type FetchText } from "./sites.js";
 
 export interface SearchInput {
   query: string;
@@ -60,10 +60,6 @@ const MTGTOP8_FORMATS: Record<string, string> = {
   cedh: "cEDH",
 };
 
-// mtgtop8.com/robots.txt asks for 5 seconds between requests.
-const MTGTOP8_DELAY = 5000;
-let mtgtop8Free = 0;
-
 const MTGTOP8_ROW =
   /<a href=(event\?e=\d+&d=\d+[^ >]*)>([^<]*)<\/a><\/td>\s*<td class=G12><a class=player[^>]*>([^<]*)<\/a><\/td>\s*<td class=S12>([^<]*)<\/td>\s*<td class=S11><a href=[^>]*>([^<]*)<\/a><\/td>[\s\S]*?<td class=S12 align=center>([^<]*)<\/td>\s*<td class=S11>(\d\d)\/(\d\d)\/(\d\d)<\/td>/g;
 
@@ -74,9 +70,6 @@ const mtgtop8: SearchSite = {
     const code = key ? MTGTOP8_FORMATS[key] : undefined;
     if (key && !code) return null;
     const page = async (field: "deck_titre" | "cards") => {
-      const wait = mtgtop8Free - Date.now();
-      if (wait > 0) await io.sleep(wait);
-      mtgtop8Free = Date.now() + MTGTOP8_DELAY;
       const params = new URLSearchParams({ [field]: query, ...(code ? { format: code } : {}), ...(field === "cards" ? { MD_check: "1" } : {}) });
       return io.get(`https://mtgtop8.com/search?${params}`, "latin1");
     };
@@ -239,10 +232,11 @@ export async function searchDecks(input: SearchInput, io: SearchIo = live): Prom
   const query = input.query.trim();
   if (!query) throw new Error("Give a `query`: an archetype, a deck name, a commander or a card.");
   const chosen = SEARCH_SITES.filter((s) => !input.site || s.name === input.site);
+  const spaced: SearchIo = { ...io, get: paced(io.get, io.sleep) };
   const sites = await Promise.all(
     chosen.map(async (site): Promise<SiteHits> => {
       try {
-        const hits = await site.search({ ...input, query }, io);
+        const hits = await site.search({ ...input, query }, spaced);
         return hits ? { site: site.name, ...hits } : { site: site.name, results: [], note: `${site.name} has no ${input.format} decks to search.` };
       } catch (e) {
         return { site: site.name, results: [], note: `${site.name} did not answer the search (${e instanceof Error ? e.message : String(e)}).` };

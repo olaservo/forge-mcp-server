@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CardIndex, loadCardIndex, zipEntries } from "../src/decks/cards.js";
 import { countCards, parseAny, parseDck, parseText, toDck } from "../src/decks/decklist.js";
 import { DeckLibrary, deckName, fileName, folderFor } from "../src/decks/library.js";
@@ -294,12 +294,40 @@ describe("deck sites", () => {
     expect(countCards(deck.sections.Main)).toBe(99);
   });
 
-  it("reads an MTGTop8 deck and its title", async () => {
-    const { get } = recorded({ "https://mtgtop8.com/mtgo?d=911751": "mtgtop8.txt", "https://mtgtop8.com/event?": "mtgtop8.html" });
-    const deck = await fetchDeck("https://mtgtop8.com/event?e=93717&d=911751&f=MO", get);
+  it("reads an MTGTop8 deck and its title, five seconds apart", async () => {
+    const { get, asked } = recorded({ "https://mtgtop8.com/mtgo?d=911751": "mtgtop8.txt", "https://mtgtop8.com/event?": "mtgtop8.html" });
+    const waits: number[] = [];
+    const deck = await fetchDeck("https://mtgtop8.com/event?e=93717&d=911751&f=MO", get, async (ms) => void waits.push(ms));
     expect(deck.name).toBe("Rakdos Delirium - Player");
     expect(countCards(deck.sections.Main)).toBe(60);
     expect(countCards(deck.sections.Sideboard)).toBe(15);
+    expect(asked).toHaveLength(2);
+    expect(waits.at(-1)).toBeGreaterThan(4000);
+  });
+
+  it("does not ask the site again for the deck it fetched last, for five minutes", async () => {
+    const { get, asked } = recorded({ "https://api2.moxfield.com/v3/decks/all/abc_123-x": "moxfield.json", "https://archidekt.com/api/decks/7031486/": "archidekt.json" });
+    const link = "https://moxfield.com/decks/abc_123-x";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const first = await fetchDeck(link, get);
+      first.sections.Main = [];
+      vi.advanceTimersByTime(4 * 60_000);
+      const again = await fetchDeck(link, get);
+      expect(asked).toHaveLength(1);
+      expect(again).toMatchObject({ name: "Sample Modern Deck", site: "Moxfield" });
+      // A copy: what the first caller did to its deck is not in it.
+      expect(countCards(again.sections.Main)).toBe(60);
+      vi.advanceTimersByTime(2 * 60_000);
+      await fetchDeck(link, get);
+      expect(asked).toHaveLength(2);
+      // Another deck in between is fetched, and then the first one is too.
+      await fetchDeck("https://www.archidekt.com/decks/7031486/some_name", get);
+      await fetchDeck(link, get);
+      expect(asked).toHaveLength(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reads an MTGDecks page", async () => {
@@ -350,7 +378,7 @@ describe("deck search", () => {
   };
 
   it("reads MTGTop8 search rows into URLs forge_deck_save takes", async () => {
-    const { io, asked } = recorded([["https://mtgtop8.com/search?", "mtgtop8-search.html"]]);
+    const { io, asked, waits } = recorded([["https://mtgtop8.com/search?", "mtgtop8-search.html"]]);
     const { sites } = await searchDecks({ query: "burn", format: "Modern", site: "MTGTop8", limit: 2 }, io);
     expect(asked.map((a) => a.url)).toEqual(["https://mtgtop8.com/search?deck_titre=burn&format=MO"]);
     expect(sites).toHaveLength(1);
@@ -359,7 +387,9 @@ describe("deck search", () => {
       { name: "Burn", url: "https://mtgtop8.com/event?e=94105&d=914473&f=MO", format: "modern", author: "Player 1", event: "Friday night modern MTGBino - Perjuuj @ Endstep, place 2", date: "2026-11-20" },
       expect.objectContaining({ name: "Boros Burn", author: "Player 2", date: "2026-11-07" }),
     ]);
-    await expect(fetchDeck(sites[0].results[0].url, never)).rejects.toThrow("should not fetch");
+    // The deck fetch waits its turn after the search, on the same clock.
+    await expect(fetchDeck(sites[0].results[0].url, never, io.sleep)).rejects.toThrow("should not fetch");
+    expect(waits.at(-1)).toBeGreaterThan(4000);
   });
 
   it("searches MTGTop8 by card when no deck name matches, five seconds after the first request", async () => {
