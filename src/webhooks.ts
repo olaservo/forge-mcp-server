@@ -99,7 +99,7 @@ function reasonOf(err: unknown): DeliveryErrorReason {
 type Response = { status: number; body: string; cacheControl?: string };
 
 /** One request to a callback's host: https only, no redirects, addresses checked when the socket connects. */
-function send(insecure: boolean, method: "GET" | "POST", url: string, headers: Record<string, string>, body?: string): Promise<Response> {
+function send({ insecure, timeoutMs }: { insecure: boolean; timeoutMs: number }, method: "GET" | "POST", url: string, headers: Record<string, string>, body?: string): Promise<Response> {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
     const host = target.hostname.replace(/^\[|\]$/g, "");
@@ -113,7 +113,7 @@ function send(insecure: boolean, method: "GET" | "POST", url: string, headers: R
       {
         method,
         headers: body === undefined ? headers : { ...headers, "content-length": String(Buffer.byteLength(body)) },
-        timeout: POST_TIMEOUT_MS,
+        timeout: timeoutMs,
         ...(insecure ? {} : { lookup: publicLookup }),
       },
       (res) => {
@@ -121,7 +121,10 @@ function send(insecure: boolean, method: "GET" | "POST", url: string, headers: R
         let size = 0;
         res.on("data", (chunk: Buffer) => {
           size += chunk.length;
-          if (size <= MAX_RESPONSE_BYTES) chunks.push(chunk);
+          if (size <= MAX_RESPONSE_BYTES) return void chunks.push(chunk);
+          // A body over the limit is answered as empty, so the rest of it is not read.
+          resolve({ status: res.statusCode ?? 0, body: "", cacheControl: res.headers["cache-control"] });
+          req.destroy();
         });
         res.on("end", () => {
           const cacheControl = res.headers["cache-control"];
@@ -131,6 +134,9 @@ function send(insecure: boolean, method: "GET" | "POST", url: string, headers: R
       },
     );
     req.on("timeout", () => req.destroy(new DeliveryError("timeout")));
+    // The socket's timeout starts again with each byte, so an answer that trickles in needs a limit on the whole request.
+    const deadline = setTimeout(() => req.destroy(new DeliveryError("timeout")), timeoutMs);
+    req.on("close", () => clearTimeout(deadline));
     req.on("error", (err) => reject(new DeliveryError(reasonOf(err))));
     req.end(body);
   });
@@ -140,13 +146,13 @@ function send(insecure: boolean, method: "GET" | "POST", url: string, headers: R
  * The default `WebhookPost`: https only, no redirects, addresses checked when the socket connects.
  * `insecure` also allows http and non-public addresses, for a receiver on the same machine.
  */
-export function webhookPost({ insecure = false } = {}): WebhookPost {
-  return (url, headers, body) => send(insecure, "POST", url, headers, body);
+export function webhookPost({ insecure = false, timeoutMs = POST_TIMEOUT_MS } = {}): WebhookPost {
+  return (url, headers, body) => send({ insecure, timeoutMs }, "POST", url, headers, body);
 }
 
 /** The default `WebhookGet`, over the same path as `webhookPost`. */
-export function webhookGet({ insecure = false } = {}): WebhookGet {
-  return (url) => send(insecure, "GET", url, { accept: "application/json" });
+export function webhookGet({ insecure = false, timeoutMs = POST_TIMEOUT_MS } = {}): WebhookGet {
+  return (url) => send({ insecure, timeoutMs }, "GET", url, { accept: "application/json" });
 }
 
 /** The path prefixes in a receiver document's body, or none when it is not one. */
@@ -656,7 +662,12 @@ export class WebhookHub {
   private save(): void {
     if (!this.file) return;
     const temp = `${this.file}.tmp`;
-    writeFileSync(temp, JSON.stringify({ subscriptions: [...this.subs.values()], verified: [...this.verified] }, null, 2), { mode: 0o600 });
-    renameSync(temp, this.file);
+    // A write that fails must not fail the subscribe or the emit it runs in. The subscriptions stay in memory.
+    try {
+      writeFileSync(temp, JSON.stringify({ subscriptions: [...this.subs.values()], verified: [...this.verified] }, null, 2), { mode: 0o600 });
+      renameSync(temp, this.file);
+    } catch (err) {
+      console.error(`[forge-mcp-server] could not write ${this.file}: ${(err as Error).message}`);
+    }
   }
 }

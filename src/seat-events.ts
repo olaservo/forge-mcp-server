@@ -294,6 +294,8 @@ export async function waitForAsk(
   // The status now, which answers at once, gives the chat count to compare with.
   let status = await wait(-1, 1);
   if (since < 0) return status;
+  // A bridge that was restarted counts from zero, and a wait on the old bridge's revision would run its whole timeout.
+  if ((status.revision ?? since) < since) return status;
   const chatCount = status.chatCount ?? 0;
   const chatted = (status: SeatStatus): boolean => {
     const count = status.chatCount ?? 0;

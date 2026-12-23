@@ -444,6 +444,17 @@ describe("deck tools", () => {
     await client.close();
   });
 
+  it("finds a deck by its bare name among more than 200 decks whose names contain it", async () => {
+    const dirs = forgeHome();
+    for (let i = 0; i < 201; i++) writeFileSync(join(dirs.decks, "constructed", `Bolt Precon Variant ${i}.dck`), `[metadata]\nName=Bolt Precon Variant ${i}\n[Main]\n20 Mountain\n`);
+    const { bridge, calls } = fakeBridge({ "POST /lobby/deck": { deck: "Bolt Precon", size: 24 } });
+    const client = await connect(bridge, undefined, undefined, undefined, new DeckLibrary(dirs));
+    const set = await client.callTool({ name: "forge_lobby_deck", arguments: { name: "Bolt Precon" } });
+    expect(set.isError, JSON.stringify(set.content)).toBeFalsy();
+    expect((calls.at(-1)?.body as { dck?: string }).dck).toContain("4 Lightning Bolt|M10");
+    await client.close();
+  });
+
   it("describes the deck once when it is set, and finds a deck by its bare name", async () => {
     const { bridge, calls } = fakeBridge({ "POST /lobby/deck": { deck: "Bolt Precon", size: 24 } });
     const client = await connect(bridge);

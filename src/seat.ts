@@ -67,12 +67,16 @@ export function createSeat(log?: ActivityLog, bridge = new Bridge()) {
     if (asking) return;
     asking = true;
     while (!stopped) {
+      let status: SeatStatus;
       try {
-        await observe(await bridge.get<SeatStatus>("/status"));
-        break;
+        status = await bridge.get<SeatStatus>("/status");
       } catch {
         await new Promise<void>((done) => void setTimeout(done, ASK_AGAIN_MS).unref());
+        continue;
       }
+      // The bridge answered, and asking it again would fail the same way.
+      await observe(status).catch((e: Error) => console.error(`forge-mcp-server: the status after a burn was given up was not handled: ${e.message}`));
+      break;
     }
     asking = false;
   };

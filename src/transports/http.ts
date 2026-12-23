@@ -77,7 +77,9 @@ export async function eventNameMismatch(request: Request): Promise<Response | un
  */
 export function listenHttp({ bridge, skills, events, port, ...opts }: HttpOptions) {
   const host = process.env.FORGE_MCP_HOST ?? "127.0.0.1";
-  const allowedHosts = (process.env.FORGE_MCP_ALLOWED_HOSTS ?? `${host},localhost,127.0.0.1`).split(",").map((s) => s.trim());
+  // FORGE_MCP_ALLOWED_HOSTS adds to the names a client on this machine uses, so the mod's poll of the local URL still passes.
+  const added = (process.env.FORGE_MCP_ALLOWED_HOSTS ?? "").split(",").map((s) => s.trim()).filter((s) => s !== "");
+  const allowedHosts = [host, "localhost", "127.0.0.1", ...added];
   let token = opts.token ?? process.env.FORGE_MCP_TOKEN;
   const registryToken = opts.registry ? randomBytes(24).toString("hex") : undefined;
   const proxyToken = opts.proxyToken ?? process.env.FORGE_MCP_PROXY_TOKEN;

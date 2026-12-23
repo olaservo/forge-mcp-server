@@ -481,6 +481,31 @@ describe("webhook delivery", () => {
     expect((await memoryOnly.subscribe("ola", subscribeParams(newSecret(), { ttlMs: null }))).refreshBefore).not.toBeNull();
   });
 
+  it("keeps a subscription and the event log working when the subscriptions file cannot be written", async () => {
+    // The file's folder does not exist, so each write fails.
+    const file = join(mkdtempSync(join(tmpdir(), "forge-subs-")), "missing", "subscriptions.json");
+    const { post, events } = receiver();
+    let now = Date.now();
+    const log = new EventLog();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const hub = new WebhookHub(log, { post, file, now: () => now });
+    await hub.subscribe("ola", subscribeParams(newSecret()));
+    const heard: string[] = [];
+    log.onEmit((event) => heard.push(event.eventId));
+    const first = log.emit(YOUR_MOVE, { kind: "priority" });
+    await hub.idle();
+    expect(events()).toHaveLength(1);
+    // The subscription has expired, and dropping it writes the file from inside the emit.
+    now += 2 * 60 * 60 * 1000;
+    const second = log.emit(YOUR_MOVE, { kind: "priority" });
+    const lines = logged.mock.calls.map((call) => String(call[0]));
+    logged.mockRestore();
+    expect(heard).toEqual([first.eventId, second.eventId]);
+    expect(hub.size).toBe(0);
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line).toContain(`[forge-mcp-server] could not write ${file}: `);
+  });
+
   it("checks secrets and callback addresses", async () => {
     expect(isSigningSecret(newSecret())).toBe(true);
     expect(isSigningSecret(randomBytes(32).toString("base64"))).toBe(false);
@@ -494,6 +519,28 @@ describe("webhook delivery", () => {
     for (const url of ["http://receiver.example.com/x", "https://10.0.0.234/x", "https://localhost:9/x"]) {
       await expect(webhookPost()(url, {}, "{}"), url).rejects.toMatchObject({ reason: "connection_refused" });
     }
+  });
+
+  it("gives a callback's answer a time limit as a whole, and stops reading one that is too long", async () => {
+    // One answers a byte every 20 ms for 3 s. The other sends 1 MiB and never ends its answer.
+    const callback = createHttpServer((req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      if (req.url === "/slow") {
+        const drip = setInterval(() => res.write(" "), 20);
+        const stop = () => clearInterval(drip);
+        setTimeout(() => res.end(stop()), 3000).unref();
+        return void res.on("close", stop);
+      }
+      res.write(Buffer.alloc(1024 * 1024, "x"));
+    });
+    await new Promise<void>((resolve) => callback.listen(0, "127.0.0.1", resolve));
+    const origin = `http://127.0.0.1:${(callback.address() as AddressInfo).port}`;
+    const started = Date.now();
+    await expect(webhookPost({ insecure: true, timeoutMs: 300 })(`${origin}/slow`, {}, "{}")).rejects.toMatchObject({ reason: "timeout" });
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(await webhookPost({ insecure: true, timeoutMs: 2000 })(`${origin}/long`, {}, "{}")).toMatchObject({ status: 200, body: "" });
+    callback.closeAllConnections();
+    await new Promise((resolve) => callback.close(resolve));
   });
 
   it("serves the whole exchange over sockets behind a bearer token", async () => {
