@@ -6,9 +6,14 @@ try {
     [Console]::OutputEncoding = [Text.Encoding]::UTF8
     Import-Module (Join-Path $PSScriptRoot 'pin.psm1') -Force
     if (-not $PinRoot) {
+        # $GameDir has a copy of this script and a copy of pin.json. Started from there, the shared folder is the one
+        # saved at the first start. Started anywhere else, it is the folder this script and pin.json are in.
         $saved = Join-Path $GameDir 'pin-root.txt'
-        if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'pin.json')) { $PinRoot = $PSScriptRoot }
+        $installed = $PSScriptRoot.TrimEnd('\') -eq $GameDir.TrimEnd('\')
+        if (-not $installed -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'pin.json'))) { $PinRoot = $PSScriptRoot }
         elseif (Test-Path -LiteralPath $saved) { $PinRoot = ([IO.File]::ReadAllText($saved)).Trim() }
+        # A launcher up to 0.7.0-rc.11 saved $GameDir itself as the shared folder.
+        if ($PinRoot.TrimEnd('\') -eq $GameDir.TrimEnd('\')) { $PinRoot = '' }
     }
     $pin = Read-Pin $PinRoot $GameDir
     $pkg = Install-Server $pin $GameDir

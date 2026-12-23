@@ -93,16 +93,25 @@ function Get-KeyName([string]$model) {
 
 # Where a key comes from: the .env or DPAPI file that agents.json or launcher.json names for it.
 function Get-KeySource($settings, [string]$name) {
-    foreach ($keys in $agentKeys, $settings.keys) { if ($keys -and $keys.$name) { return $keys.$name } }
-    # A launcher before agents.json kept the Anthropic key under this name.
-    if ($name -eq 'ANTHROPIC_API_KEY') { return $settings.anthropicKey }
+    # A launcher before agents.json kept the Anthropic key under anthropicKey.
+    $sources = @($agentKeys, $settings.keys | ForEach-Object { if ($_) { $_.$name } })
+    if ($name -eq 'ANTHROPIC_API_KEY') { $sources += $settings.anthropicKey }
+    foreach ($source in $sources) {
+        # A DPAPI file that is gone is no source, so the launcher asks for the key again.
+        if ($source -and ($source.env -or ($source.dpapi -and (Test-Path -LiteralPath $source.dpapi)))) { return $source }
+    }
     return $null
 }
 
+# The value of NAME=value in a .env file, with or without "export" and quotes. '' when the file or the name is missing.
 function Read-EnvFile([string]$path, [string]$name) {
-    $line = Get-Content -LiteralPath $path | Where-Object { $_ -match "^$name=" } | Select-Object -First 1
+    if (-not (Test-Path -LiteralPath $path)) { return '' }
+    $start = "^\s*(export\s+)?$name\s*="
+    $line = Get-Content -LiteralPath $path | Where-Object { $_ -match $start } | Select-Object -First 1
     if (-not $line) { return '' }
-    return ($line -replace "^$name=", '').Trim().Trim('"')
+    $value = ($line -replace $start, '').Trim()
+    if ($value -match '^"(.*)"$' -or $value -match "^'(.*)'$") { return $Matches[1] }
+    return $value
 }
 
 # A key for a seat or the copilot chat: its environment variable, or its source, or one pasted here once and kept encrypted
@@ -135,8 +144,8 @@ function Get-Key($settings, [string]$name, [string]$who) {
 function Test-Key($settings, [string]$name) {
     if (-not $name -or [Environment]::GetEnvironmentVariable($name)) { return $true }
     $source = Get-KeySource $settings $name
-    if ($source -and $source.env) { return [bool]((Test-Path -LiteralPath $source.env) -and (Read-EnvFile $source.env $name)) }
-    return [bool]($source -and $source.dpapi -and (Test-Path -LiteralPath $source.dpapi))
+    if ($source -and $source.env) { return [bool](Read-EnvFile $source.env $name) }
+    return [bool]$source
 }
 
 # What -Agents says about a key, without showing it.
@@ -145,10 +154,10 @@ function Describe-Key($settings, [string]$name) {
     if ([Environment]::GetEnvironmentVariable($name)) { return "$name is set in the environment" }
     $source = Get-KeySource $settings $name
     if ($source -and $source.env) {
-        if ((Test-Path -LiteralPath $source.env) -and (Read-EnvFile $source.env $name)) { return "$name comes from $($source.env)" }
+        if (Read-EnvFile $source.env $name) { return "$name comes from $($source.env)" }
         return "$name is not in $($source.env)"
     }
-    if ($source -and $source.dpapi -and (Test-Path -LiteralPath $source.dpapi)) { return "$name is kept encrypted in $($source.dpapi)" }
+    if ($source) { return "$name is kept encrypted in $($source.dpapi)" }
     return "$name is not set yet. The launcher window asks for it the first time."
 }
 
@@ -379,7 +388,8 @@ try {
     }
     if ($Agent -and @($roster | ForEach-Object { $_.name }) -notcontains $Agent) { throw "No agent named $Agent. The launcher offers: $(@($roster | ForEach-Object { $_.name }) -join ', ')." }
     $pin = Read-Pin $PinRoot $GameDir
-    if ($pin.offline) { Say "The shared folder '$PinRoot' cannot be reached. Using the pin saved here, Forge $($pin.forge)." 'Yellow' }
+    if ($pin.offline -and $PinRoot) { Say "The shared folder '$PinRoot' cannot be reached. Using the pin saved here, Forge $($pin.forge)." 'Yellow' }
+    if ($pin.offline -and -not $PinRoot) { Say "This PC does not know where the shared folder is, so it uses the pin saved here, Forge $($pin.forge). Start `"Forge game.cmd`" in the shared folder once to follow it again." 'Yellow' }
     if ($pin.server -ne $package.version) { Say "pin.json names forge-mcp-server $($pin.server), and this launcher is $($package.version). The game uses $($package.version)." 'Yellow' }
     $bridgeJar = Join-Path $pkg "bridge\forge-agent-bridge-$($package.forgeAgentBridge.version)-forge-$($package.forgeAgentBridge.forge).jar"
     if (-not (Test-Path -LiteralPath $bridgeJar)) { throw "Missing the bridge jar $bridgeJar" }
@@ -400,7 +410,7 @@ try {
             $from = Join-Path $PSScriptRoot $f; $to = Join-Path $GameDir $f
             if (-not (Test-Path -LiteralPath $to) -or (Get-Sha256 $from) -ne (Get-Sha256 $to)) { Copy-Item -LiteralPath $from $to -Force }
         }
-        if ($PinRoot) { [IO.File]::WriteAllText((Join-Path $GameDir 'pin-root.txt'), $PinRoot) }
+        if ($PinRoot -and $PinRoot.TrimEnd('\') -ne $GameDir.TrimEnd('\')) { [IO.File]::WriteAllText((Join-Path $GameDir 'pin-root.txt'), $PinRoot) }
         $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Forge game.lnk'
         if (-not (Test-Path -LiteralPath $lnk)) {
             $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
@@ -425,7 +435,7 @@ try {
     if ($PinRoot -and (Test-Path -LiteralPath (Join-Path $PinRoot 'res\draft'))) {
         $ourCubes = @(Get-ChildItem -LiteralPath (Join-Path $PinRoot 'res\draft') -Filter *.draft | ForEach-Object { $_.BaseName } | Sort-Object)
         [IO.File]::WriteAllLines($saved, [string[]]$ourCubes)
-    } elseif (Test-Path -LiteralPath $saved) { $ourCubes = @(Get-Content -LiteralPath $saved) }
+    } elseif (Test-Path -LiteralPath $saved) { $ourCubes = @([IO.File]::ReadAllLines($saved) | Where-Object { $_ }) }
     # With no cubes in the shared folder, the first one Forge ships with.
     if (-not $ourCubes.Count) { $ourCubes = @(Get-ChildItem -LiteralPath (Join-Path $forge 'res\draft') -Filter *.draft | ForEach-Object { $_.BaseName } | Sort-Object | Select-Object -First 1) }
     if (-not $ourCubes.Count) { throw "No cubes in $forge\res\draft" }
