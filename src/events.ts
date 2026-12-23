@@ -64,7 +64,7 @@ export function registerEvents(server: McpServer, log: EventLog, webhooks?: Webh
   const events = EVENT_TYPES.map((e) => ({ ...e, delivery, ...(webhooks ? { encryption: [ENCRYPTION_SCHEME] } : {}) }));
   server.server.setRequestHandler("events/list", { params: z.looseObject({}).optional() }, async () => ({ resultType: "complete", events }));
   server.server.setRequestHandler("events/poll", { params: PollParams }, async (params) => {
-    checkEvent(params.name);
+    checkEvent(params.name, params.arguments);
     const result = log.poll(params.name, params.cursor, params.maxEvents, params.maxAgeMs);
     if (result.events.length > 0) activity?.(`poll ${params.name} returned ${result.events.map((e) => e.eventId).join(" ")}`);
     return { resultType: "complete", ...result };

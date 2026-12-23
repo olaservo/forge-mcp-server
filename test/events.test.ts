@@ -260,6 +260,9 @@ describe("events", () => {
 
     expect(await poll("otherproc:4")).toMatchObject({ events: [], truncated: true });
     await expect(client.request({ method: "events/poll", params: { name: "nope", cursor: null } }, Any)).rejects.toMatchObject({ code: -32023 });
+    // Neither event takes arguments, by poll as by stream.
+    await expect(client.request({ method: "events/poll", params: { name: YOUR_MOVE, arguments: { seat: 1 }, cursor: null } }, Any)).rejects.toMatchObject({ code: -32602, message: expect.stringContaining("takes no arguments") });
+    await expect(client.request({ method: "events/stream", params: { name: YOUR_MOVE, arguments: { seat: 1 }, cursor: null } }, Any)).rejects.toMatchObject({ code: -32602, message: expect.stringContaining("takes no arguments") });
     await client.close();
   });
 
