@@ -398,21 +398,30 @@ export function draftFor(bridge: Bridge): DraftMemory {
 
 type TableStatus = { revision?: number; draft?: Json; table?: { at?: unknown; over?: unknown } | null; lobby?: unknown };
 
+/** Waits on the bridge until `done` holds for its status or `ms` have passed. Answers the last status read and whether `done` held for it. */
+async function waitUntil<S extends { revision?: number }>(bridge: Bridge, done: (status: S) => boolean, ms: number): Promise<{ status: S; done: boolean }> {
+  const deadline = Date.now() + ms;
+  // The status now, which answers at once.
+  let status = await bridge.get<S>("/wait", { since: -1, timeout: 1 });
+  for (;;) {
+    if (done(status)) return { status, done: true };
+    const left = Math.ceil((deadline - Date.now()) / 1000);
+    if (left <= 0) return { status, done: false };
+    const since = status.revision ?? -1;
+    status = await bridge.get<S>("/wait", { since, timeout: left });
+    // The bridge answers with an unchanged revision when its own timeout ran out.
+    if ((status.revision ?? since) <= since) return { status, done: false };
+  }
+}
+
 /**
  * After a move at a draft table: waits up to `holdMs` for the seat's next turn or, when the draft is over, for the
  * pool. Answers whether the pool has arrived, with the revision to wait from.
  */
 export async function afterMove(bridge: Bridge, holdMs = PICK_HOLD_MS): Promise<{ pool: boolean; revision?: number; lobby?: unknown }> {
-  const deadline = Date.now() + holdMs;
-  let status = await bridge.get<TableStatus>("/wait", { since: -1, timeout: 1 });
-  for (;;) {
-    const pool = status.draft?.poolReceived === true && status.table?.over === true;
-    const left = Math.ceil((deadline - Date.now()) / 1000);
-    if (pool || typeof status.table?.at === "string" || !status.table || left <= 0) return { pool, revision: status.revision, lobby: status.lobby };
-    const since = status.revision ?? -1;
-    status = await bridge.get<TableStatus>("/wait", { since, timeout: left });
-    if ((status.revision ?? since) <= since) return { pool: false, revision: status.revision, lobby: status.lobby };
-  }
+  const pool = (status: TableStatus) => status.draft?.poolReceived === true && status.table?.over === true;
+  const { status, done } = await waitUntil<TableStatus>(bridge, (now) => pool(now) || typeof now.table?.at === "string" || !now.table, holdMs);
+  return { pool: done && pool(status), revision: status.revision, lobby: status.lobby };
 }
 
 /**
@@ -420,17 +429,8 @@ export async function afterMove(bridge: Bridge, holdMs = PICK_HOLD_MS): Promise<
  * A pack that was queued for the seat arrives at once, so most picks are answered with the next pack.
  */
 export async function afterPick(bridge: Bridge, holdMs = PICK_HOLD_MS): Promise<{ draft: Json; revision?: number; lobby?: unknown }> {
-  const deadline = Date.now() + holdMs;
-  let status = await bridge.get<{ revision?: number; draft?: Json; lobby?: unknown }>("/wait", { since: -1, timeout: 1 });
-  for (;;) {
-    const now = { draft: status.draft ?? {}, revision: status.revision, lobby: status.lobby };
-    // The pick cleared `pickPending`, so a pending pick is the next pack.
-    if (now.draft.pickPending === true || now.draft.poolReceived === true) return now;
-    const left = Math.ceil((deadline - Date.now()) / 1000);
-    if (left <= 0) return now;
-    const since = status.revision ?? -1;
-    status = await bridge.get<{ revision?: number; draft?: Json; lobby?: unknown }>("/wait", { since, timeout: left });
-    // The bridge answers with an unchanged revision when its own timeout ran out.
-    if ((status.revision ?? since) <= since) return { draft: status.draft ?? {}, revision: status.revision, lobby: status.lobby };
-  }
+  // The pick cleared `pickPending`, so a pending pick is the next pack.
+  const arrived = (status: { revision?: number; draft?: Json; lobby?: unknown }) => status.draft?.pickPending === true || status.draft?.poolReceived === true;
+  const { status } = await waitUntil(bridge, arrived, holdMs);
+  return { draft: status.draft ?? {}, revision: status.revision, lobby: status.lobby };
 }
