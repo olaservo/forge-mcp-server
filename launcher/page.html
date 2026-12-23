@@ -193,6 +193,7 @@ const $ = (id) => document.getElementById(id);
 const PHASES = {
   starting: "Starting. Loading cards takes about 40 seconds.",
   ready: "Ready. Join with the address below.",
+  sent: "The agent is taking its seat in that game. Leave the launcher window open until the match is over.",
   moving: "Moving to today's build. The download takes a few minutes.",
   moved: "Moved to today's build. Start Forge game again to play on it.",
   ended: "Ended. Start Forge game again for another one.",
@@ -361,7 +362,7 @@ function show(phase, log) {
   $("refused").textContent = log.length ? log[log.length - 1] : "";
   $("run").hidden = phase === "choose";
   $("phase").textContent = PHASES[phase] ?? phase;
-  $("stop").hidden = !(phase === "starting" || phase === "ready");
+  $("stop").hidden = !(phase === "starting" || phase === "ready" || phase === "sent");
   $("logBox").hidden = !log.length;
   $("log").textContent = log.join("\n").trim();
 }

@@ -95,7 +95,7 @@ function Read-Tiles {
     return $tiles
 }
 
-# Sets what the page shows as the launcher's step: choose, starting, ready, moving, ended or failed.
+# Sets what the page shows as the launcher's step: choose, starting, ready, sent, moving, moved, ended or failed.
 function Set-PagePhase([string]$phase) { if ($web) { $web.phase = $phase } }
 
 # Ends the launcher's step when Stop was pressed on the page. The page's thread has stopped what was already started,

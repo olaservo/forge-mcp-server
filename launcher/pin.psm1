@@ -90,16 +90,22 @@ function Install-Forge($pin, [string]$PinRoot, [string]$GameDir) {
 function Install-Server($pin, [string]$GameDir) {
     $dir = Join-Path $GameDir "server\$($pin.server)"
     $pkg = Join-Path $dir 'node_modules\@olaservo\forge-mcp-server'
-    if (-not (Test-Path -LiteralPath (Join-Path $pkg 'package.json'))) {
+    # npm writes the package before its dependencies, so the marker is what says the install finished. An install
+    # from before the marker is used as it is when the shared folder is away, and otherwise run once more.
+    $marker = Join-Path $dir 'installed.txt'
+    $there = Test-Path -LiteralPath (Join-Path $pkg 'package.json')
+    if (-not (Test-Path -LiteralPath $marker) -and -not ($there -and $pin.offline)) {
         if ($pin.offline) { Stop-Here "forge-mcp-server $($pin.server) is not installed here, and the shared folder cannot be reached." }
         if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) { Stop-Here 'Node.js is not installed. Install Node 24 or newer from https://nodejs.org.' }
         $spec = if ($pin.serverPackage) { $pin.serverPackage } else { "@olaservo/forge-mcp-server@$($pin.server)" }
-        Write-Host "Installing forge-mcp-server $($pin.server)."
+        Write-Host $(if ($there) { "Checking the install of forge-mcp-server $($pin.server)." } else { "Installing forge-mcp-server $($pin.server)." })
         New-Item -ItemType Directory -Force $dir | Out-Null
         $ErrorActionPreference = 'Continue'
         & npm.cmd install --prefix $dir --no-audit --no-fund --loglevel error $spec 2>&1 | Out-Host
         $code = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
-        if ($code) { Stop-Here "npm could not install $spec." }
+        if ($code -and -not $there) { Stop-Here "npm could not install $spec." }
+        if ($code) { Write-Host "npm could not check $spec. Using the copy that is here." -ForegroundColor Yellow }
+        else { Set-Content -LiteralPath $marker $pin.server }
     }
     Set-Junction (Join-Path $GameDir 'server\current') $dir
     return $pkg

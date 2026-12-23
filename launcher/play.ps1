@@ -26,6 +26,12 @@ function Say([string]$text, [string]$color) {
     if ($color) { Write-Host $text -ForegroundColor $color } else { Write-Host $text }
     if ($web) { [void]$web.log.Add($text) }
 }
+
+# The last lines of a log that explains a failure, in the window and on the page.
+function Say-Tail([string[]]$paths, [int]$count) {
+    $lines = @($paths | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-Content -LiteralPath $_ -Tail $count })
+    if ($lines) { Say (($lines | ForEach-Object { [string]$_ }) -join "`n") }
+}
 . (Join-Path $PSScriptRoot 'page.ps1')
 
 # Windows command-line quoting for one argument, as Java, node and uv read it.
@@ -555,7 +561,7 @@ try {
         if (-not $found) { throw "No answer from $address, port $gamePort. Is the host window at READY, and does its firewall allow Java?" }
         $task = "Join the Forge lobby at ${address}:$gamePort as $seatName and ready up. The host runs a draft there. The other player is a person, who may join after you and may take a while on a pick or a turn, so end your turn and wait for the next event. Draft, build your deck from the pool, ready again, and play the match to its end. Do not concede."
         $seat = Start-Seat $seatName $task @('--stop-on', 'kind=game_over', '--max-turns', '600', '--finish', 'The match is over. Say good game in chat, then leave the lobby with forge_disconnect.') $logs $stamp $forge
-        Set-PagePhase 'ready'
+        Set-PagePhase 'sent'
         Say "`n$seatName is taking its seat. Leave this window open until the match is over. Close it to take $seatName out.`nLogs: $logs\$stamp-$seatLog.*"
         $seat.WaitForExit()
         Say "`n$seatName has left."
@@ -591,9 +597,9 @@ try {
     $waited = 0
     while (-not (Select-String -LiteralPath $hostLog -Pattern '^MATCH_HOST_READY' -Quiet)) {
         Assert-NotStopped
-        if ($server.HasExited) { Get-Content "$hostLog.err", $hostLog -Tail 8; throw "The host stopped. Its log: $hostLog" }
+        if ($server.HasExited) { Say-Tail "$hostLog.err", $hostLog 8; throw "The host stopped. Its log: $hostLog" }
         # A bridge up to 0.1.12-rc.4 stays up with no ready line when the Forge build lacks something it calls.
-        if (++$waited -gt 300) { Get-Content "$hostLog.err", $hostLog -Tail 8; throw "The host is not ready after five minutes. Its log: $hostLog" }
+        if (++$waited -gt 300) { Say-Tail "$hostLog.err", $hostLog 8; throw "The host is not ready after five minutes. Its log: $hostLog" }
         Start-Sleep 1
     }
     $lan = @(Get-LanAddresses)
@@ -657,7 +663,7 @@ try {
         if ($CheckOnly) { $seat.WaitForExit() } else { Wait-Game $seat }
         if ($CheckOnly) {
             $out = Get-Content -LiteralPath (Join-Path $logs "$stamp-$seatLog.log") -Raw -ErrorAction SilentlyContinue
-            if ($seat.ExitCode) { Get-Content (Join-Path $logs "$stamp-$seatLog.err.log") -Tail 15; throw "The seat check for $seatName failed with exit code $($seat.ExitCode)." }
+            if ($seat.ExitCode) { Say-Tail (Join-Path $logs "$stamp-$seatLog.err.log") 15; throw "The seat check for $seatName failed with exit code $($seat.ExitCode)." }
             # The copilot chat reads the watched seat's view. /view asks no model.
             $env:FORGE_COPILOT_SESSION = $copilotSession
             $ErrorActionPreference = 'Continue'
