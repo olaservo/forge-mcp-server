@@ -236,8 +236,12 @@ export class LobbyHost {
     // An event is played in a Limited lobby.
     const hosted = event ? { ...settings, limited: true } : settings;
     this.settings = hosted;
-    this.starting = this.launch(hosted, timeoutMs).finally(() => (this.starting = undefined));
-    return this.starting;
+    // A start that was stopped can end after the next one has begun, and that one is still starting then.
+    const starting = this.launch(hosted, timeoutMs).finally(() => {
+      if (this.starting === starting) this.starting = undefined;
+    });
+    this.starting = starting;
+    return starting;
   }
 
   private async launch(settings: HostSettings, timeoutMs: number): Promise<HostState> {
@@ -312,7 +316,8 @@ export class LobbyHost {
       const timer = setTimeout(() => fail("The Forge host did not come up in time."), timeoutMs);
       child.stdout?.on("data", (d: Buffer) => {
         process.stderr.write(`[forge-host] ${d}`);
-        if (ready) return;
+        // After stop() the host's fields belong to no host, or to the next one.
+        if (ready || this.child !== child) return;
         output = (output + outText.write(d)).slice(-2000);
         // Java ends the line with a carriage return and a line feed on Windows, and "." stops at the first.
         const whole = new RegExp(`${READY}[^\\n]*\\n`).exec(output)?.[0];
@@ -347,7 +352,8 @@ export class LobbyHost {
       });
       child.on("error", (e) => fail(`The Forge host could not be started: ${e.message}`));
       child.on("exit", (code) => {
-        if (this.child !== child) return;
+        // stop() ran. During the start, only the timer would otherwise end the wait.
+        if (this.child !== child) return fail("The Forge host was stopped before it was ready.");
         const missing = errors.includes("ClassNotFoundException") ? ` The bridge jar has no MatchHost; forge_host needs forge-agent-bridge ${MIN_BRIDGE} or later.` : "";
         const inUse = errors.includes("BindException") ? ` Port ${settings.port} is in use.` : "";
         // The host says why it refuses its arguments, an AI deck it cannot find among them.

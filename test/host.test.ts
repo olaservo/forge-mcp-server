@@ -1,10 +1,24 @@
+import type { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { delimiter } from "node:path";
 import { describe, expect, it } from "vitest";
 import { draftRules } from "../src/draft-rules.js";
-import { atLeast, DRAFT_VARIANTS, MIN_BRIDGE, TABLE_VARIANTS } from "../src/host.js";
+import { atLeast, DRAFT_VARIANTS, LobbyHost, MIN_BRIDGE, TABLE_VARIANTS } from "../src/host.js";
 import { fakeHost } from "./helpers.js";
 
 const settings = { port: 36750, seats: 2, limited: true, games: 1 };
+const READY = "MATCH_HOST_READY port=36750 forge=2.0.17-SNAPSHOT-12.21 bridge=0.1.12-rc.4\n";
+
+/** A host whose processes print nothing until `say` is called, and exit a moment after they are killed, as a real one does. */
+function quietHost() {
+  const children: { say: (text: string) => void }[] = [];
+  const fakeSpawn = (() => {
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => setImmediate(() => child.emit("exit", null, "SIGTERM")) });
+    children.push({ say: (text) => child.stdout.emit("data", Buffer.from(text)) });
+    return child;
+  }) as unknown as typeof spawn;
+  return { host: new LobbyHost({ jar: "forge.jar", bridgeJar: "bridge.jar", cwd: ".", spawn: fakeSpawn, addresses: () => ["192.0.2.10"] }), children };
+}
 
 describe("LobbyHost", () => {
   it("starts the bridge jar's MatchHost and answers once it listens", async () => {
@@ -31,6 +45,40 @@ describe("LobbyHost", () => {
     expect(killed).toEqual([1]);
     await host.start({ ...settings, limited: false });
     expect(spawned[1]).not.toContain("--limited");
+  });
+
+  it("fails a start that is waiting when the host is stopped", async () => {
+    const { host } = quietHost();
+    const started = host.start(settings, 300);
+    host.stop();
+    await expect(started).rejects.toThrow("The Forge host was stopped before it was ready.");
+  });
+
+  it("takes nothing from a stopped host that still prints its ready line", async () => {
+    const { host, children } = quietHost();
+    const first = host.start({ ...settings, limited: false, ai: 1 }, 300);
+    first.catch(() => {});
+    host.stop();
+    const second = host.start(settings);
+    children[0].say(`MATCH_HOST_AI slot=1 name=Henry deck=Rebel's Call\n${READY}`);
+    await expect(first).rejects.toThrow("stopped before it was ready");
+    children[1].say(READY);
+    expect(await second).toEqual({ running: true, ...settings, addresses: ["192.0.2.10"] });
+  });
+
+  it("keeps a second start waiting after the start before it has failed", async () => {
+    const { host, children } = quietHost();
+    const first = host.start(settings, 30);
+    first.catch(() => {});
+    host.stop();
+    const second = host.start(settings);
+    await expect(first).rejects.toThrow();
+    await new Promise((r) => setTimeout(r, 50));
+    const third = host.start(settings);
+    expect(await Promise.race([third, new Promise((r) => setTimeout(r, 20, "waiting"))])).toBe("waiting");
+    children[1].say(READY);
+    expect((await third).running).toBe(true);
+    expect((await second).running).toBe(true);
   });
 
   it("passes the games per match and takes the host's word for them", async () => {
