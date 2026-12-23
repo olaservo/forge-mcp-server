@@ -85,11 +85,12 @@ export function pendingMove(status: SeatStatus, awaited?: number): Move | undefi
   const drafting = ((draft?.packNumber ?? 0) > 0 || (table?.started === true && poolEvent == null)) && !draft?.poolReceived;
   if (seat && seat.ready === false && !drafting) {
     // Before a draft or sealed event starts there is no pool to build from, and the host cannot start until every seat is ready.
+    // The portrait comes first here too: the guides have a seat choose one before it readies in any lobby.
     const beforeEvent = lobby?.limitedMode === true && lobby.event?.phase === "LOBBY_GATHER" && lobby.event.eventId !== poolEvent;
     // With the deck from the pool in the slot, the ready flag is all that is missing.
     const built = poolIsForThisLobby;
     const prompt = beforeEvent
-      ? "You are seated in a Limited lobby with an event set up and you are not ready. Ready up so the host can start it. No deck is needed yet."
+      ? "You are seated in a Limited lobby with an event set up and you are not ready. Set your name and portrait, then ready up so the host can start it. No deck is needed yet."
       : built
         ? "Your deck for the Limited match is set and you are not ready. Ready up with forge_lobby_ready."
         : "You are seated in the lobby and not ready. Set your name, portrait and deck, then ready up.";
@@ -294,6 +295,8 @@ export async function waitForAsk(
   // The status now, which answers at once, gives the chat count to compare with.
   let status = await wait(-1, 1);
   if (since < 0) return status;
+  // A bridge that was restarted counts from zero, and a wait on the old bridge's revision would run its whole timeout.
+  if ((status.revision ?? since) < since) return status;
   const chatCount = status.chatCount ?? 0;
   const chatted = (status: SeatStatus): boolean => {
     const count = status.chatCount ?? 0;

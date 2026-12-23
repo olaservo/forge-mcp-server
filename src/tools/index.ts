@@ -1,7 +1,6 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import type { CallToolResult, McpServer, ToolCallback } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { avatarPage, avatarSetting, avatarSheetPath, AVATARS_PER_PAGE } from "../avatars.js";
+import { avatarGiven, avatarOnJoin, avatarPage, avatarSheetPath, AVATARS_PER_PAGE } from "../avatars.js";
 import { Bridge } from "../bridge.js";
 import { parseDck } from "../decks/decklist.js";
 import { sharedLibrary, type DeckLibrary } from "../decks/library.js";
@@ -28,32 +27,6 @@ async function lobbyChange(bridge: Bridge, path: string, body: unknown): Promise
   const answer = await bridge.post(path, body);
   await bridge.get("/wait", { since: before, timeout: 2 });
   return (await bridge.get<{ lobby?: unknown }>("/status")).lobby ?? answer;
-}
-
-/**
- * Gives the seat the picture `FORGE_AVATAR` asks for, with no tool call. The bridge answers a join before the lobby
- * has arrived, so this waits up to 3 seconds for the seat's slot, and then up to 2 for the host to show the picture.
- * Returns the lobby with it, or undefined when nothing was set.
- */
-async function avatarOnJoin(bridge: Bridge): Promise<unknown> {
-  if (!process.env.FORGE_AVATAR?.trim()) return undefined;
-  type Lobby = { mySlot?: number | null; slots?: { index?: number | null; avatar?: number | null }[] | null };
-  const read = async () => (await bridge.get<{ lobby?: Lobby | null }>("/status")).lobby ?? undefined;
-  const mine = (lobby: Lobby | undefined) => lobby?.slots?.find((slot) => slot.index === lobby.mySlot);
-  let lobby = await read();
-  for (let i = 0; i < 30 && !mine(lobby); i++) {
-    await sleep(100);
-    lobby = await read();
-  }
-  if (!mine(lobby)) return undefined;
-  const index = await avatarSetting((lobby?.slots ?? []).flatMap((slot) => (typeof slot.avatar === "number" ? [slot.avatar] : [])));
-  if (index === undefined) return undefined;
-  await bridge.post("/lobby/avatar", { index });
-  for (let i = 0; i < 20 && mine(lobby)?.avatar !== index; i++) {
-    await sleep(100);
-    lobby = await read();
-  }
-  return lobby;
 }
 
 /** What forge_draft_pick answers a pick that names no pack. */
@@ -98,7 +71,8 @@ export async function seatStatus(bridge: Bridge, events?: () => { source: string
   // A bridge from 0.1.12-rc.4 names its version and the Forge build it runs.
   const build = whole.build as { bridge?: string; forge?: string } | undefined;
   const outdated = atLeast(build?.bridge, MIN_BRIDGE) ? undefined : `This server needs forge-agent-bridge ${MIN_BRIDGE} or later, and the bridge is ${build?.bridge ?? "older"}. Some tools will fail or answer with less.`;
-  return { bridge: { url: bridge.url, startup: started, version: build?.bridge, forge: build?.forge, outdated }, events: events?.(), ...withoutIdleDraft(whole) };
+  const avatarSet = avatarGiven(bridge, whole.lobby);
+  return { bridge: { url: bridge.url, startup: started, version: build?.bridge, forge: build?.forge, outdated }, events: events?.(), ...(avatarSet !== undefined && { avatarSet }), ...withoutIdleDraft(whole) };
 }
 
 export function registerTools(
@@ -135,6 +109,7 @@ export function registerTools(
         "draft progress (whether a pick is pending), game summary (prompt, buttons, pending decision) and recent chat. " +
         "`bridge` has the bridge's `version` and the Forge build it runs as `forge`, which every player in the lobby has to run too. " +
         "`events` has the prefix of this process's event ids (`source`) and whether it serves them over HTTP (`http`) and at which address (`url`). " +
+        "`avatarSet` is the index of the lobby picture the server gave the seat as it joined, when `FORGE_AVATAR` is set and the slot still shows it. " +
         "Call this first, and after forge_wait.",
       inputSchema: z.object({}),
       outputSchema: out.StatusWithBridge,
@@ -149,13 +124,14 @@ export function registerTools(
       title: "Join a Forge host",
       description:
         "Connect this seat to a Forge host's online lobby (the host clicks Host in Forge's Online Multiplayer screen; " +
-        "default port 36743). Takes an open lobby slot under the given display name.",
+        "default port 36743). Takes an open lobby slot under the given display name. " +
+        "With `FORGE_AVATAR` set on the server the seat is given its lobby picture as it joins, and the answer has its index as `avatarSet`.",
       inputSchema: z.object({
         host: z.string().default("127.0.0.1").describe("Hostname or IP of the Forge host"),
         port: z.number().int().default(36743),
         name: z.string().default("Agent").describe("Display name shown to the other players"),
       }),
-      outputSchema: out.Status,
+      outputSchema: out.Joined,
       annotations: acting,
     },
     async ({ host: address, port, name }) =>
@@ -168,7 +144,8 @@ export function registerTools(
         const joined = await bridge.post<Record<string, unknown>>("/connect", { host: address, port, name });
         // The seat is joined whether or not its picture could be set.
         const lobby = await avatarOnJoin(bridge).catch(() => undefined);
-        return withoutIdleDraft(lobby === undefined ? joined : { ...joined, lobby });
+        const avatarSet = avatarGiven(bridge, lobby);
+        return withoutIdleDraft(lobby === undefined ? joined : { ...joined, lobby, ...(avatarSet !== undefined && { avatarSet }) });
       }),
   );
 
@@ -279,7 +256,8 @@ export function registerTools(
         if (!deckId && name && !dck) {
           // A bare name, as a seat gave for a precon on 2026-11-24. The bridge knows only two folders by name.
           const wanted = name.trim().toLowerCase();
-          const named = (await decks.list({ query: name, limit: 200, offset: 0 })).decks.filter((d) => d.name.toLowerCase() === wanted);
+          // Every match is read: a page of them could leave out the deck with exactly this name, or a second one.
+          const named = (await decks.list({ query: name, limit: Number.MAX_SAFE_INTEGER, offset: 0 })).decks.filter((d) => d.name.toLowerCase() === wanted);
           if (named.length === 1) deckId = named[0].id;
         }
         const chosen = deckId ? decks.read(deckId) : undefined;

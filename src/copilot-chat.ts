@@ -1,5 +1,8 @@
 import { readFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
+import { watchSeat } from "./copilot.js";
+import type { CopilotAccess } from "./host.js";
+import { SeatMemory } from "./view.js";
 
 type Json = Record<string, unknown>;
 
@@ -37,7 +40,7 @@ export function describe(view: Json): string {
     case "draft":
       return `Draft: ${count(view.pack)} cards in the pack, ${count(view.picks)} picked.`;
     case "table":
-      return `Draft at a table, on a web page.${view.yourTurn === true ? " It is their move." : ""}`;
+      return `Draft at a table, on a web page.${(view.table as Json | undefined)?.yourTurn === true ? " It is their move." : ""}`;
     case "deck":
       return view.main ? `Deck readied: ${count(view.main)} main, ${count(view.sideboard)} sideboard.` : `Pool: ${count(view.pool)} cards. Edits not readied with stay in Forge.`;
     case "match":
@@ -45,6 +48,14 @@ export function describe(view: Json): string {
     default:
       return typeof view.message === "string" ? view.message : "They are in no draft or game yet.";
   }
+}
+
+/**
+ * Reads the watched seat's view for the chat. `session` is read on each question, so a new host is found. Each read
+ * has a memory of its own: the model is sent no earlier view, so no rules text or log line counts as already told.
+ */
+export function questionView(session: () => CopilotAccess, fetchImpl?: typeof fetch): () => Promise<Json> {
+  return async () => watchSeat(session(), new SeatMemory(), { fetch: fetchImpl });
 }
 
 /**

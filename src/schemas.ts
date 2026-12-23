@@ -344,7 +344,10 @@ export const Status = z.looseObject({
   chatCount: num,
 });
 
-export const StatusWithBridge = Status.extend({
+/** What forge_connect returns: the status, and as `avatarSet` the lobby picture the server gave the seat for `FORGE_AVATAR`, while the slot shows it. */
+export const Joined = Status.extend({ avatarSet: num });
+
+export const StatusWithBridge = Joined.extend({
   bridge: z.looseObject({ url: str, startup: str, version: str, forge: str, outdated: str }).nullish(),
   events: z.looseObject({ source: str, http: bool, url: str, registry: str }).nullish(),
 });

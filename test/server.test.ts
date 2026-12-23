@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { request as httpRequest } from "node:http";
+import { describe, expect, it, vi } from "vitest";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { InMemoryServerEventBus } from "@modelcontextprotocol/server";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -87,6 +88,24 @@ describe("forge-mcp-server", () => {
     server.close();
   });
 
+  it("FORGE_MCP_ALLOWED_HOSTS adds host names to the ones a local client uses", async () => {
+    /** The status a request for a path the server does not have gets under this Host header: 404, or 403 from the host guard. */
+    const statusFor = (port: number, host: string) =>
+      new Promise<number | undefined>((resolve, reject) => {
+        httpRequest({ host: "127.0.0.1", port, path: "/nothing", headers: { host } }, (res) => resolve(res.resume().statusCode)).on("error", reject).end();
+      });
+    const { bridge } = fakeBridge({});
+    for (const value of ["seat.example.com", " seat.example.com , other.example.com", ""]) {
+      vi.stubEnv("FORGE_MCP_ALLOWED_HOSTS", value);
+      const server = listenHttp({ bridge, skills: undefined, events: new EventLog(), port: 0 });
+      vi.unstubAllEnvs();
+      expect(await server.listening).toBe(true);
+      const answers = await Promise.all(["127.0.0.1", "localhost", "seat.example.com", "evil.example.com"].map((host) => statusFor(server.port(), `${host}:${server.port()}`)));
+      server.close();
+      expect(answers, JSON.stringify(value)).toEqual([404, 404, value === "" ? 403 : 404, 403]);
+    }
+  });
+
   it("forge://status has the same payload as forge_status", async () => {
     const { bridge } = fakeBridge({ "GET /status": status });
     const log = new EventLog();
@@ -136,6 +155,60 @@ describe("forge-mcp-server", () => {
     pending?.();
     expect(seen).toEqual([4, 5]);
     expect(seeds).toEqual([3]);
+  });
+
+  it("status watcher asks a restarted bridge for its revision, not for one after the old bridge's", async () => {
+    // The first bridge is at revision 57 and goes away. The one that replaces it counts from zero.
+    const answers: (number | undefined)[] = [57, undefined, 2];
+    const asked: (string | null)[] = [];
+    let pending: (() => void) | undefined;
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = new URL(typeof input === "string" ? input : (input as URL).toString());
+      asked.push(url.searchParams.get("since"));
+      if (asked.length > answers.length) await new Promise<void>((r) => (pending = r));
+      const next = answers[asked.length - 1];
+      if (next === undefined) throw new Error("connection refused");
+      return new Response(JSON.stringify({ revision: next }), { status: 200 });
+    };
+    const seen: number[] = [];
+    const seeds: unknown[] = [];
+    const watcher = new StatusWatcher(new Bridge({ baseUrl: "http://bridge.test", fetch: fetchImpl }), (r) => {
+      seen.push(r);
+    }, { sleep: async () => {}, onSeed: (status) => void seeds.push(status.revision) });
+    watcher.start();
+    while (asked.length <= answers.length) await new Promise((r) => setTimeout(r, 5));
+    watcher.stop();
+    pending?.();
+    expect(asked).toEqual(["-1", "57", "-1", "2"]);
+    expect(seen).toEqual([2]);
+    expect(seeds).toEqual([57]);
+  });
+
+  it("status watcher logs a handler that throws and does not wait as it does for a bridge that is down", async () => {
+    const revisions = [3, 4, 5];
+    let pending: (() => void) | undefined;
+    const fetchImpl: typeof fetch = async () => {
+      const next = revisions.shift();
+      if (next === undefined) await new Promise<void>((r) => (pending = r));
+      return new Response(JSON.stringify({ revision: next ?? 5 }), { status: 200 });
+    };
+    const seen: number[] = [];
+    let slept = 0;
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const watcher = new StatusWatcher(new Bridge({ baseUrl: "http://bridge.test", fetch: fetchImpl }), (r) => {
+      seen.push(r);
+      if (r === 4) throw new Error("no such slot");
+    }, { sleep: async () => void slept++ });
+    watcher.start();
+    while (revisions.length > 0) await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, 20));
+    watcher.stop();
+    pending?.();
+    const lines = logged.mock.calls.map((call) => String(call[0]));
+    logged.mockRestore();
+    expect(seen).toEqual([4, 5]);
+    expect(slept).toBe(0);
+    expect(lines).toEqual(["forge-mcp-server: bridge revision 4 was not handled: no such slot"]);
   });
 
   it("reports bridge errors as tool errors, not protocol errors", async () => {

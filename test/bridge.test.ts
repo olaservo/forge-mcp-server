@@ -1,14 +1,18 @@
 import type { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Bridge, autoJoinArgs } from "../src/bridge.js";
 
-/** Stands in for `spawn`: records each command line and starts no process. */
-function fakeSpawn() {
+/** Stands in for `spawn`: records each command line and starts no process. `ended` is what each process reports of its end. */
+function fakeSpawn(ended: { signalCode?: string; error?: Error } = {}) {
   const spawned: string[][] = [];
   let killed = 0;
   const spawnImpl = ((_command: string, args: string[]) => {
     spawned.push(args);
-    return { exitCode: null, kill: () => killed++ };
+    const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: ended.signalCode ?? null, kill: () => killed++ });
+    // Node reports a command it cannot run after spawn has returned.
+    if (ended.error) process.nextTick(() => child.emit("error", ended.error));
+    return child;
   }) as unknown as typeof spawn;
   return { spawned, spawnImpl, killed: () => killed };
 }
@@ -27,6 +31,20 @@ describe("autoJoinArgs", () => {
       "--auto-join-deck",
       "My Deck",
     ]);
+  });
+});
+
+describe("a refusal from the bridge", () => {
+  it("is reported with its error, its body, or the status text when the body is empty", async () => {
+    const answers: Record<string, Response> = {
+      "/a": new Response(JSON.stringify({ error: "no pack is waiting" }), { status: 409 }),
+      "/b": new Response("Bad Gateway from a proxy", { status: 502 }),
+      "/c": new Response("", { status: 503, statusText: "Service Unavailable" }),
+    };
+    const bridge = new Bridge({ baseUrl: "http://bridge.test", fetch: (async (input: string) => answers[new URL(input).pathname]) as typeof fetch });
+    await expect(bridge.get("/a")).rejects.toMatchObject({ message: "no pack is waiting", status: 409 });
+    await expect(bridge.get("/b")).rejects.toMatchObject({ message: "Bad Gateway from a proxy", status: 502 });
+    await expect(bridge.get("/c")).rejects.toMatchObject({ message: "Service Unavailable", status: 503 });
   });
 });
 
@@ -105,6 +123,27 @@ describe("a bridge of its own", () => {
     expect(spawned).toHaveLength(1);
   });
 
+  it("fails the start when Java cannot be run", async () => {
+    vi.stubEnv("FORGE_BRIDGE_URL", undefined);
+    const { spawnImpl } = fakeSpawn({ error: new Error("spawn java ENOENT") });
+    const fetchImpl = (async () => {
+      await new Promise((r) => setImmediate(r));
+      throw new Error("connection refused");
+    }) as typeof fetch;
+    const bridge = new Bridge({ jar: "forge.jar", bridgeJar: "bridge.jar", fetch: fetchImpl, freePort: async () => 40123, spawn: spawnImpl });
+    await expect(bridge.ensureStarted()).rejects.toThrow("Java could not be run: spawn java ENOENT");
+  });
+
+  it("fails the start when the process was ended by a signal", async () => {
+    vi.stubEnv("FORGE_BRIDGE_URL", undefined);
+    const { spawnImpl } = fakeSpawn({ signalCode: "SIGKILL" });
+    const fetchImpl = (async () => {
+      throw new Error("connection refused");
+    }) as typeof fetch;
+    const bridge = new Bridge({ jar: "forge.jar", bridgeJar: "bridge.jar", fetch: fetchImpl, freePort: async () => 40123, spawn: spawnImpl });
+    await expect(bridge.ensureStarted(50)).rejects.toThrow("Forge bridge was ended by SIGKILL before it was ready");
+  });
+
   it("is not spawned without the jars", async () => {
     vi.stubEnv("FORGE_BRIDGE_URL", undefined);
     vi.stubEnv("FORGE_JAR", undefined);
@@ -161,5 +200,19 @@ describe("FORGE_BRIDGE_URL", () => {
     expect(await bridge.ensureStarted()).toBe("started");
     expect(spawned[0]!.slice(spawned[0]!.indexOf("--port"))).toEqual(["--port", "36744", "--exit-with-parent"]);
     expect(bridge.url).toBe("http://127.0.0.1:36744");
+  });
+
+  it("stops the process it spawned there before it spawns another", async () => {
+    vi.stubEnv("FORGE_BRIDGE_URL", "http://127.0.0.1:36744");
+    const { spawned, spawnImpl, killed } = fakeSpawn();
+    const fetchImpl = (async () => {
+      throw new Error("connection refused");
+    }) as typeof fetch;
+    const bridge = new Bridge({ jar: "forge.jar", bridgeJar: "bridge.jar", fetch: fetchImpl, freePort: async () => 40123, spawn: spawnImpl });
+    await expect(bridge.ensureStarted(0)).rejects.toThrow("did not come up in time");
+    expect(killed()).toBe(0);
+    await expect(bridge.ensureStarted(0)).rejects.toThrow("did not come up in time");
+    expect(spawned).toHaveLength(2);
+    expect(killed()).toBe(1);
   });
 });

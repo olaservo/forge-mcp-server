@@ -1,3 +1,4 @@
+import { avatarOnJoin } from "./avatars.js";
 import { Bridge } from "./bridge.js";
 import { draftFor } from "./draft.js";
 import { EventLog } from "./event-log.js";
@@ -55,7 +56,13 @@ export function createSeat(log?: ActivityLog, bridge = new Bridge()) {
   const moves = new MoveTracker(events);
   const chat = new ChatTracker(events);
   const memory = memoryFor(bridge);
+  let seated = false;
   const observe = async (status: SeatStatus) => {
+    // A seat the bridge took by itself was joined by no forge_connect, so its picture is set when its slot first shows.
+    const mySlot = status.lobby?.mySlot ?? -1;
+    const sits = status.lobby?.slots?.some((s, i) => (s.index ?? i) === mySlot) ?? false;
+    if (sits && !seated && process.env.FORGE_AUTO_JOIN) void avatarOnJoin(bridge).catch(() => undefined);
+    seated = sits;
     // A burn named with the pick before it is made by that call, and the call's answer has what comes next.
     if (status.game?.inGame || !draftFor(bridge).isAnswered(status)) await moves.observeWith(status, (data) => eventView(bridge, memory, status, data));
     chat.observe(status);
@@ -67,12 +74,16 @@ export function createSeat(log?: ActivityLog, bridge = new Bridge()) {
     if (asking) return;
     asking = true;
     while (!stopped) {
+      let status: SeatStatus;
       try {
-        await observe(await bridge.get<SeatStatus>("/status"));
-        break;
+        status = await bridge.get<SeatStatus>("/status");
       } catch {
         await new Promise<void>((done) => void setTimeout(done, ASK_AGAIN_MS).unref());
+        continue;
       }
+      // The bridge answered, and asking it again would fail the same way.
+      await observe(status).catch((e: Error) => console.error(`forge-mcp-server: the status after a burn was given up was not handled: ${e.message}`));
+      break;
     }
     asking = false;
   };

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { Bridge } from "../src/bridge.js";
 import { View } from "../src/schemas.js";
 import { SeatMemory, plainText } from "../src/view.js";
 import { fakeBridge } from "./helpers.js";
@@ -174,6 +175,21 @@ describe("the view an action returns", () => {
     other.saw(7);
     const seen = await other.view(bridgeWith([]), game({ promptCount: 8 }), { commit: true });
     for (const absent of ["since", "board", "cardText"]) expect(seen).not.toHaveProperty(absent);
+  });
+
+  it("an action that names a prompt older than the last result does not set the memory back", async () => {
+    const lines = [...LOG, "Land: Them played Swamp (9)", "Add To Stack: Them cast Goblin (20)"];
+    const fetchImpl: typeof fetch = async (input) => new Response(JSON.stringify({ log: lines.slice(Number(new URL(String(input)).searchParams.get("since"))) }));
+    const bridge = new Bridge({ baseUrl: "http://bridge.test", fetch: fetchImpl });
+    const memory = new SeatMemory();
+    await memory.view(bridge, game(), { commit: false, board: true });
+    memory.saw(7);
+    const next = await memory.view(bridge, game({ promptCount: 8, logCount: 6 }), { commit: true });
+    expect(next.since).toEqual({ log: lines.slice(4) });
+    // The same action sent again names prompt 7, which the bridge answers as stale.
+    memory.saw(7);
+    const again = await memory.view(bridge, game({ promptCount: 8, logCount: 6 }), { commit: true, stale: true });
+    expect(again).not.toHaveProperty("since");
   });
 
   it("starts over when a new game counts its log from nothing", async () => {
