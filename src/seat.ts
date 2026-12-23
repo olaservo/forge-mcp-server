@@ -3,7 +3,7 @@ import { Bridge } from "./bridge.js";
 import { draftFor } from "./draft.js";
 import { EventLog } from "./event-log.js";
 import { sharedHost } from "./host.js";
-import { ChatTracker, MoveTracker, type SeatStatus, YOUR_MOVE } from "./seat-events.js";
+import { ChatTracker, MoveTracker, type MoveData, type SeatStatus, YOUR_MOVE } from "./seat-events.js";
 import { logEmitted, type ActivityLog } from "./log.js";
 import { memoryFor, type SeatMemory } from "./view.js";
 import { StatusWatcher } from "./watcher.js";
@@ -13,7 +13,7 @@ import { StatusWatcher } from "./watcher.js";
  * move at a draft table, what forge_draft_table returns. For a pool, what forge_draft_pool returns. For an ask in a game, what forge_game_act would return for it, with the
  * board once the game has begun. For the end of a game with sideboarding open, the sideboard.
  */
-export async function eventView(bridge: Bridge, memory: SeatMemory, status: SeatStatus, data: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
+export async function eventView(bridge: Bridge, memory: SeatMemory, status: SeatStatus, data: MoveData): Promise<Record<string, unknown> | undefined> {
   const drafts = draftFor(bridge);
   if (data.kind === "draft_pick") {
     const draft = await bridge.get<Record<string, unknown>>("/draft/pack");

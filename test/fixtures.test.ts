@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { z } from "zod";
+import { z } from "zod";
+import { EventLog } from "../src/event-log.js";
 import * as out from "../src/schemas.js";
+import { EVENT_TYPES, MOVE_KINDS, MoveTracker, YOUR_MOVE, type SeatStatus } from "../src/seat-events.js";
+import { eventView } from "../src/seat.js";
+import { SeatMemory } from "../src/view.js";
 import { avatarSheet, connect, fakeBridge } from "./helpers.js";
 
 /** Real bridge payloads, recorded by forge-agent-bridge's tests (`BridgeHttp.saveFixtures`) while a draft and a match ran in-process. The rigged, scry, surveil, reveal, combat, phasing, attached, target and nextgame recordings come from its one-situation tests. */
@@ -87,6 +91,60 @@ describe("bridge fixtures", () => {
     expect([...unknown].sort()).toEqual([]);
     // A field a schema names and no recording has: the bridge dropped or renamed it, or no test records it.
     expect(missing.sort()).toEqual([]);
+  });
+
+  it("give forge.your_move no field that its payload schema does not list", async () => {
+    const payloadSchema = EVENT_TYPES.find((type) => type.name === YOUR_MOVE)!.payloadSchema;
+    const listed = new Set(Object.keys(payloadSchema.properties));
+    const schema = z.fromJSONSchema(payloadSchema as unknown as z.core.JSONSchema.JSONSchema);
+    const kinds = new Set<unknown>();
+    const fields = new Set<string>();
+    /** Emits the event a seat is sent for `status`, by a bridge that answers with `responses`. */
+    const emit = async (status: Record<string, unknown>, responses: Record<string, unknown>) => {
+      const { bridge } = fakeBridge({ "GET /game/log": { log: [] }, ...responses });
+      const seen = status as SeatStatus;
+      const event = await new MoveTracker(new EventLog()).observeWith(seen, (data) => eventView(bridge, new SeatMemory(), seen, data));
+      if (!event) return;
+      kinds.add(event.data.kind);
+      for (const key of Object.keys(event.data)) fields.add(key);
+      expect(Object.keys(event.data).filter((key) => !listed.has(key)), JSON.stringify(status).slice(0, 200)).toEqual([]);
+      const result = schema.safeParse(event.data);
+      expect(result.success, result.success ? "" : JSON.stringify(result.error.issues)).toBe(true);
+    };
+    /** What one test run of the bridge recorded, by route. A recording with `mark` comes first. */
+    const recorded = (run: string, mark?: string) => {
+      const responses: Record<string, unknown> = {};
+      for (const [key, file] of Object.entries(index)) {
+        const route = routeOf(key);
+        if (key.startsWith(`${run} `) && (!(route in responses) || key.endsWith(`#${mark}`))) responses[route] = fixture(file);
+      }
+      return responses;
+    };
+    for (const [key, file] of Object.entries(index)) {
+      const [run, mark] = [key.split(" ")[0], key.split("#")[1]];
+      const payload = fixture(file);
+      const route = routeOf(key);
+      if (route === "GET /status" || route === "GET /wait") await emit(payload, recorded(run, mark));
+      if (route === "GET /draft/pack") await emit({ revision: 1, draft: payload }, { [route]: payload });
+      if (route === "GET /table") {
+        await emit({ revision: 1, table: { started: true, yourTurn: payload.at != null, at: payload.at, progress: payload.progress, prompt: payload.prompt } }, { [route]: payload });
+      }
+      if (route === "GET /draft/pool") {
+        const lobby = { mySlot: 1, limitedMode: true, slots: [{ index: 1, ready: true }], event: { eventId: payload.eventId } };
+        await emit({ revision: 1, lobby, draft: { poolReceived: true, poolEventId: payload.eventId } }, { [route]: payload });
+      }
+      if (route !== "GET /game") continue;
+      // A game is asked about with its summary in the status, and the event reads the game.
+      const others = recorded(run, mark);
+      await emit({ revision: 1, game: payload }, { ...others, [route]: payload });
+      // The game can move on between the status and the read, and the event then says how.
+      const changes = [{ waiting: true }, { incorrectActions: Number(payload.incorrectActions ?? 0) + 1 }, { inGame: false }, { gameOver: true, winner: "HostAI", match: { game: 1, over: true } }];
+      for (const change of changes) await emit({ revision: 1, game: payload }, { ...others, [route]: { ...payload, ...change } });
+    }
+    // A seat in the lobby that is not ready, as the recorded draft's lobby has it.
+    await emit({ revision: 1, lobby: fixture(index["draft GET /status"]).lobby }, {});
+    expect([...kinds].sort()).toEqual([...MOVE_KINDS].sort());
+    for (const field of ["libraryTop", "refused", "waiting", "inGame", "gameOver", "winner", "match"]) expect(fields, field).toContain(field);
   });
 
   it("cover every route the tools call", () => {

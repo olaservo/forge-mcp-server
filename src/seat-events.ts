@@ -9,7 +9,14 @@ export const CHAT = "forge.chat";
 /** The bridge's `/status` payload. */
 export type SeatStatus = z.infer<typeof Status>;
 
-type Move = { key: string; data: Record<string, unknown> };
+/** What a `forge.your_move` event can ask of the seat. */
+export const MOVE_KINDS = ["lobby", "draft_pick", "draft_move", "deck", "priority", "decision", "game_over"] as const;
+export type MoveKind = (typeof MOVE_KINDS)[number];
+
+/** The summary of an ask. An event carries it, with what the seat's view adds. */
+export type MoveData = { kind: MoveKind } & Record<string, unknown>;
+
+type Move = { key: string; data: MoveData };
 
 /** The bridge serialises nulls, and the payload schema gives each field one type: a field with no value is left out. */
 const present = (data: Record<string, unknown>) => Object.fromEntries(Object.entries(data).filter(([, value]) => value !== null && value !== undefined));
@@ -18,7 +25,7 @@ function gameOver(game: NonNullable<SeatStatus["game"]>, revision: SeatStatus["r
   // Bridge 0.1.11 says where the match stands. Without it the seat cannot tell whether another game follows.
   const match = game.match;
   const standing = match ? { matchOver: match.over, score: match.wins, ...(match.sideboarding === true && { sideboarding: true }) } : {};
-  const data = { kind: "game_over", prompt: `Game over. Winner: ${game.winner ?? ""}`, revision, turn: game.turn, phase: game.phase, ...standing };
+  const data: MoveData = { kind: "game_over", prompt: `Game over. Winner: ${game.winner ?? ""}`, revision, turn: game.turn, phase: game.phase, ...standing };
   return { key: `game_over:${match?.game ?? ""}:${game.turn}:${game.winner}`, data };
 }
 
@@ -146,7 +153,7 @@ export class MoveTracker {
   }
 
   /** Like `observe`, and the event also carries what `more` returns for it. An ask is reported with or without it. */
-  async observeWith(status: SeatStatus, more: (data: Record<string, unknown>) => Promise<Record<string, unknown> | undefined>): Promise<EventOccurrence | undefined> {
+  async observeWith(status: SeatStatus, more: (data: MoveData) => Promise<Record<string, unknown> | undefined>): Promise<EventOccurrence | undefined> {
     const move = this.take(status);
     if (!move) return undefined;
     // Until the event exists, the earlier one no longer reports what is pending.
@@ -157,7 +164,7 @@ export class MoveTracker {
 
   /** The event that reported the ask pending at the last status, or undefined when there is none. A game result is not an ask here. */
   current(): EventOccurrence | undefined {
-    return this.lastEvent?.data.kind === "game_over" ? undefined : this.lastEvent;
+    return this.lastEvent?.data.kind === ("game_over" satisfies MoveKind) ? undefined : this.lastEvent;
   }
 }
 
@@ -229,7 +236,7 @@ export const EVENT_TYPES = [
     payloadSchema: {
       type: "object",
       properties: {
-        kind: { type: "string", enum: ["lobby", "draft_pick", "draft_move", "deck", "priority", "decision", "game_over"] },
+        kind: { type: "string", enum: [...MOVE_KINDS] },
         prompt: { type: "string" },
         decisionKind: { type: "string" },
         revision: { type: "integer", description: "Bridge revision the ask was seen at" },
@@ -257,9 +264,16 @@ export const EVENT_TYPES = [
         sideboarding: { type: "boolean", description: "For kind game_over: the seat may change its deck for the next game, with `in` and `out` on its `continue`" },
         sideboard: { type: "array", description: "With sideboarding: the cards in the seat's sideboard, by name with counts" },
         activePlayer: { type: "string" },
+        waiting: { type: "boolean", description: "The game's prompt asks nothing of the seat, as when it has changed since the ask was seen" },
         buttons: { type: "object", description: "The labels of the enabled buttons" },
+        refused: { type: "boolean", description: "The host flagged the seat's last action as incorrect" },
+        inGame: { type: "boolean", description: "For kinds priority and decision: false when the seat has left the game since the ask was seen" },
+        gameOver: { type: "boolean", description: "For kinds priority and decision: the game has ended since the ask was seen" },
+        winner: { type: "string", description: "With gameOver: the player who won" },
+        match: { type: "object", description: "With gameOver: where the match stands" },
         life: { type: "object" },
         hand: { type: "array" },
+        libraryTop: { type: "object", description: "The top card of the seat's library, while an effect lets the player look at it" },
         stack: { type: "array" },
         mana: { type: "object" },
         combat: { type: "array" },
