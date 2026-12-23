@@ -1,0 +1,12 @@
+# launcher
+
+An example, kept apart from the server in `src/`: the Windows scripts we use at home to host a Forge draft or send a Haiku seat to one. Nothing in the server needs them. [docs/launcher.md](../docs/launcher.md) says how they work.
+
+- `Forge game.cmd`, `bootstrap.ps1`: install the server version a pin file names and start its `play.ps1`.
+- `play.ps1`: asks what to play, then starts the host and the seats.
+- `page.ps1`, `page.html`: the same questions as a page in the browser, served on this PC only.
+- `move.ps1`: moves the pin to a newer Forge build.
+- `pin.psm1`: reads the pin and installs what it names.
+- `seat.py`: starts fast-agent for a Haiku seat.
+
+The folder ships in the npm package under this name, because `bootstrap.ps1` on each PC looks for `launcher\play.ps1` in the version it installs.

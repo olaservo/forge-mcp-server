@@ -2,7 +2,8 @@
 # It plays on the Forge build that pin.json names, and uses this package's server and bridge for the host and the seats.
 # bootstrap.ps1 starts it. -NoInstall skips copying the launcher and the desktop shortcut, for a run from a checkout.
 # -CheckOnly starts a host on another port and a Haiku seat that loads its skill and stops before any model call.
-param([string]$PinRoot, [string]$GameDir = 'C:\tools\forge-game', [int]$Port = 36743, [switch]$NoInstall, [switch]$CheckOnly)
+# -Page asks its questions on a page in the browser, which page.ps1 serves on this PC.
+param([string]$PinRoot, [string]$GameDir = 'C:\tools\forge-game', [int]$Port = 36743, [switch]$NoInstall, [switch]$CheckOnly, [switch]$Page)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Import-Module (Join-Path $PSScriptRoot 'pin.psm1') -Force
@@ -16,7 +17,12 @@ $PACKS = 'glimpse', '1-2-1', 'pancake'
 $TABLES = 'rochester', 'double-rochester', 'grid', 'winston', 'winchester', 'solomon', 'backdraft', 'glide', 'twisted', 'shared-sealed'
 $started = New-Object System.Collections.ArrayList
 
-function Say([string]$text, [string]$color) { if ($color) { Write-Host $text -ForegroundColor $color } else { Write-Host $text } }
+# With the page open, it shows these lines too.
+function Say([string]$text, [string]$color) {
+    if ($color) { Write-Host $text -ForegroundColor $color } else { Write-Host $text }
+    if ($web) { [void]$web.log.Add($text) }
+}
+. (Join-Path $PSScriptRoot 'page.ps1')
 
 # Windows command-line quoting for one argument, as Java, node and uv read it.
 function Quote([string]$arg) {
@@ -56,6 +62,7 @@ function Get-AnthropicKey($settings) {
     }
     if (-not ($source -and $source.dpapi)) {
         $file = Join-Path $env:USERPROFILE '.forge-seat\anthropic.dpapi'
+        if ($web) { [void]$web.log.Add('The launcher window asks for an Anthropic API key.') }
         $secure = Read-Host "`nHaiku needs an Anthropic API key. Paste it here. It is kept encrypted for this Windows user in $file" -AsSecureString
         $secure | ConvertFrom-SecureString | Set-Content -LiteralPath $file
         $source = New-Object PSObject -Property @{ dpapi = $file }
@@ -142,9 +149,11 @@ function Ask-Game($last, [string]$forge) {
     Say '      1  Host a game here'
     Say '      2  Send Haiku to a game hosted on another PC'
     if ($canMove) { Say "      3  Move every PC to today's Forge build$(if ($daily) { ", $daily" })" }
+    Say '      P  Choose on a page in the browser'
     while ($true) {
         $answer = (Read-Host "`nWhich one?").Trim()
         if (-not $answer -and $last) { return $game }
+        if ($answer -eq 'p') { return Ask-GamePage $last $forge }
         if ($answer -in '1', '2' -or ($answer -eq '3' -and $canMove)) { break }
     }
     if ($answer -eq '3') { $game.mode = 'move'; return $game }
@@ -285,6 +294,11 @@ try {
             $s.TargetPath = Join-Path $GameDir 'Forge game.cmd'; $s.WorkingDirectory = $GameDir; $s.Save()
             Say 'Put a "Forge game" shortcut on the desktop. Use it next time.' 'Green'
         }
+        $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Forge game page.lnk'
+        if (-not (Test-Path -LiteralPath $lnk)) {
+            $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+            $s.TargetPath = Join-Path $GameDir 'Forge game.cmd'; $s.Arguments = '-Page'; $s.WorkingDirectory = $GameDir; $s.Save()
+        }
     }
 
     if (-not $pin.offline) {
@@ -326,8 +340,10 @@ try {
         $Port = 36753
         $copilotSession = Join-Path $GameDir 'check-copilot.json'
     } else {
-        $game = Ask-Game $settings.last $forge
+        $game = if ($Page) { Ask-GamePage $settings.last $forge } else { Ask-Game $settings.last $forge }
+        if ($game.mode -eq 'quit') { return }
         if ($game.mode -eq 'move') {
+            Set-PagePhase 'moving'
             $ErrorActionPreference = 'Continue'
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'move.ps1') -PinRoot $PinRoot -Server auto -GameDir $GameDir
             $code = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
@@ -337,6 +353,7 @@ try {
         }
         Set-Setting $settings 'last' $game
         Save-Settings $settings
+        Set-PagePhase 'starting'
     }
 
     $logs = if ($settings.logs) { $settings.logs } else { Join-Path $GameDir 'logs' }
@@ -371,6 +388,7 @@ try {
         if (-not $found) { throw "No answer from $address, port $gamePort. Is the host window at READY, and does its firewall allow Java?" }
         $task = "Join the Forge lobby at ${address}:$gamePort as Haiku and ready up. The host runs a draft there. The other player is a person, who may join after you and may take a while on a pick or a turn, so end your turn and wait for the next event. Draft, build your deck from the pool, ready again, and play the match to its end. Do not concede."
         $seat = Start-Seat 'Haiku' $task @('--stop-on', 'kind=game_over', '--max-turns', '600', '--finish', 'The match is over. Say good game in chat, then leave the lobby with forge_disconnect.') $logs $stamp $forge
+        Set-PagePhase 'ready'
         Say "`nHaiku is taking its seat. Leave this window open until the match is over. Close it to take Haiku out.`nLogs: $logs\$stamp-haiku.*"
         $seat.WaitForExit()
         Say "`nHaiku has left."
@@ -412,6 +430,7 @@ try {
     $lan = @(Get-LanAddresses)
     $where = if ($lan.Count) { $lan -join ' or ' } else { 'this PC''s address' }
     $Host.UI.RawUI.WindowTitle = "Forge game | join $(if ($lan.Count) { $lan[0] } else { '127.0.0.1' }):$gamePort | keep open"
+    Set-PagePhase 'ready'
     Say "`nREADY: $(Describe $game)." 'Green'
     Say "Forge $($pin.forge). In Forge: Online Multiplayer, Join, address $where, port $gamePort. On this PC: 127.0.0.1. Then press Ready."
     if (@(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object NetworkCategory -eq 'Public').Count) {
@@ -487,6 +506,8 @@ try {
     Say "`n$($_.Exception.Message)" 'Yellow'
     $exitCode = 1
 } finally {
+    Set-PagePhase $(if ($exitCode -and -not ($web -and $web.stopped)) { 'failed' } else { 'ended' })
+    Stop-Page
     $env:ANTHROPIC_API_KEY = $null
     $env:FORGE_COPILOT_SESSION = $null
     foreach ($p in $started) { if (-not $p.HasExited) { & taskkill.exe /T /F /PID $p.Id 2>&1 | Out-Null } }

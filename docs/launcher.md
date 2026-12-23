@@ -1,5 +1,7 @@
 # Launcher
 
+This is an example of one way to run the server, the setup we use at home. The server and its tools do not depend on it, and its choices are ours: Windows, Haiku seats run by fast-agent, Codex or Haiku as the copilot, and one shared folder that pins the versions. Copy it or change it for another setup.
+
 A Windows launcher in `launcher/` that hosts a Forge draft on a PC, or sends a Haiku seat to one hosted on another PC. Every PC that uses it plays on the Forge build and server version one `pin.json` names, in a folder they all reach, such as a share on the home network. Windows PowerShell 5.1, Java 17 or newer and Node 24 or newer. A Haiku seat also needs [uv](https://docs.astral.sh/uv/) and an Anthropic API key.
 
 ## The pin
@@ -28,6 +30,8 @@ It asks what to play, and Enter repeats the last game:
 - Send Haiku to a game hosted on another PC, at an address and port.
 
 A copilot is Codex on the hosting PC with `forge-mcp-server copilot`, or Haiku in the launcher window with `forge-mcp-server copilot-chat`, which asks Haiku once per question. Both read `%USERPROFILE%\.forge-seat\copilot.json`, which the host writes, and both run on the hosting PC.
+
+`Forge game.cmd -Page`, the "Forge game page" shortcut, or P at the first question asks on a page in the browser. It starts with who plays: one person against Haiku, two people, two people and six Haiku agents, or Haiku sent to a game on another PC. Then the draft, the cube and the rest. A box that stays in view says what is about to start: the people and agents, the draft and where it is drafted, the cube, the copilot, and what is paid for. The page also has the move to today's build. Once the game starts the page shows what the launcher window says, such as the address to join, and has a Stop button. The game still runs in the launcher window: a question from the move, the Anthropic key and a Haiku copilot's chat are there, and closing it stops the game. `page.ps1` serves the page on 127.0.0.1 under an address with a random part, so another device cannot open it and another site's page cannot press its buttons.
 
 `Forge game.cmd -CheckOnly` hosts on port 36753 and starts a Haiku seat that loads its skill and subscribes to the events but sends no prompt, so no model is called.
 
