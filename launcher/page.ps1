@@ -109,11 +109,13 @@ function Read-PageChoice([string]$json, $game, [string[]]$formats, [string]$forg
     if ($c.mode -notin 'host', 'join', 'move', 'quit') { return 'The page named no choice.' }
     $game.mode = [string]$c.mode
     if ($c.mode -in 'move', 'quit') { return $game }
+    $names = @($roster | ForEach-Object { $_.name })
     if ($c.mode -eq 'join') {
+        if ($names -notcontains [string]$c.agent) { return 'Choose which agent plays.' }
         $address = ([string]$c.address).Trim(); $n = 0
         if ($address -notmatch '^[\w.:\-]{1,253}$') { return 'Type the address of the host.' }
         if (-not ([int]::TryParse([string]$c.port, [ref]$n) -and $n -ge 1 -and $n -le 65535)) { return 'The port is a number from 1 to 65535.' }
-        $game.address = $address; $game.port = $n
+        $game.address = $address; $game.port = $n; $game.agent = [string]$c.agent
         return $game
     }
     if ($formats -notcontains [string]$c.format) { return 'Choose what to draft.' }
@@ -122,16 +124,19 @@ function Read-PageChoice([string]$json, $game, [string[]]$formats, [string]$forg
     $copilot = ([string]$c.copilot).Trim()
     if ($copilot -match '[\x00-\x1f]' -or $copilot.Length -gt 40) { return 'The copilot''s player name is too long.' }
     $game.format = [string]$c.format; $game.cube = $cube
-    if ($game.format -ne 'pod') { $game.haiku = [bool]$c.haiku }
+    if ($game.format -ne 'pod') { $game.agentPlays = [bool]$c.agentPlays }
+    if ($game.format -eq 'pod' -or $game.agentPlays) {
+        if ($names -notcontains [string]$c.agent) { return 'Choose which agent plays.' }
+        $game.agent = [string]$c.agent
+    }
     $game.copilot = $copilot
-    if ($c.copilotKind -in 'codex', 'haiku') { $game.copilotKind = [string]$c.copilotKind }
+    if ($c.copilotKind -in 'codex', 'chat') { $game.copilotKind = [string]$c.copilotKind }
     $game.openForge = [bool]$c.openForge
     return $game
 }
 
 function Ask-GamePage($last, [string]$forge) {
-    $game = New-Object PSObject -Property @{ mode = 'host'; format = '1-2-1'; cube = $ourCubes[0]; haiku = $true; copilot = ''; copilotKind = 'codex'; openForge = $false; address = ''; port = $Port }
-    if ($last) { foreach ($p in $last.PSObject.Properties) { Set-Setting $game $p.Name $p.Value } }
+    $game = New-Game $last
     $formats = @($PACKS) + @($TABLES) + 'booster', 'pod'
     $list = @()
     foreach ($f in $PACKS) { $list += @{ id = $f; kind = 'forge'; summary = (Get-Summary $f) } }
@@ -139,7 +144,13 @@ function Ask-GamePage($last, [string]$forge) {
     $list += @{ id = 'booster'; kind = 'booster'; summary = 'Packs of 15 passed around a pod of 8.' }
     $cubes = @($ourCubes)
     if ($cubes -notcontains $game.cube) { $cubes += $game.cube }
-    $info = @{ forge = $pin.forge; server = $package.version; daily = $daily; canMove = [bool]$canMove; formats = $list; cubes = $cubes; game = $game; last = $(if ($last) { Describe $last } else { '' }) }
+    # Each agent with where its key comes from, and what to give an agent on this PC to change them.
+    $offered = @($roster | ForEach-Object { @{ name = $_.name; model = $_.model; note = $_.note; key = (Get-KeyName $_.model); keySet = (Test-Key $settings (Get-KeyName $_.model)) } })
+    $info = @{
+        forge = $pin.forge; server = $package.version; daily = $daily; canMove = [bool]$canMove; formats = $list; cubes = $cubes; game = $game
+        agents = $offered; fastAgent = $pin.fastAgent.version; copilotModel = $copilotModel; copilotKeySet = (Test-Key $settings 'ANTHROPIC_API_KEY')
+        agentsFile = $agentsPath; agentsGuide = (Join-Path $PSScriptRoot 'agents.md'); problems = @($read.problems)
+    }
     Start-Page (ConvertTo-Json -InputObject $info -Depth 5 -Compress)
     # Not through Say: the page does not need to show its own address.
     Write-Host "`nChoose on the page: $($web.url)"

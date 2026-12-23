@@ -1,4 +1,4 @@
-// forge-mcp-server copilot-chat [--variant <two-player draft>]: a private chat in this console with a Haiku copilot
+// forge-mcp-server copilot-chat [--variant <two-player draft>]: a private chat in this console with a copilot
 // for the player a host on this PC watches. It reads the same view as `forge-mcp-server copilot`. Needs ANTHROPIC_API_KEY.
 import { createInterface } from "node:readline";
 import { watchSeat } from "./copilot.js";
@@ -22,8 +22,8 @@ console.log(
   "\nAsk the copilot about your picks, your deck or the game. Only you see this window.\n" +
     "  /pick   what to pick or do now\n" +
     "  /build  a deck from your pool\n" +
-    "  /view   what the copilot sees, without asking Haiku\n" +
-    "Each question is a Haiku call, paid by the key. Close the window to stop the game.",
+    "  /view   what the copilot sees, without asking the model\n" +
+    "Each question is a call to the model, paid by the key. Close the window to stop the game.",
 );
 const rl = createInterface({ input: process.stdin, output: process.stdout });
 let open = true;

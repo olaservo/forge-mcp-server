@@ -48,11 +48,14 @@
   .summary { margin-left: .45rem; font-style: italic; }
   .group { margin: .8rem 0 .25rem; padding-bottom: .1rem; font-weight: 700; border-bottom: 1px solid #0003; }
   .group:first-child { margin-top: 0; }
-  #formats label { padding: .12rem .35rem; border-radius: .2rem; cursor: pointer; }
-  #formats label:hover { background: #0001; }
-  #formats label:has(input:checked) { background: color-mix(in srgb, var(--frame) 38%, transparent); box-shadow: inset 0 0 0 1px #0005; font-weight: 700; }
-  #formats label:has(input:checked) .summary { color: var(--ink); font-weight: 400; }
+  #formats label, #agents label { padding: .12rem .35rem; border-radius: .2rem; cursor: pointer; }
+  #formats label:hover, #agents label:hover { background: #0001; }
+  #formats label:has(input:checked), #agents label:has(input:checked) { background: color-mix(in srgb, var(--frame) 38%, transparent); box-shadow: inset 0 0 0 1px #0005; font-weight: 700; }
+  #formats label:has(input:checked) .summary, #agents label:has(input:checked) .summary { color: var(--ink); font-weight: 400; }
   .row { margin: .6rem 0 0; }
+  details { margin-top: .7rem; }
+  summary { cursor: pointer; }
+  #prompt { margin: .5rem 0; padding: .5rem .6rem; background: #fffaf0; border: 1px solid #5d4e3d; border-radius: .2rem; }
   .warn { color: #8f1d12; }
   input[type=text], input[type=number], select { font: inherit; padding: .25rem .4rem; color: var(--ink); background: #fffaf0; border: 1px solid #5d4e3d; border-radius: .2rem; box-shadow: inset 1px 1px 2px #0003; }
   input[type=radio], input[type=checkbox] { accent-color: #3d2f24; }
@@ -99,7 +102,7 @@
 
 <div id="choose" hidden>
   <section class="mtg"><div class="frame">
-    <header><h2>Every player on the same Forge build</h2><span class="cost">1</span></header>
+    <header><h2>Every player on the same Forge build</h2><span class="cost"></span></header>
     <div class="box">
       <div id="build"></div>
       <p class="row" id="moveRow" hidden><button id="move">Move every PC to today's build</button> <span class="note">Its progress shows here. If it has a question, it asks in the launcher window.</span></p>
@@ -107,22 +110,36 @@
   </div></section>
 
   <section class="mtg"><div class="frame">
-    <header><h2>Who plays?</h2><span class="cost">2</span></header>
+    <header><h2>Who plays?</h2><span class="cost"></span></header>
     <div class="hand">
-      <label class="pick blue"><input type="radio" name="who" value="haiku"><span class="frame"><b>You against Haiku</b><span class="box">One person and one Haiku agent.</span></span></label>
+      <label class="pick blue"><input type="radio" name="who" value="agent"><span class="frame"><b>You against an agent</b><span class="box">One person and one agent.</span></span></label>
       <label class="pick white"><input type="radio" name="who" value="people"><span class="frame"><b>Two people</b><span class="box">You and another person. No agents.</span></span></label>
-      <label class="pick green"><input type="radio" name="who" value="six"><span class="frame"><b>Two people and six Haiku agents</b><span class="box">A booster draft in a pod of 8, then matches of two at tables.</span></span></label>
-      <label class="pick red"><input type="radio" name="who" value="away"><span class="frame"><b>Haiku plays on another PC</b><span class="box">Sends one Haiku agent to a game someone hosts elsewhere.</span></span></label>
+      <label class="pick green"><input type="radio" name="who" value="six"><span class="frame"><b>Two people and six agents</b><span class="box">A booster draft in a pod of 8, then matches of two at tables.</span></span></label>
+      <label class="pick red"><input type="radio" name="who" value="away"><span class="frame"><b>An agent plays on another PC</b><span class="box">Sends one agent to a game someone hosts elsewhere.</span></span></label>
+    </div>
+  </div></section>
+
+  <section class="mtg" id="agentStep"><div class="frame">
+    <header><h2>Which agent?</h2><span class="cost"></span></header>
+    <div class="box">
+      <div id="agents"></div>
+      <div id="problems" class="warn"></div>
+      <details>
+        <summary>Add or change agents</summary>
+        <p class="note">Agents come from <span id="agentsFile"></span>. Claude Code, Codex or another agent on this PC can set it up. Give it this, with the models you want:</p>
+        <pre id="prompt"></pre>
+        <button id="copy">Copy</button> <span class="note" id="copied"></span>
+      </details>
     </div>
   </div></section>
 
   <section class="mtg" id="formatStep"><div class="frame">
-    <header><h2>What to draft?</h2><span class="cost">3</span></header>
+    <header><h2>What to draft?</h2><span class="cost"></span></header>
     <div class="box" id="formats"></div>
   </div></section>
 
   <section class="mtg" id="cubeStep"><div class="frame">
-    <header><h2>Which cube?</h2><span class="cost n"></span></header>
+    <header><h2>Which cube?</h2><span class="cost"></span></header>
     <div class="box">
       <label><select id="cube"></select></label>
       <label class="note">or the name of another cube in Forge <input type="text" id="otherCube" size="28"></label>
@@ -130,16 +147,16 @@
   </div></section>
 
   <section class="mtg" id="extraStep"><div class="frame">
-    <header><h2>On this PC</h2><span class="cost n"></span></header>
+    <header><h2>On this PC</h2><span class="cost"></span></header>
     <div class="box">
       <label><input type="checkbox" id="openForge"> Open Forge here, for a person who plays on this PC</label>
       <label>A copilot for the player named <input type="text" id="copilot" size="16" maxlength="40" placeholder="nobody"></label>
-      <label id="kindRow">The copilot is <select id="copilotKind"><option value="codex">Codex on this PC</option><option value="haiku">Haiku in the launcher window, paid per question</option></select></label>
+      <label id="kindRow">The copilot is <select id="copilotKind"><option value="codex">Codex on this PC</option><option value="chat" id="chatKind"></option></select></label>
     </div>
   </div></section>
 
   <section class="mtg" id="awayStep"><div class="frame">
-    <header><h2>Where is the game?</h2><span class="cost">3</span></header>
+    <header><h2>Where is the game?</h2><span class="cost"></span></header>
     <div class="box">
       <label>Address of the host <input type="text" id="address" size="20"></label>
       <label>Port <input type="number" id="port" min="1" max="65535"></label>
@@ -188,7 +205,8 @@ let misses = 0;
 let lastLog = [];
 let lastPhase = "";
 
-const who = () => document.querySelector("input[name=who]:checked")?.value ?? "haiku";
+const who = () => document.querySelector("input[name=who]:checked")?.value ?? "agent";
+const agent = () => info.agents.find((a) => a.name === document.querySelector("input[name=agent]:checked")?.value) ?? info.agents[0];
 const formatId = () => document.querySelector("input[name=format]:checked")?.value ?? "";
 const cube = () => $("otherCube").value.trim() || $("cube").value;
 
@@ -201,7 +219,7 @@ function build() {
   $("build").className = moved ? "warn" : "";
   $("moveRow").hidden = !info.canMove;
   const game = info.game;
-  const first = game.mode === "join" ? "away" : game.format === "pod" ? "six" : game.haiku ? "haiku" : "people";
+  const first = game.mode === "join" ? "away" : game.format === "pod" ? "six" : game.agentPlays ? "agent" : "people";
   document.querySelector(`input[name=who][value=${first}]`).checked = true;
   let kind = "";
   for (const f of info.formats) {
@@ -221,10 +239,24 @@ function build() {
     label.append(radio, ` ${f.id}`, summary);
     $("formats").append(label);
   }
+  for (const a of info.agents) {
+    const label = document.createElement("label");
+    const radio = document.createElement("input");
+    radio.type = "radio"; radio.name = "agent"; radio.value = a.name;
+    radio.checked = a.name === game.agent;
+    const summary = document.createElement("span");
+    summary.className = "summary"; summary.textContent = [a.note, a.model].filter(Boolean).join(", ");
+    label.append(radio, ` ${a.name}`, summary);
+    $("agents").append(label);
+  }
+  $("problems").textContent = info.problems.join(" ");
+  $("agentsFile").textContent = info.agentsFile;
+  $("prompt").textContent = `Set up the agents for the Forge Bridge Launcher on this PC. Read ${info.agentsGuide} first and follow it. I want these models to play: `;
+  $("chatKind").textContent = `${info.copilotModel} in the launcher window, paid per question`;
   for (const c of info.cubes) $("cube").append(new Option(c, c, false, c === game.cube));
   $("openForge").checked = !!game.openForge;
   $("copilot").value = game.copilot || "";
-  $("copilotKind").value = game.copilotKind === "haiku" ? "haiku" : "codex";
+  $("copilotKind").value = game.copilotKind === "chat" ? "chat" : "codex";
   $("address").value = game.address || "";
   $("port").value = game.port || 36743;
   $("choose").addEventListener("input", update);
@@ -234,9 +266,9 @@ function build() {
 // What the launcher is sent, from the answers on the page.
 function choice() {
   const w = who();
-  if (w === "away") return { mode: "join", address: $("address").value.trim(), port: $("port").value };
+  if (w === "away") return { mode: "join", address: $("address").value.trim(), port: $("port").value, agent: agent().name };
   return {
-    mode: "host", format: w === "six" ? "pod" : formatId(), cube: cube(), haiku: w !== "people",
+    mode: "host", format: w === "six" ? "pod" : formatId(), cube: cube(), agentPlays: w !== "people", agent: agent().name,
     openForge: $("openForge").checked, copilot: $("copilot").value.trim(), copilotKind: $("copilotKind").value,
   };
 }
@@ -248,37 +280,51 @@ function update() {
   $("cubeStep").hidden = away;
   $("extraStep").hidden = away;
   $("awayStep").hidden = !away;
+  $("agentStep").hidden = w === "people";
   $("kindRow").hidden = !$("copilot").value.trim();
-  let n = w === "six" ? 3 : 4;
-  for (const s of document.querySelectorAll("#cubeStep .n, #extraStep .n")) s.textContent = `${n++}`;
+  let n = 1;
+  for (const s of document.querySelectorAll("#choose > section:not([hidden]) .cost")) s.textContent = `${n++}`;
 
   const c = choice();
+  const a = agent();
+  const runs = `${a.name} is ${a.model}, on fast-agent ${info.fastAgent}`;
+  const cost = (n) => (a.key ? `${n}, per move, with ${a.key}` : `nothing for ${n}, whose model needs no key`);
+  // Keys the launcher window will ask for, once each.
+  const asked = (seat, chat) => {
+    const keys = new Set();
+    if (seat && a.key && !a.keySet) keys.add(a.key);
+    if (chat && !info.copilotKeySet) keys.add("ANTHROPIC_API_KEY");
+    return keys.size ? `. The launcher window asks for ${[...keys].join(" and ")}` : "";
+  };
   const rows = [];
   if (away) {
-    rows.push(["Players", "1 Haiku agent from this PC, against whoever is in that game"]);
+    rows.push(["Players", `${a.name} from this PC, against whoever is in that game`]);
+    rows.push(["Agent", runs]);
     rows.push(["Game", c.address ? `the one hosted at ${c.address}, port ${c.port}` : "type the host's address above"]);
-    rows.push(["Paid", "Haiku, per move, from the Anthropic key"]);
-    $("go").textContent = "Send Haiku there";
+    rows.push(["Paid", cost(a.name) + asked(true, false)]);
+    $("go").textContent = `Send ${a.name} there`;
   } else {
     const f = info.formats.find((x) => x.id === c.format);
     if (w === "six") {
-      rows.push(["Players", "2 people and 6 Haiku agents"]);
+      rows.push(["Players", `2 people and 6 ${a.name} agents`]);
       rows.push(["Draft", "booster draft in a pod of 8, in Forge"]);
       rows.push(["Then", "matches of two at tables: each person can play an agent or the other person"]);
     } else {
-      const seats = w === "haiku" ? "1 person and 1 Haiku agent" : "2 people, no agents";
+      const seats = w === "agent" ? `1 person and ${a.name}` : "2 people, no agents";
       rows.push(["Players", f?.kind === "booster" ? `${seats}. Forge drafts the 6 other seats` : seats]);
       rows.push(["Draft", f ? `${f.id}. ${f.summary}` : "choose one above"]);
       rows.push(["Drafted", f?.kind === "web" ? "on a web page. The lobby chat gives each player their address" : "in Forge"]);
       rows.push(["Then", "one match between the two seats, in Forge"]);
     }
+    if (w !== "people") rows.push(["Agent", runs]);
     rows.push(["Cube", c.cube]);
     rows.push(["Hosted", c.openForge ? "on this PC, and Forge opens here to play" : "on this PC. People join from Forge on a phone, a tablet or a PC"]);
-    rows.push(["Copilot", c.copilot ? `for ${c.copilot}: ${c.copilotKind === "haiku" ? "Haiku, in the launcher window" : "Codex on this PC"}` : "none"]);
+    rows.push(["Copilot", c.copilot ? `for ${c.copilot}: ${c.copilotKind === "chat" ? `${info.copilotModel}, in the launcher window` : "Codex on this PC"}` : "none"]);
     const paid = [];
-    if (w !== "people") paid.push(w === "six" ? "6 Haiku agents, per move" : "Haiku, per move");
-    if (c.copilot && c.copilotKind === "haiku") paid.push("the Haiku copilot, per question");
-    rows.push(["Paid", paid.length ? `${paid.join(", and ")}, from the Anthropic key` : "nothing"]);
+    const chat = !!c.copilot && c.copilotKind === "chat";
+    if (w !== "people") paid.push(cost(w === "six" ? `6 ${a.name} agents` : a.name));
+    if (chat) paid.push("the copilot, per question, with ANTHROPIC_API_KEY");
+    rows.push(["Paid", paid.length ? paid.join(", and ") + asked(w !== "people", chat) : "nothing"]);
     $("go").textContent = "Host this game";
   }
   const list = $("aboutList");
@@ -299,6 +345,10 @@ async function send(what, body) {
 $("go").addEventListener("click", () => send("start", choice()));
 $("move").addEventListener("click", () => send("start", { mode: "move" }));
 $("stop").addEventListener("click", () => send("stop"));
+$("copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("prompt").textContent); $("copied").textContent = "Copied."; }
+  catch { $("copied").textContent = "Select the text and copy it."; }
+});
 
 function show(phase, log) {
   $("choose").hidden = phase !== "choose";
