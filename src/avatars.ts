@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { PNG } from "pngjs";
+import type { Bridge } from "./bridge.js";
 
 /** Forge's avatar sheet is a grid of 100 px tiles. */
 const TILE = 100;
@@ -119,4 +121,56 @@ export async function avatarSetting(taken: number[], env: NodeJS.ProcessEnv = pr
   const count = await readFile(path).then((file) => avatarTiles(PNG.sync.read(file)).length, () => 0);
   const free = Array.from({ length: count }, (_, i) => i).filter((i) => !taken.includes(i));
   return free[Math.floor(random() * free.length)];
+}
+
+type Lobby = { mySlot?: number | null; slots?: { index?: number | null; avatar?: number | null }[] | null };
+const mine = (lobby: Lobby | null | undefined) => lobby?.slots?.find((slot) => slot.index === lobby.mySlot);
+
+/** The picture `FORGE_AVATAR` last gave each bridge's seat. */
+const given = new WeakMap<Bridge, number>();
+/** The call that is giving a bridge's seat its picture now. */
+const giving = new WeakMap<Bridge, Promise<unknown>>();
+
+async function giveAvatar(bridge: Bridge): Promise<unknown> {
+  const read = async () => (await bridge.get<{ lobby?: Lobby | null }>("/status")).lobby ?? undefined;
+  let lobby = await read();
+  for (let i = 0; i < 30 && !mine(lobby); i++) {
+    await sleep(100);
+    lobby = await read();
+  }
+  const slot = mine(lobby);
+  if (!slot) return undefined;
+  // The join was seen before, and the slot shows what it was given then.
+  if (typeof slot.avatar === "number" && slot.avatar === given.get(bridge)) return lobby;
+  const index = await avatarSetting((lobby?.slots ?? []).flatMap((other) => (typeof other.avatar === "number" ? [other.avatar] : [])));
+  if (index === undefined) return undefined;
+  await bridge.post("/lobby/avatar", { index });
+  given.set(bridge, index);
+  for (let i = 0; i < 20 && mine(lobby)?.avatar !== index; i++) {
+    await sleep(100);
+    lobby = await read();
+  }
+  return lobby;
+}
+
+/**
+ * Gives the seat the picture `FORGE_AVATAR` asks for, with no tool call. The bridge answers a join before the lobby
+ * has arrived, so this waits up to 3 seconds for the seat's slot, and then up to 2 for the host to show the picture.
+ * Returns the lobby with it, or undefined when nothing was set. forge_connect and the seat's watcher can both see
+ * one join: they share one call, and a later call for the same join sets nothing.
+ */
+export function avatarOnJoin(bridge: Bridge): Promise<unknown> {
+  if (!process.env.FORGE_AVATAR?.trim()) return Promise.resolve(undefined);
+  let run = giving.get(bridge);
+  if (!run) {
+    run = giveAvatar(bridge).finally(() => giving.delete(bridge));
+    giving.set(bridge, run);
+  }
+  return run;
+}
+
+/** The picture `FORGE_AVATAR` gave the seat, while its slot in `lobby` shows it. */
+export function avatarGiven(bridge: Bridge, lobby: unknown): number | undefined {
+  const index = given.get(bridge);
+  return index !== undefined && mine(lobby as Lobby | null | undefined)?.avatar === index ? index : undefined;
 }

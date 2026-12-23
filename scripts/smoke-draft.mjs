@@ -257,9 +257,14 @@ async function build(s, pool) {
   const deck = await s.call("forge_draft_deck", { main, lands: { Plains: 17 } });
   console.log(`${s.name} deck: size ${deck.size}, lands ${deck.lands}, sideboard ${deck.sideboardSize}, problem ${deck.problem}, ready ${deck.ready}, ${deck.cards?.length} card rows, ${deck.cards?.filter((c) => c.text).length} with text`);
   check(deck.size === 40 && deck.lands === 17 && deck.problem === null && deck.sideboardSize === names.length - 23, `${s.name}: the deck of 23 pool cards and 17 basic lands is legal`);
-  // A desktop host leaves a seat ready from before the event. MatchHost unreadies it when the pools are out,
-  // which a deck set at once can come before: the lobby event checked below is what tells the seat.
-  if (!options.host) check(deck.ready === true, `${s.name}: the seat is still ready from before the event`);
+  // A desktop host leaves a seat ready from before the event. MatchHost unreadies it when the pools are out, which a
+  // deck set at once can come before. Either way `ready` is the seat's flag as the deck was set: when it is false the
+  // lobby has to show the seat unready too. The lobby event checked below is what tells the seat.
+  if (options.host || options.ready) {
+    const lobby = deck.ready === false ? (await s.call("forge_status")).lobby : undefined;
+    const unreadied = lobby?.slots?.find((slot, i) => (slot.index ?? i) === lobby.mySlot)?.ready === false;
+    check(deck.ready === true || unreadied, `${s.name}: the deck's answer has the seat's ready flag, from before the host unreadied it or after (${deck.ready})`);
+  } else check(deck.ready === true, `${s.name}: the seat is still ready from before the event`);
   check(deck.counts?.count === 23 && deck.cards?.reduce((sum, c) => sum + c.count, 0) === 23, `${s.name}: the deck answer describes the 23 pool cards`);
   return new Set(main);
 }

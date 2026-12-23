@@ -1,3 +1,4 @@
+import { avatarOnJoin } from "./avatars.js";
 import { Bridge } from "./bridge.js";
 import { draftFor } from "./draft.js";
 import { EventLog } from "./event-log.js";
@@ -55,7 +56,13 @@ export function createSeat(log?: ActivityLog, bridge = new Bridge()) {
   const moves = new MoveTracker(events);
   const chat = new ChatTracker(events);
   const memory = memoryFor(bridge);
+  let seated = false;
   const observe = async (status: SeatStatus) => {
+    // A seat the bridge took by itself was joined by no forge_connect, so its picture is set when its slot first shows.
+    const mySlot = status.lobby?.mySlot ?? -1;
+    const sits = status.lobby?.slots?.some((s, i) => (s.index ?? i) === mySlot) ?? false;
+    if (sits && !seated && process.env.FORGE_AUTO_JOIN) void avatarOnJoin(bridge).catch(() => undefined);
+    seated = sits;
     // A burn named with the pick before it is made by that call, and the call's answer has what comes next.
     if (status.game?.inGame || !draftFor(bridge).isAnswered(status)) await moves.observeWith(status, (data) => eventView(bridge, memory, status, data));
     chat.observe(status);
