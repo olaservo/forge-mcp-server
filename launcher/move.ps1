@@ -32,7 +32,32 @@ function Show-DailyCheck([datetime]$published, [string]$what, [string]$branch = 
     if (-not $run) { Write-Host "No scripted draft has run on $what yet. One runs each day at 19:45 UTC."; return }
     if ($run.conclusion -eq 'success') { Write-Host "forge-mcp-server's scripted draft passed on $what." -ForegroundColor Green; return }
     Write-Host "forge-mcp-server's scripted draft did not pass on ${what}: $($run.html_url)" -ForegroundColor Yellow
-    if ((Read-Host 'Move to it anyway? [y/N]').Trim().ToLower() -notin 'y', 'yes') { throw 'Stopped before anything was downloaded.' }
+    # The question is a line of its own, so that it shows when the launcher passes these lines on to its page.
+    Write-Host 'Move to it anyway? Type y or n in the launcher window, then Enter.'
+    if ((Read-Host).Trim().ToLower() -notin 'y', 'yes') { throw 'Stopped before anything was downloaded.' }
+}
+
+# Downloads $url to $path and says how far it is at each tenth of a large file. Invoke-WebRequest has only its progress bar,
+# which the launcher's page cannot show.
+function Save-Url([string]$url, [string]$path, [long]$size) {
+    $request = [Net.HttpWebRequest]::Create($url)
+    $request.UserAgent = 'forge-game-launcher'
+    $response = $request.GetResponse()
+    try {
+        $in = $response.GetResponseStream()
+        $out = [IO.File]::Create($path)
+        try {
+            $buffer = New-Object byte[] 1MB
+            $done = 0L; $next = 1
+            while (($n = $in.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                $out.Write($buffer, 0, $n); $done += $n
+                if ($size -ge 50MB -and $done -ge $size * $next / 10 -and $next -lt 10) {
+                    Write-Host "  $([math]::Round($done / 1MB)) of $([math]::Round($size / 1MB)) MB"
+                    while ($done -ge $size * $next / 10) { $next++ }
+                }
+            }
+        } finally { $out.Dispose() }
+    } finally { $response.Dispose() }
 }
 
 if ($Build) {
@@ -59,7 +84,7 @@ if ($Build) {
         if ((Test-Path -LiteralPath $target) -and (Get-Sha256 $target) -eq $want) { Write-Host "Already in the shared folder: $($a.name)"; continue }
         Write-Host "Downloading $($a.name), $([math]::Round($a.size / 1MB)) MB"
         $local = Join-Path $download $a.name
-        Invoke-WebRequest -UseBasicParsing $a.browser_download_url -OutFile $local
+        Save-Url $a.browser_download_url $local $a.size
         if ((Get-Sha256 $local) -ne $want) { Remove-Item -LiteralPath $local; throw "$($a.name) does not match GitHub's sha256." }
         Move-Item -LiteralPath $local $target -Force
     }

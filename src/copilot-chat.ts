@@ -6,7 +6,8 @@ type Json = Record<string, unknown>;
 /** One question to the model: the system prompt and the turns so far, the last being the question. */
 export type Ask = (system: string, messages: Anthropic.MessageParam[]) => Promise<string>;
 
-const MODEL = "claude-haiku-5-5";
+/** FORGE_COPILOT_MODEL names another Anthropic model. */
+const MODEL = process.env.FORGE_COPILOT_MODEL?.trim() || "claude-haiku-5-5";
 const KEPT = 5;
 
 /** The forge-copilot skill without its front matter: what the adviser is told about the view. */
@@ -15,11 +16,11 @@ export function copilotGuide(): string {
   return text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").trim();
 }
 
-/** Asks Haiku through the Anthropic API, with the key in ANTHROPIC_API_KEY. */
+/** Asks the model through the Anthropic API, with the key in ANTHROPIC_API_KEY. Haiku unless FORGE_COPILOT_MODEL is set. */
 export function haiku(client = new Anthropic()): Ask {
   return async (system, messages) => {
     const res = await client.messages.create({ model: MODEL, max_tokens: 16000, output_config: { effort: "low" }, system, messages });
-    if (res.stop_reason === "refusal") return "Haiku declined to answer this one.";
+    if (res.stop_reason === "refusal") return "The model declined to answer this one.";
     return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n");
   };
 }
