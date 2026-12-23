@@ -21,7 +21,7 @@ That host starts the event 3 seconds after the last seat is ready. When the pool
 
 A match is for two players. A host started with `tables` sends each seat a chat line for every table, `Table 1 is open at <address> port <port>`, when the pools are out. Nobody is paired: use the table you were told to play at, or take one that is open. If it is full, try the next.
 
-To play at a table, wait until your pool has arrived, then leave with `forge_disconnect` and join the table's address and port with `forge_connect` under the same name. Your pool comes with you. Build the deck there with `forge_draft_deck`, call `forge_lobby_ready` and end your turn. The match starts when a second player is ready. After it, ready again to play the next player at that table, or leave for another one. Two players can also play in the lobby where you drafted.
+To play at a table, wait until your pool has arrived, then leave with `forge_disconnect` and join the table's address and port with `forge_connect` under the same name. Your pool comes with you. Your portrait does not: choose it again as in step 1 of the pick loop. Build the deck there with `forge_draft_deck`, call `forge_lobby_ready` and end your turn. The match starts when a second player is ready. After it, ready again to play the next player at that table, or leave for another one. Two players can also play in the lobby where you drafted.
 
 With no tables, only the two players who play stay in the lobby and ready. Do not ready until the others have left: a host with an older bridge puts everybody who is ready in one game.
 
@@ -33,7 +33,7 @@ A client with no events calls `forge_wait` where this guide says to end the turn
 
 ## Pick loop
 
-1. `forge_connect`, then `forge_lobby_ready` straight away. The host cannot start the event while a seat is unready, and no deck is needed to ready before a draft. End your turn.
+1. `forge_connect`, then a portrait, then `forge_lobby_ready`. Choose the portrait before you ready: look at `forge_lobby_avatars` and set one with `forge_lobby_avatar`. If `forge_status` or the `forge_connect` answer has `avatarSet`, the server gave the seat a portrait as it joined, and you choose none. If `forge_status` shows the seat was taken for you (auto-join), do not connect again: set your name with `forge_lobby_name`, then the portrait. Do all of this in one turn. The host cannot start the event while a seat is unready, and no deck is needed to ready before a draft. End your turn.
 2. A `draft_pick` event carries the pack. If it has no `pack`, read the pack with `forge_draft_pack`. `packNumber` and `pickNumber` count from 1. `secondsLeft` is the pick clock, when the host set one. `queued` is the host's last count of packs waiting behind this one, when other seats are waiting on you. `pack` has each card's `name`, `manaCost`, `type`, `pt`, and its `rarity` unless it is Common.
 3. Rules text is in `cardText` under the card's name. It is sent once per card name in a draft. A pack that comes round the table again has no text for cards you were already sent, and a creature with no abilities has none. `forge_draft_pack {allText: true}` sends the text of the current pack again. The server remembers what it sent for as long as it runs, whatever conversation asked. In a new conversation, or after your context was compacted, ask for the text again with `allText: true` on `forge_draft_pack` or `forge_draft_pool`.
 4. `drafted` counts your picks so far: `colors`, `creatures`, `other` spells, `lands`, and `curve`, the number of spells at each mana value. `unknown` counts picks the server never saw in a pack.
@@ -106,4 +106,4 @@ A table draft has no clock and the host moves for nobody. If you lose the connec
 
 ## Sealed
 
-A sealed event has no picks. Ready up, and when the host starts it the pool arrives at once (six boosters, 84 to 90 cards) with the text of every card. Build the deck from it the same way.
+A sealed event has no picks. Join, choose a portrait and ready up as in step 1 of the pick loop, and when the host starts it the pool arrives at once (six boosters, 84 to 90 cards) with the text of every card. Build the deck from it the same way.
