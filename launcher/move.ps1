@@ -59,6 +59,8 @@ if ($Build) {
         if ((Test-Path -LiteralPath $target) -and (Get-Sha256 $target) -eq $want) { Write-Host "Already in the shared folder: $($a.name)"; continue }
         Write-Host "Downloading $($a.name), $([math]::Round($a.size / 1MB)) MB"
         $local = Join-Path $download $a.name
+        # Windows PowerShell draws a progress bar for each block it reads, which slows a large download many times over.
+        $ProgressPreference = 'SilentlyContinue'
         Invoke-WebRequest -UseBasicParsing $a.browser_download_url -OutFile $local
         if ((Get-Sha256 $local) -ne $want) { Remove-Item -LiteralPath $local; throw "$($a.name) does not match GitHub's sha256." }
         Move-Item -LiteralPath $local $target -Force

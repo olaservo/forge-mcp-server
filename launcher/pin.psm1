@@ -139,6 +139,8 @@ function Get-EventLoop($pin, [string]$GameDir) {
     New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null
     $url = "https://raw.githubusercontent.com/evalstate/fast-agent/$($loop.commit)/examples/mcp/events/event_loop.py"
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    # Without its progress bar the download is many times faster.
+    $ProgressPreference = 'SilentlyContinue'
     Invoke-WebRequest -UseBasicParsing $url -OutFile $path
     if ((Get-Sha256 $path) -ne $loop.sha256) { Remove-Item -LiteralPath $path; Stop-Here "event_loop.py from $url does not match the sha256 in pin.json." }
     return $path
