@@ -13,7 +13,8 @@ import { openSeq, setupR } from "../src/hpke.js";
 import { CHAT, MoveTracker, YOUR_MOVE } from "../src/seat-events.js";
 import { skillCatalog } from "../src/server.js";
 import { listenHttp } from "../src/transports/http.js";
-import { DeliveryError, ENCRYPTION_SCHEME, type SubscribeResult, type WebhookGet, WebhookHub, type WebhookPost, isPublicAddress, isSigningSecret, loggedPath, retryDelays, subscriptionId, webhookPost } from "../src/webhooks.js";
+import { DeliveryError, type WebhookGet, type WebhookPost, isPublicAddress, webhookPost } from "../src/webhook-send.js";
+import { ENCRYPTION_SCHEME, type SubscribeResult, WebhookHub, isSigningSecret, loggedPath, retryDelays, subscriptionId } from "../src/webhooks.js";
 import { connect, fakeBridge } from "./helpers.js";
 
 const newSecret = () => `whsec_${randomBytes(32).toString("base64")}`;
