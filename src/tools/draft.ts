@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Bridge } from "../bridge.js";
-import { afterMove, afterPick, draftFor, packAt } from "../draft.js";
+import { afterMove, afterPick, draftFor, packAt, type DraftMemory } from "../draft.js";
 import * as out from "../schemas.js";
 import type { SeatStatus } from "../seat-events.js";
 import { memoryFor } from "../view.js";
@@ -23,6 +23,84 @@ async function notAtTable(bridge: Bridge, draft: Record<string, unknown>): Promi
         ? `It is your move: make it with forge_draft_move and \`at\` "${table.at}". forge_draft_table has the moves.`
         : "The other seat is to move, and you are told when it is your turn. Move then with forge_draft_move."),
   );
+}
+
+/** Sends one pick to the bridge: the card, and the pack it is from when the bridge checks that. */
+type SendPick = (name: string, from: string) => Promise<{ picked?: { name?: string }; packNumber?: number; pickNumber?: number; stale?: boolean }>;
+
+/**
+ * Before a pick with burns: the pack now waiting when it is another than the pick names, or undefined when it is
+ * that pack and the burns can be made from it. Burns that the draft or the pack does not allow are an error.
+ */
+async function otherPackForBurns(bridge: Bridge, drafts: DraftMemory, at: string, card: string, burn: string[]): Promise<Record<string, unknown> | undefined> {
+  drafts.lobby((await bridge.get<{ lobby?: unknown }>("/status")).lobby);
+  const now = await bridge.get<Record<string, unknown>>("/draft/pack");
+  if (packAt(now) !== at) return now;
+  const problem = drafts.cannotBurn((now.pack ?? []) as Record<string, unknown>[], now.pickNumber, card, burn);
+  if (problem) throw new Error(`${problem} Nothing was picked.`);
+  return undefined;
+}
+
+/**
+ * How a pick's `at` is checked. A bridge from 0.1.11 checks it with the pick. For an older one `weak` is true and the
+ * pack is compared here: `moved` is the pack now waiting when it is another than the pick names.
+ */
+async function atCheck(bridge: Bridge, drafts: DraftMemory, at: string): Promise<{ weak: boolean; moved?: Record<string, unknown> }> {
+  if (drafts.bridgeChecks === true) return { weak: false };
+  const now = await bridge.get<Record<string, unknown>>("/draft/pack");
+  if ("at" in now) {
+    drafts.bridgeChecks = true;
+    return { weak: false };
+  }
+  // A bridge that does not take `at`: the pack can still change between this read and the pick.
+  return packAt(now) === at ? { weak: true } : { weak: true, moved: now };
+}
+
+/**
+ * Makes the burns named with a pick, each from its place in `places`. Each burn is a pick of its own for the host,
+ * from the same pack once it is back. The first that cannot be made ends it. `lost` is a burn whose answer did not come.
+ */
+async function makeBurns(bridge: Bridge, send: SendPick, burn: string[], places: string[]): Promise<{ burned: string[]; lost?: string }> {
+  const burned: string[] = [];
+  let lost: string | undefined;
+  for (const name of burn) {
+    const from = places[burned.length];
+    let sent = false;
+    try {
+      if (packAt((await afterPick(bridge)).draft) !== from) break;
+      sent = true;
+      if ((await send(name, from)).stale === true) break;
+    } catch {
+      if (!sent) break;
+      // The answer can be lost after the burn was made. A pack that still waits says it was not. One that does
+      // not wait has had a pick made from it, which can be another call's.
+      const now = await bridge.get<Record<string, unknown>>("/draft/pack").catch(() => undefined);
+      if (now === undefined || packAt(now) !== from) lost = name;
+      break;
+    }
+    burned.push(name);
+  }
+  return { burned, lost };
+}
+
+/** A pick's answer with what the seat is asked next: the next pack, `waiting` with the revision to wait from, or the pool. */
+async function withNext(bridge: Bridge, drafts: DraftMemory, made: { picked: Record<string, unknown> }, pickNumber: number | undefined): Promise<Record<string, unknown>> {
+  const { picked } = made;
+  // The pick is made. What comes next is read on top of it, and a failed read does not fail the pick.
+  try {
+    const { draft: next, revision, lobby } = await afterPick(bridge);
+    drafts.lobby(lobby);
+    if (drafts.burned(pickNumber)) picked.burned = true;
+    if (next.poolReceived === true) {
+      return { ...made, ...drafts.pack(next, { commit: true }), pool: drafts.pool(await bridge.get<Record<string, unknown>>("/draft/pool"), { commit: true }) };
+    }
+    const pack = next.pickPending === true ? await bridge.get<Record<string, unknown>>("/draft/pack") : next;
+    const view = drafts.pack(pack, { commit: true });
+    return { ...made, ...view, ...(view.waiting === true && typeof revision === "number" && { revision }) };
+  } catch {
+    if (drafts.burned(pickNumber)) picked.burned = true;
+    return made;
+  }
 }
 
 export function registerDraftTools(tool: RegisterTool, bridge: Bridge): void {
@@ -89,26 +167,11 @@ export function registerDraftTools(tool: RegisterTool, bridge: Bridge): void {
         if (at === undefined) return { ...(await stale(await bridge.get<Record<string, unknown>>("/draft/pack"))), problem: PICK_WITHOUT_AT };
         // A seat that names a pack has read the event or the answer that showed it, whatever becomes of the pick.
         drafts.saw(`pack:${at}`);
-        if (burn.length) {
-          drafts.lobby((await bridge.get<{ lobby?: unknown }>("/status")).lobby);
-          const now = await bridge.get<Record<string, unknown>>("/draft/pack");
-          if (packAt(now) !== at) return stale(now);
-          const problem = drafts.cannotBurn((now.pack ?? []) as Record<string, unknown>[], now.pickNumber, card, burn);
-          if (problem) throw new Error(`${problem} Nothing was picked.`);
-        }
-        let weak = false;
-        if (drafts.bridgeChecks !== true) {
-          const now = await bridge.get<Record<string, unknown>>("/draft/pack");
-          if ("at" in now) {
-            drafts.bridgeChecks = true;
-          } else {
-            // A bridge that does not take `at`: the pack can still change between this read and the pick.
-            if (packAt(now) !== at) return stale(now);
-            weak = true;
-          }
-        }
-        const send = (name: string, from: string) =>
-          bridge.post<{ picked?: { name?: string }; packNumber?: number; pickNumber?: number; stale?: boolean }>("/draft/pick", weak ? { card: name } : { card: name, at: from });
+        const other = burn.length ? await otherPackForBurns(bridge, drafts, at, card, burn) : undefined;
+        if (other) return stale(other);
+        const { weak, moved } = await atCheck(bridge, drafts, at);
+        if (moved) return stale(moved);
+        const send: SendPick = (name, from) => bridge.post("/draft/pick", weak ? { card: name } : { card: name, at: from });
         const [packNumber, pickNumber] = at.split(":").map(Number);
         const places = burn.map((_, i) => `${packNumber}:${pickNumber + i + 1}`);
         drafts.answering(places, true);
@@ -121,44 +184,11 @@ export function registerDraftTools(tool: RegisterTool, bridge: Bridge): void {
         const picked: Record<string, unknown> = { name: answer.picked?.name, packNumber: answer.packNumber, pickNumber: answer.pickNumber };
         // The seat picked from this pack, so it has read the event or the answer that showed it.
         drafts.saw(`pack:${answer.packNumber}:${answer.pickNumber}`);
-        // Each burn is a pick of its own for the host, from the same pack once it is back. The first that cannot be made ends it.
-        const burned: string[] = [];
-        let lost: string | undefined;
-        for (const name of burn) {
-          const from = places[burned.length];
-          let sent = false;
-          try {
-            if (packAt((await afterPick(bridge)).draft) !== from) break;
-            sent = true;
-            if ((await send(name, from)).stale === true) break;
-          } catch {
-            if (!sent) break;
-            // The answer can be lost after the burn was made. A pack that still waits says it was not. One that does
-            // not wait has had a pick made from it, which can be another call's.
-            const now = await bridge.get<Record<string, unknown>>("/draft/pack").catch(() => undefined);
-            if (now === undefined || packAt(now) !== from) lost = name;
-            break;
-          }
-          burned.push(name);
-        }
+        const { burned, lost } = await makeBurns(bridge, send, burn, places);
         const notBurned = burn.slice(burned.length + (lost === undefined ? 0 : 1));
         drafts.answering(places.slice(burned.length), false);
         const made = { picked, ...(burned.length > 0 && { burned }), ...(notBurned.length > 0 && { notBurned }), ...(lost !== undefined && { problem: burnLost(lost) }), ...(weak && { weakCheck: true }) };
-        // The pick is made. What comes next is read on top of it, and a failed read does not fail the pick.
-        try {
-          const { draft: next, revision, lobby } = await afterPick(bridge);
-          drafts.lobby(lobby);
-          if (drafts.burned(answer.pickNumber)) picked.burned = true;
-          if (next.poolReceived === true) {
-            return { ...made, ...drafts.pack(next, { commit: true }), pool: drafts.pool(await bridge.get<Record<string, unknown>>("/draft/pool"), { commit: true }) };
-          }
-          const pack = next.pickPending === true ? await bridge.get<Record<string, unknown>>("/draft/pack") : next;
-          const view = drafts.pack(pack, { commit: true });
-          return { ...made, ...view, ...(view.waiting === true && typeof revision === "number" && { revision }) };
-        } catch {
-          if (drafts.burned(answer.pickNumber)) picked.burned = true;
-          return made;
-        }
+        return withNext(bridge, drafts, made, answer.pickNumber);
       }),
   );
 
