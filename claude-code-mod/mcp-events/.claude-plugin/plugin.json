@@ -19,19 +19,19 @@
     "events": {
       "type": "string",
       "title": "Event names",
-      "description": "Comma-separated event names to subscribe to; empty: every event the server lists with poll delivery",
+      "description": "Comma-separated event names to subscribe to; empty: every event the server lists with poll delivery, or with webhook delivery when a mailbox is set",
       "default": ""
     },
     "superseded": {
       "type": "string",
       "title": "Superseded event names",
-      "description": "Comma-separated event names that are dropped when the model has called one of the server's tools since the event",
+      "description": "Comma-separated event names that are dropped when the model has called one of the state tools since the event. After the mod loads, the one pending then is asked for once",
       "default": "forge.your_move"
     },
     "waitTools": {
       "type": "string",
       "title": "Wait tools",
-      "description": "Comma-separated tool names the model is told not to call, because an event resumes it instead",
+      "description": "Comma-separated tool names (without the server prefix) the model is told not to call, and that are refused while events start the session's turns",
       "default": "forge_wait"
     },
     "stateTools": {

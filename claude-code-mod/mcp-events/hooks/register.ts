@@ -30,6 +30,8 @@ let listAt = 0
 let isTicking = false
 let isTurnRunning = false
 let lastError: string | undefined
+/** Why the last fetch from the mailbox failed. */
+let fetchError: string | undefined
 let fired = 0
 /** Whether a mailbox is configured. The poll loop then does not run. */
 let box = false
@@ -194,8 +196,8 @@ async function tick($: EngineInterface, url: string, wanted: readonly string[], 
       own = own ?? (await read($, savedOwn)) ?? undefined
     }
     if (box) {
-      await step($)
-      lastError = undefined
+      // A step that was not due leaves the last subscribe's error standing.
+      if (await step($)) lastError = undefined
     } else if (subscriptions === undefined) {
       if (Date.now() < listAt) return
       listAt = Date.now() + LIST_RETRY_MS
@@ -264,7 +266,7 @@ export const register: Register = (on, options) => {
       missed: name => void missed.add(name),
     })
   }
-  const onFetchError = (message: string) => void (lastError = message)
+  const onFetchError = (message: string) => void (fetchError = message)
 
   on('prompt.compose', async ($, e, next) => {
     const composed = await next(e)
@@ -328,9 +330,15 @@ export const register: Register = (on, options) => {
     listAt = 0
     await tick($, url, wanted, ownOnly)
     if (box) {
-      if (!lastError) await fetchOnce($, 0, 0).catch((err: unknown) => onFetchError(err instanceof Error ? err.message : String(err)))
+      if (!lastError) {
+        await fetchOnce($, 0, 0).then(
+          () => void (fetchError = undefined),
+          (err: unknown) => onFetchError(err instanceof Error ? err.message : String(err)),
+        )
+      }
       const at = `MCP events through the mailbox at ${mailboxUrl}`
-      if (lastError) return { text: `${at}: ${lastError}` }
+      const failed = lastError ?? fetchError
+      if (failed) return { text: `${at}: ${failed}` }
       if (!own?.http || !own.url) return { text: `${at}: nothing until ${statusTool} has said where the server serves its events` }
       return { text: [`${at} for ${own.url}, ${fired} fired this session, ${held.size} waiting:`, ...describe()].join('\n') }
     }

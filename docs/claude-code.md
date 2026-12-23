@@ -45,7 +45,7 @@ Claude Code reads a mod's options from user settings, a `--settings` file or man
 
 - `url`: the endpoint to poll. Default `http://127.0.0.1:3080/mcp`.
 - `server`: the server's name in `/mcp`. For a server a plugin attaches, the name the plugin gives it: `forge` for `plugin:forge-seat:forge`. Default `forge`.
-- `events`: event names to follow, separated by commas. Default: every event the server lists with poll delivery.
+- `events`: event names to follow, separated by commas. Default: every event the server lists with poll delivery, or with webhook delivery when a mailbox is set.
 - `superseded`: event names dropped when the agent has called a state tool since the event. The first poll of each after the mod loads sends no cursor, so the server sends the ask pending then, however long it has waited. Default `forge.your_move`.
 - `stateTools`: the tools whose results show the server's state. A name written `tool:kind` counts only for events whose data has that `kind`, so a lobby tool drops a held lobby event and not a game prompt. Default `forge_status,forge_connect,forge_wait,forge_game_state,forge_game_act,forge_game_decide,forge_lobby_ready:lobby,forge_lobby_deck:lobby,forge_lobby_name:lobby,forge_lobby_avatar:lobby,forge_draft_pick,forge_draft_pack:draft_pick,forge_draft_move,forge_draft_table:draft_move,forge_draft_pool:deck,forge_draft_deck:deck`.
 - `waitTools`: the tools the agent is told not to call, and that are refused while the session is woken by events. Default `forge_wait`.

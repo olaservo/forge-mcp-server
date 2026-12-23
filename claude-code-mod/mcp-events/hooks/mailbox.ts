@@ -173,10 +173,13 @@ async function drop($: EngineInterface, url: string, hookUrl: string, current: M
   }
 }
 
-/** Subscribes or refreshes when due. Does nothing until the session's server has said where it serves events. */
-export async function step($: EngineInterface): Promise<void> {
+/**
+ * Subscribes or refreshes when due, and says whether it did. Does nothing until the session's server has said
+ * where it serves events.
+ */
+export async function step($: EngineInterface): Promise<boolean> {
   const own = opts.own()
-  if (!own?.http || !own.url) return
+  if (!own?.http || !own.url) return false
   if (!state) {
     const stored = await read($, saved)
     state = stored ? { ...stored } : { generation: 0, secret: `whsec_${toBase64(crypto.getRandomValues(new Uint8Array(32)))}`, source: own.source, hook: null, after: 0, subscriptions: {}, cursors: {} }
@@ -190,7 +193,7 @@ export async function step($: EngineInterface): Promise<void> {
     hasAsked = false
     dueAt = 0
   }
-  if (Date.now() < dueAt) return
+  if (Date.now() < dueAt) return false
   dueAt = Date.now() + RETRY_MS
   const current = state
   try {
@@ -234,13 +237,14 @@ export async function step($: EngineInterface): Promise<void> {
     await save($)
   }
   dueAt = Date.now() + REFRESH_MS
-  if (hasAsked) return
+  if (hasAsked) return true
   hasAsked = true
   // A subscription that exists already is not sent the pending ask again, so after a reload it is asked for.
   for (const name of names.filter(n => opts.latestOnly.includes(n))) {
     const { events } = await rpc<{ events: Occurrence[] }>($, own.url, 'events/poll', { name, arguments: {}, cursor: null }, token)
     for (const event of events) if (event.name === name) opts.accept(event)
   }
+  return true
 }
 
 /** The event in a delivery, or the reason it is not handed on. */
