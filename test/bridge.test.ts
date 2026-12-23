@@ -34,6 +34,20 @@ describe("autoJoinArgs", () => {
   });
 });
 
+describe("a refusal from the bridge", () => {
+  it("is reported with its error, its body, or the status text when the body is empty", async () => {
+    const answers: Record<string, Response> = {
+      "/a": new Response(JSON.stringify({ error: "no pack is waiting" }), { status: 409 }),
+      "/b": new Response("Bad Gateway from a proxy", { status: 502 }),
+      "/c": new Response("", { status: 503, statusText: "Service Unavailable" }),
+    };
+    const bridge = new Bridge({ baseUrl: "http://bridge.test", fetch: (async (input: string) => answers[new URL(input).pathname]) as typeof fetch });
+    await expect(bridge.get("/a")).rejects.toMatchObject({ message: "no pack is waiting", status: 409 });
+    await expect(bridge.get("/b")).rejects.toMatchObject({ message: "Bad Gateway from a proxy", status: 502 });
+    await expect(bridge.get("/c")).rejects.toMatchObject({ message: "Service Unavailable", status: 503 });
+  });
+});
+
 describe("ensureStarted", () => {
   it("shares one start between callers that arrive while the bridge is still loading", async () => {
     let probes = 0;

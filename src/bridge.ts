@@ -125,7 +125,7 @@ export class Bridge {
       json = { raw: text };
     }
     if (!res.ok) {
-      const msg = (json as { error?: string } | undefined)?.error ?? text ?? res.statusText;
+      const msg = (json as { error?: string } | undefined)?.error || text || res.statusText;
       throw new BridgeError(msg, res.status);
     }
     return json as T;
