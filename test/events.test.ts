@@ -428,6 +428,12 @@ describe("waitForAsk", () => {
     expect((await waitForAsk(wait, 4, 5)).revision).toBe(6);
   });
 
+  it("returns at once when the bridge's revision is below since, as after a restart of the bridge", async () => {
+    const { wait, calls } = bridge(theirs(2), [theirs(2)]);
+    expect((await waitForAsk(wait, 57, 5)).revision).toBe(2);
+    expect(calls).toEqual([-1]);
+  });
+
   it("returns when the bridge times out with no change", async () => {
     const { wait } = bridge(theirs(4), [theirs(4)]);
     expect((await waitForAsk(wait, 4, 5)).revision).toBe(4);
