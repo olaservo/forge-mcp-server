@@ -54,5 +54,5 @@ This check does not know whether a model exists. A wrong model id shows only whe
 
 - What each model costs, from the provider's price page, before you add it. A seat calls its model at every pick and every decision in a game, and a pod has six seats.
 - Which models you added and which key each one needs.
-- That Haiku is the only model that has played through this launcher as of forge-mcp-server 0.7.0-rc.10. Others should work if fast-agent supports them and they call tools well. A model released after the pinned fast-agent version may not be in its list of known models.
+- That Haiku is the only model that has played through this launcher as of forge-mcp-server 0.7.0-rc.11. Others should work if fast-agent supports them and they call tools well. A model released after the pinned fast-agent version may not be in its list of known models.
 - That the new agents show on the launcher's page the next time it starts.
