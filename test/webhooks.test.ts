@@ -202,6 +202,23 @@ describe("webhook delivery", () => {
     expect(status).toMatchObject({ lastError: "http_4xx", abandoned: 1 });
   });
 
+  it("keeps the subscription after a 410 and delivers the next event to it", async () => {
+    const log = new EventLog();
+    const { post, events } = receiver([410]);
+    const hub = new WebhookHub(log, { post, retryDelaysMs: [0, 0] });
+    await hub.subscribe("ola", subscribeParams(newSecret()));
+
+    log.emit(YOUR_MOVE, { kind: "priority" });
+    await hub.idle();
+    expect(events()).toHaveLength(1);
+    expect(hub.size).toBe(1);
+
+    const next = log.emit(YOUR_MOVE, { kind: "decision" });
+    await hub.idle();
+    expect(events().map((p) => p.headers["webhook-id"]).at(-1)).toBe(next.eventId);
+    expect(events()).toHaveLength(2);
+  });
+
   it("counts subscriptions being verified towards the limit", async () => {
     const hub = new WebhookHub(new EventLog(), { post: receiver().post });
     const secret = newSecret();

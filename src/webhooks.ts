@@ -481,6 +481,7 @@ export class WebhookHub {
   /**
    * One event to one subscription. Each attempt is signed again, and sealed again when the subscription has a key.
    * 410, 413 and a body over 256 KiB are not retried. A delivery given up on is counted in `abandoned`.
+   * A 410 refuses the one delivery, and the subscription stays as it was (SEP-3415, "Webhook event delivery").
    */
   private async deliver(sub: Subscription, event: EventOccurrence): Promise<void> {
     const id = sub.id;
