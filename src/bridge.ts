@@ -166,8 +166,9 @@ export class Bridge {
     const mismatch = versionMismatch(jar, bridgeJar);
     if (mismatch) throw new BridgeError(mismatch);
     const cwd = this.opts.cwd ?? process.env.FORGE_HOME ?? process.cwd();
+    // A process from an earlier start that never answered would hold the port
+    this.stop();
     if (this.own) {
-      this.stop();
       this.baseUrl = `http://127.0.0.1:${await (this.opts.freePort ?? freePort)()}`;
     }
     const port = new URL(this.baseUrl!).port || "36744";
@@ -186,6 +187,9 @@ export class Bridge {
     ];
     const child = (this.opts.spawn ?? spawn)("java", args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
     this.child = child;
+    // Without a listener, a `java` that cannot be run ends this process
+    let failed: Error | undefined;
+    child.on("error", (e) => (failed = e));
     child.stdout?.on("data", (d: Buffer) => process.stderr.write(`[forge-bridge] ${d}`));
     child.stderr?.on("data", (d: Buffer) => process.stderr.write(`[forge-bridge] ${d}`));
     const deadline = Date.now() + timeoutMs;
@@ -193,9 +197,11 @@ export class Bridge {
       if (child.exitCode !== null) {
         throw new BridgeError(`Forge bridge exited with code ${child.exitCode} before it was ready`);
       }
+      if (child.signalCode !== null) throw new BridgeError(`Forge bridge was ended by ${child.signalCode} before it was ready`);
       const up = await this.isUp();
       // stop() ran during the wait
       if (this.child !== child) throw new BridgeError("Forge bridge was stopped before it was ready");
+      if (failed) throw new BridgeError(`Java could not be run: ${failed.message}`);
       if (up) return "started";
       await new Promise((r) => setTimeout(r, 1000));
     }
