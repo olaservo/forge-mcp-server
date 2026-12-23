@@ -356,8 +356,9 @@ export class LobbyHost {
         if (this.child !== child) return fail("The Forge host was stopped before it was ready.");
         const missing = errors.includes("ClassNotFoundException") ? ` The bridge jar has no MatchHost; forge_host needs forge-agent-bridge ${MIN_BRIDGE} or later.` : "";
         const inUse = errors.includes("BindException") ? ` Port ${settings.port} is in use.` : "";
-        // The host says why it refuses its arguments, an AI deck it cannot find among them.
-        const said = code === 2 ? (/\[match-host\] (.*?)\s*$/.exec(errors)?.[1] ?? "") : "";
+        // The host's last line says why it refuses its arguments, an AI deck it cannot find among them, with code 2,
+        // and why it could not start or has stopped, with code 1.
+        const said = /\[match-host\] (.*?)\s*$/.exec(errors)?.[1] ?? "";
         fail(`The Forge host exited with code ${code}.${missing}${inUse}${said && ` ${said}`}`);
       });
     });

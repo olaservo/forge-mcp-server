@@ -249,6 +249,11 @@ describe("LobbyHost", () => {
     await expect(host.start({ ...settings, event: { format: "draft", cube: "Best of Inistrad" } })).rejects.toThrow('exited with code 2. Forge could not set up the draft. "Best of Inistrad" is not among Forge\'s choices');
   });
 
+  it("says why the host could not start when it exits with code 1", async () => {
+    const { host } = fakeHost("", "[match-host] loading card database\n[match-host] could not start on port 36750: java.lang.NoSuchMethodError: 'void forge.gamemodes.net.server.FServerManager.startServer(int)'\n", 1);
+    await expect(host.start(settings)).rejects.toThrow("exited with code 1. could not start on port 36750: java.lang.NoSuchMethodError: 'void forge.gamemodes.net.server.FServerManager.startServer(int)'");
+  });
+
   it("keeps a refusal longer than the rest of the host's log", async () => {
     const choices = Array.from({ length: 12 }, (_, i) => `A cube with a long name, number ${i}, ${"x".repeat(200)}`).join("; ");
     const { host } = fakeHost("", `${"[match-host] loading card database\n".repeat(40)}[match-host] Forge could not set up the draft. The choices are: ${choices}.\n`, 2);
