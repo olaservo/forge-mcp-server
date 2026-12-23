@@ -18,6 +18,18 @@ npm run start:http        # Streamable HTTP on http://127.0.0.1:3080/mcp (FORGE_
 
 `npm test` runs an in-process MCP client against the server with a fake bridge, including a `subscriptions/listen` round trip. `test/events.test.ts` covers poll and push delivery. `test/webhooks.test.ts` covers webhook delivery, checks the signatures with the `standardwebhooks` package, and runs one subscription over real sockets behind a token. `test/fixtures.test.ts` checks every tool's output schema against real bridge payloads in `test/fixtures/`, then runs every tool over them. `test/decks.test.ts` covers the deck tools against a small Forge folder built in a temp directory: the card index, each text form, each site's parser over a trimmed recording of its real response in `test/fixtures/decks/`, and the folder and overwrite rules. The fixtures are recorded by the bridge's own tests, which host a draft and a match in-process and write its responses to `target/agent-fixtures` in forge-agent-bridge. Copy them over after a bridge change.
 
+## The launcher
+
+`launcher/` is PowerShell 5.1 and is not built or covered by `npm test`. Its files are listed in `launcher/README.md`. To run it from a clone, after `npm run build` and `npm run fetch-bridge`:
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File launcher\play.ps1 -PinRoot <folder with pin.json> -NoInstall -Page -Port 36760
+```
+
+`-NoInstall` leaves the installed launcher and the desktop shortcuts alone, and the port keeps it clear of a game on 36743. Leave out `-Page` for the typed questions. The game it starts is real, and its choices are saved as the last game in `%USERPROFILE%\.forge-seat\launcher.json`.
+
+The page is `launcher/page.html`, one file with its styles and script. `page.ps1` reads it once at the start, so restart the launcher after a change. The page asks `state` once a second and posts the choice to `start`, which `Read-PageChoice` in `page.ps1` checks. To work on the look alone, serve a copy of the file as `index.html` next to a file named `state` that holds JSON in the shape `page.ps1` sends: `phase`, `log` and `info`.
+
 ## Status
 
 Lobby, draft and full matches work end to end. The bridge's tests run a draft and a match against an in-process host, on 2026-11-21 a seat drafted a four-seat pod through this server over HTTP against the bridge's windowless `DraftHost`, built its deck with `forge_draft_deck` and was started into the match, and on 2026-11-11 the agent seat played three Constructed matches against a human host in the Forge desktop client on the same machine, woken by events. Not yet run across machines. Skills are first drafts.
