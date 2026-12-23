@@ -154,9 +154,10 @@ export async function watchSeat(access: CopilotAccess, memory: SeatMemory, opts:
     const why = typeof body.reason === "string" ? body.reason : `${access.seat} is in no draft or game now. The view starts when the event or a game with that seat starts.`;
     return { seat: access.seat, watching: false, message: why };
   }
+  // The caller has read this revision, so the view is not built or sent again.
+  if (opts.since !== undefined && body.revision === opts.since) return { seat: access.seat, stage: "match", revision: body.revision, unchanged: true };
   const view = await memory.view(logOf(body), asGame(body), { commit: true, board: true });
   const out: Json = { seat: access.seat, watching: true, stage: "match", revision: body.revision, ...view };
-  if (opts.since !== undefined && body.revision === opts.since) out.unchanged = true;
   if (body.waiting === true) out.waiting = true;
   for (const key of ["dialog", "lastAnswer", "lastReveal"]) if (body[key] !== null && body[key] !== undefined) out[key] = body[key];
   return out;

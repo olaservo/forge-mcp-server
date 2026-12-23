@@ -77,7 +77,7 @@ export function registerHostTools(tool: RegisterTool, host: LobbyHost, decks: De
         "What the player in the seat named by forge_host's `copilot` is shown now: the prompt, the buttons, the hand, the stack, the selection, an open dialog, both battlefields, and rules text once per card name. " +
         "It holds what that player may see and nothing of the other player's hidden cards. It is refused while this server holds a seat on that host. " +
         "It only reads: this tool and this server have no way to act for the watched seat. " +
-        "With `since` set to a `revision` you have read, it waits up to `timeout` seconds for the view to change and says `unchanged` when it did not.",
+        "With `since` set to a `revision` you have read, it waits up to `timeout` seconds for the view to change. When it did not, the answer is `unchanged` with the seat, the stage and the revision, and no view.",
       inputSchema: z.object({
         since: z.number().int().optional().describe("A `revision` already read: wait until the view differs from it"),
         timeout: z.number().min(0).max(300).default(60).describe("With `since`, the longest wait in seconds"),
