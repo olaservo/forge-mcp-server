@@ -8,7 +8,7 @@ import { atLeast, MIN_BRIDGE, type LobbyHost } from "../host.js";
 import * as out from "../schemas.js";
 import { waitForAsk, type SeatStatus } from "../seat-events.js";
 import { memoryFor } from "../view.js";
-import { acting, failure, readOnly, run, type RegisterTool } from "./common.js";
+import { acting, failure, readOnly, run, type RegisterTool, type ToolConfig } from "./common.js";
 
 /**
  * A lobby change. The bridge answers before the host has applied it, so this waits for the
@@ -51,42 +51,127 @@ export async function seatStatus(bridge: Bridge, events?: EventsInfo): Promise<R
   return { bridge: { url: bridge.url, startup: started, version: build?.bridge, forge: build?.forge, outdated }, events: events?.(), ...(avatarSet !== undefined && { avatarSet }), ...withoutIdleDraft(whole) };
 }
 
+/** Built once for the process. Over HTTP a server is made for each request, and each one registers every tool. */
+const configs = {
+  forge_status: {
+    title: "Forge status",
+    description:
+      "Everything about this seat in one call: bridge connection to the Forge host, lobby slots and event, " +
+      "draft progress (whether a pick is pending), game summary (prompt, buttons, pending decision) and recent chat. " +
+      "`bridge` has the bridge's `version` and the Forge build it runs as `forge`, which every player in the lobby has to run too. " +
+      "`events` has the prefix of this process's event ids (`source`) and whether it serves them over HTTP (`http`) and at which address (`url`). " +
+      "`avatarSet` is the index of the lobby picture the server gave the seat as it joined, when `FORGE_AVATAR` is set and the slot still shows it. " +
+      "Call this first, and after forge_wait.",
+    inputSchema: z.object({}),
+    outputSchema: out.StatusWithBridge,
+    annotations: readOnly,
+  },
+  forge_connect: {
+    title: "Join a Forge host",
+    description:
+      "Connect this seat to a Forge host's online lobby (the host clicks Host in Forge's Online Multiplayer screen; " +
+      "default port 36743). Takes an open lobby slot under the given display name. " +
+      "With `FORGE_AVATAR` set on the server the seat is given its lobby picture as it joins, and the answer has its index as `avatarSet`.",
+    inputSchema: z.object({
+      host: z.string().default("127.0.0.1").describe("Hostname or IP of the Forge host"),
+      port: z.number().int().default(36743),
+      name: z.string().default("Agent").describe("Display name shown to the other players"),
+    }),
+    outputSchema: out.Joined,
+    annotations: acting,
+  },
+  forge_disconnect: {
+    title: "Leave the Forge host",
+    description: "Drop the connection to the host. The seat is lost; the host may replace it with an AI.",
+    inputSchema: z.object({}),
+    outputSchema: out.Status,
+    annotations: acting,
+  },
+  forge_lobby_ready: {
+    title: "Set lobby ready",
+    description:
+      "Toggle the Ready flag on our lobby slot. Before a draft or sealed event starts, ready up with no deck. For the match after it, build the deck with forge_draft_deck first: its answer says whether you are ready.",
+    inputSchema: z.object({ ready: z.boolean().default(true) }),
+    outputSchema: out.Lobby,
+    annotations: acting,
+  },
+  forge_lobby_name: {
+    title: "Set lobby name",
+    description:
+      "Rename our seat in the lobby. Use it when the seat was taken for you under a placeholder name (auto-join) " +
+      "and you want the other players to see your own. Works in the lobby, before the game starts.",
+    inputSchema: z.object({ name: z.string().trim().min(1).max(40) }),
+    outputSchema: out.Lobby,
+    annotations: acting,
+  },
+  forge_lobby_avatars: {
+    title: "Show lobby avatars",
+    description:
+      `A picture of the avatars a seat can use, ${AVATARS_PER_PAGE} per page, each with its index underneath. ` +
+      "Look before choosing one with forge_lobby_avatar. Read from Forge's default skin on this machine.",
+    inputSchema: z.object({ page: z.number().int().min(0).default(0) }),
+    outputSchema: out.Avatars,
+    annotations: readOnly,
+  },
+  forge_lobby_avatar: {
+    title: "Set lobby avatar",
+    description:
+      "Choose the avatar picture for our lobby slot by its index. forge_lobby_avatars shows the pictures and their indices. " +
+      "Without this the seat uses the avatar from the Forge preferences on the bridge's machine, which matches the host's when both run there, or the one `FORGE_AVATAR` set when it joined.",
+    inputSchema: z.object({ index: z.number().int().min(0) }),
+    outputSchema: out.Lobby,
+    annotations: acting,
+  },
+  forge_lobby_deck: {
+    title: "Set lobby deck",
+    description:
+      "Choose the deck for our lobby slot. After a draft or sealed event, build the deck with forge_draft_deck instead. " +
+      "`id` picks any deck listed by forge_decks. `name` picks a deck by its name when one deck has it; " +
+      "`dck` submits deck-file text ([metadata]/[Main]/[Sideboard] sections). " +
+      "The answer describes the deck once: `cards` has each card of the main deck with its count, cost, type, power and toughness and rules text. " +
+      "Read it before you ready, since the game does not send these cards' text again.",
+    inputSchema: z.object({
+      id: z.string().optional().describe("A deck id from forge_decks"),
+      name: z.string().optional(),
+      dck: z.string().optional(),
+    }),
+    outputSchema: out.DeckSet,
+    annotations: acting,
+  },
+  forge_chat: {
+    title: "Send lobby chat",
+    description: "Say something in the lobby/game chat. Use it to greet, to explain a play when coaching, or to concede politely.",
+    inputSchema: z.object({ text: z.string().min(1) }),
+    outputSchema: out.OkResult,
+    annotations: acting,
+  },
+  forge_wait: {
+    title: "Wait for a change",
+    description:
+      "Block until the seat is asked something (a pick, a prompt, a decision, the lobby before it is ready, the end of a game), another player chats, or `timeout` seconds pass, " +
+      "then return the same payload as forge_status. A change that asks nothing of the seat, such as the opponent holding priority, does not return. " +
+      "Pass the `revision` from the last status so only newer changes wake it. " +
+      "For a client with no event subscription. A seat woken by forge.your_move events ends its turn, and this is refused while a client has a stream of them open.",
+    inputSchema: z.object({
+      since: z.number().int().default(-1).describe("Last seen revision; -1 returns immediately"),
+      timeout: z.number().int().min(1).max(120).default(30),
+    }),
+    outputSchema: out.Status,
+    annotations: readOnly,
+  },
+} satisfies Record<string, ToolConfig<z.ZodType>>;
+
 /** The seat's status, its connection to a host and its lobby slot. */
 export function registerLobbyTools(tool: RegisterTool, bridge: Bridge, host: LobbyHost, decks: DeckLibrary, events?: EventsInfo): void {
   tool(
     "forge_status",
-    {
-      title: "Forge status",
-      description:
-        "Everything about this seat in one call: bridge connection to the Forge host, lobby slots and event, " +
-        "draft progress (whether a pick is pending), game summary (prompt, buttons, pending decision) and recent chat. " +
-        "`bridge` has the bridge's `version` and the Forge build it runs as `forge`, which every player in the lobby has to run too. " +
-        "`events` has the prefix of this process's event ids (`source`) and whether it serves them over HTTP (`http`) and at which address (`url`). " +
-        "`avatarSet` is the index of the lobby picture the server gave the seat as it joined, when `FORGE_AVATAR` is set and the slot still shows it. " +
-        "Call this first, and after forge_wait.",
-      inputSchema: z.object({}),
-      outputSchema: out.StatusWithBridge,
-      annotations: readOnly,
-    },
+    configs.forge_status,
     async () => run(() => seatStatus(bridge, events)),
   );
 
   tool(
     "forge_connect",
-    {
-      title: "Join a Forge host",
-      description:
-        "Connect this seat to a Forge host's online lobby (the host clicks Host in Forge's Online Multiplayer screen; " +
-        "default port 36743). Takes an open lobby slot under the given display name. " +
-        "With `FORGE_AVATAR` set on the server the seat is given its lobby picture as it joins, and the answer has its index as `avatarSet`.",
-      inputSchema: z.object({
-        host: z.string().default("127.0.0.1").describe("Hostname or IP of the Forge host"),
-        port: z.number().int().default(36743),
-        name: z.string().default("Agent").describe("Display name shown to the other players"),
-      }),
-      outputSchema: out.Joined,
-      annotations: acting,
-    },
+    configs.forge_connect,
     async ({ host: address, port, name }) =>
       run(async () => {
         const watched = host.copilot()?.seat;
@@ -104,54 +189,25 @@ export function registerLobbyTools(tool: RegisterTool, bridge: Bridge, host: Lob
 
   tool(
     "forge_disconnect",
-    {
-      title: "Leave the Forge host",
-      description: "Drop the connection to the host. The seat is lost; the host may replace it with an AI.",
-      inputSchema: z.object({}),
-      outputSchema: out.Status,
-      annotations: acting,
-    },
+    configs.forge_disconnect,
     async () => run(async () => withoutIdleDraft(await bridge.post<Record<string, unknown>>("/disconnect"))),
   );
 
   tool(
     "forge_lobby_ready",
-    {
-      title: "Set lobby ready",
-      description:
-        "Toggle the Ready flag on our lobby slot. Before a draft or sealed event starts, ready up with no deck. For the match after it, build the deck with forge_draft_deck first: its answer says whether you are ready.",
-      inputSchema: z.object({ ready: z.boolean().default(true) }),
-      outputSchema: out.Lobby,
-      annotations: acting,
-    },
+    configs.forge_lobby_ready,
     async ({ ready }) => run(() => lobbyChange(bridge, "/lobby/ready", { ready })),
   );
 
   tool(
     "forge_lobby_name",
-    {
-      title: "Set lobby name",
-      description:
-        "Rename our seat in the lobby. Use it when the seat was taken for you under a placeholder name (auto-join) " +
-        "and you want the other players to see your own. Works in the lobby, before the game starts.",
-      inputSchema: z.object({ name: z.string().trim().min(1).max(40) }),
-      outputSchema: out.Lobby,
-      annotations: acting,
-    },
+    configs.forge_lobby_name,
     async ({ name }) => run(() => lobbyChange(bridge, "/lobby/name", { name })),
   );
 
   tool(
     "forge_lobby_avatars",
-    {
-      title: "Show lobby avatars",
-      description:
-        `A picture of the avatars a seat can use, ${AVATARS_PER_PAGE} per page, each with its index underneath. ` +
-        "Look before choosing one with forge_lobby_avatar. Read from Forge's default skin on this machine.",
-      inputSchema: z.object({ page: z.number().int().min(0).default(0) }),
-      outputSchema: out.Avatars,
-      annotations: readOnly,
-    },
+    configs.forge_lobby_avatars,
     async ({ page }) => {
       try {
         const path = avatarSheetPath();
@@ -172,36 +228,13 @@ export function registerLobbyTools(tool: RegisterTool, bridge: Bridge, host: Lob
 
   tool(
     "forge_lobby_avatar",
-    {
-      title: "Set lobby avatar",
-      description:
-        "Choose the avatar picture for our lobby slot by its index. forge_lobby_avatars shows the pictures and their indices. " +
-        "Without this the seat uses the avatar from the Forge preferences on the bridge's machine, which matches the host's when both run there, or the one `FORGE_AVATAR` set when it joined.",
-      inputSchema: z.object({ index: z.number().int().min(0) }),
-      outputSchema: out.Lobby,
-      annotations: acting,
-    },
+    configs.forge_lobby_avatar,
     async ({ index }) => run(() => lobbyChange(bridge, "/lobby/avatar", { index })),
   );
 
   tool(
     "forge_lobby_deck",
-    {
-      title: "Set lobby deck",
-      description:
-        "Choose the deck for our lobby slot. After a draft or sealed event, build the deck with forge_draft_deck instead. " +
-        "`id` picks any deck listed by forge_decks. `name` picks a deck by its name when one deck has it; " +
-        "`dck` submits deck-file text ([metadata]/[Main]/[Sideboard] sections). " +
-        "The answer describes the deck once: `cards` has each card of the main deck with its count, cost, type, power and toughness and rules text. " +
-        "Read it before you ready, since the game does not send these cards' text again.",
-      inputSchema: z.object({
-        id: z.string().optional().describe("A deck id from forge_decks"),
-        name: z.string().optional(),
-        dck: z.string().optional(),
-      }),
-      outputSchema: out.DeckSet,
-      annotations: acting,
-    },
+    configs.forge_lobby_deck,
     async ({ id, name, dck }) =>
       run(async () => {
         // A deck id passed as `name`, as a seat did on 2026-11-22.
@@ -227,13 +260,7 @@ export function registerLobbyTools(tool: RegisterTool, bridge: Bridge, host: Lob
 export function registerChatTool(tool: RegisterTool, bridge: Bridge): void {
   tool(
     "forge_chat",
-    {
-      title: "Send lobby chat",
-      description: "Say something in the lobby/game chat. Use it to greet, to explain a play when coaching, or to concede politely.",
-      inputSchema: z.object({ text: z.string().min(1) }),
-      outputSchema: out.OkResult,
-      annotations: acting,
-    },
+    configs.forge_chat,
     async ({ text }) => run(() => bridge.post("/chat", { text })),
   );
 }
@@ -242,20 +269,7 @@ export function registerChatTool(tool: RegisterTool, bridge: Bridge): void {
 export function registerWaitTool(tool: RegisterTool, bridge: Bridge, isStreaming?: () => boolean): void {
   tool(
     "forge_wait",
-    {
-      title: "Wait for a change",
-      description:
-        "Block until the seat is asked something (a pick, a prompt, a decision, the lobby before it is ready, the end of a game), another player chats, or `timeout` seconds pass, " +
-        "then return the same payload as forge_status. A change that asks nothing of the seat, such as the opponent holding priority, does not return. " +
-        "Pass the `revision` from the last status so only newer changes wake it. " +
-        "For a client with no event subscription. A seat woken by forge.your_move events ends its turn, and this is refused while a client has a stream of them open.",
-      inputSchema: z.object({
-        since: z.number().int().default(-1).describe("Last seen revision; -1 returns immediately"),
-        timeout: z.number().int().min(1).max(120).default(30),
-      }),
-      outputSchema: out.Status,
-      annotations: readOnly,
-    },
+    configs.forge_wait,
     async ({ since, timeout }) =>
       run(async () => {
         // The stream starts the client's next turn, and a wait would hold this one open through it.

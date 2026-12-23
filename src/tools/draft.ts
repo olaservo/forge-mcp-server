@@ -4,7 +4,7 @@ import { afterMove, afterPick, draftFor, packAt, type DraftMemory } from "../dra
 import * as out from "../schemas.js";
 import type { SeatStatus } from "../seat-events.js";
 import { memoryFor } from "../view.js";
-import { acting, readOnly, run, type RegisterTool } from "./common.js";
+import { acting, readOnly, run, type RegisterTool, type ToolConfig } from "./common.js";
 
 /** What forge_draft_pick answers a pick that names no pack. */
 export const PICK_WITHOUT_AT = "The pick named no pack, so nothing was picked. Pass `at`, the `at` of the pack you pick from.";
@@ -103,24 +103,117 @@ async function withNext(bridge: Bridge, drafts: DraftMemory, made: { picked: Rec
   }
 }
 
+/** Built once for the process. Over HTTP a server is made for each request, and each one registers every tool. */
+const configs = {
+  forge_draft_pack: {
+    title: "Current draft pack",
+    description:
+      "The pack in front of us. A forge.your_move event of kind draft_pick and a forge_draft_pick answer carry the same, so call this only when you have neither. " +
+      "`packNumber` and `pickNumber` count from 1, and `at` names the pack: pass it to forge_draft_pick. `secondsLeft` is the pick clock when the host set one. `queued` is the host's last count of packs waiting for you behind this one, when there are any: other seats are waiting on your picks. It can be a pack off. `thisPick` is there in a two-player draft and says whether the card you pick now is kept or burned, and whose the next pick is. `pack` has each card's name, mana cost, type, `pt` and its `rarity` unless Common. " +
+      "Rules text is in `cardText` under the card's name, and only for names this draft has not sent you yet: a pack that comes round again does not repeat it. `allText: true` sends every name's text again. " +
+      "`drafted` counts your picks so far: by colour, creatures and other spells, lands, and the mana values of the spells in `curve`. `autoPicks` lists picks the host made for you when the clock ran out. " +
+      "`waiting: true` means you have picked and the next pack has not arrived. `poolReceived: true` means the draft is over. `full: true` returns the bridge's own answer, with every card's printing and your pick list by name.",
+    inputSchema: z.object({
+      full: z.boolean().default(false).describe("The bridge's own answer, every field with the text on each card"),
+      allText: z.boolean().default(false).describe("Rules text for every card in the pack, also the ones sent before"),
+    }),
+    outputSchema: out.PackView,
+    annotations: readOnly,
+  },
+  forge_draft_pick: {
+    title: "Draft pick",
+    description:
+      "Pick a card from the current pack by exact name (or its 0-based index in the pack). `picked` confirms the card, with `burned: true` when it went to nobody, as some picks of a two-player draft do. " +
+      "When `thisPick` says your next picks from the pack are burns, name those cards in `burn`, and the pick and the burns are made in one call. `burned` lists them. Nothing is picked when the pack does not have all the cards or the draft has no such burns. `notBurned` lists burns that were not made, and you are asked for those as picks. " +
+      "`at` is the `at` of the pack you chose from, and it is needed: a pick that names no pack is not sent. " +
+      "If the pack you name is no longer the one waiting, because the clock ran out and the host picked for you, nothing is sent either. " +
+      "Both answer `stale: true` with no `picked` and what is waiting now: the pack with its `at`, or `waiting: true` when the next pack has not come, in which case you are told when it arrives. " +
+      "`weakCheck: true` means the bridge is older than 0.1.11 and does not check `at` with the pick: the server compared it just before sending. " +
+      "The answer then has what you are asked next, as forge_draft_pack returns it: the next pack when it arrives within about 2 seconds, so pick again from it in the same turn. " +
+      "`waiting: true` means the next pack has not come yet: another seat is still picking, and you are told when it arrives. It comes with `revision`, which a client with no events passes to forge_wait as `since`. " +
+      "After the last pick, `poolReceived: true` comes with `pool`, what forge_draft_pool returns, when the pool has arrived.",
+    inputSchema: z.object({
+      card: z.string().min(1),
+      at: z.string().regex(/^\d+:\d+$/).optional().describe("The `at` of the pack this pick is from, such as \"2:7\". Without it nothing is picked"),
+      burn: z.array(z.string().min(1)).optional().describe("In a two-player draft, the cards to burn straight after this pick, by exact name, one entry per copy"),
+    }),
+    outputSchema: out.PickAnswer,
+    annotations: acting,
+  },
+  forge_draft_table: {
+    title: "Draft table",
+    description:
+      "The table of a two-player draft that is played at a table: Rochester, Double Rochester, Grid, Winston, Winchester, Solomon, Backdraft, Glide, Twisted or Shared Sealed. " +
+      "A forge.your_move event of kind draft_move and a forge_draft_move answer carry the same, so call this only when you have neither. " +
+      "`zones` is what lies on the table, with each card's name, mana cost, type and `pt`. A zone with `faceDown: true` has a size and no cards, and a null is a place a card has left. " +
+      "In a zone of more than 20 cards, `sentBefore` has the names of the cards you were already sent. `moves` is what you may do now, and `at` names the turn: pass both to forge_draft_move. " +
+      "`since` is what has happened since the last view. Rules text is in `cardText` under the card's name, and only for names this draft has not sent you yet. `allText: true` sends every name's text again. " +
+      "`drafted` counts your cards and `opponentDrafted` the other seat's, with `unknown` for the ones you have not seen. " +
+      "`waiting: true` means the other seat is to move. `over: true` means the draft is over and the pool comes next. `full: true` returns the bridge's own answer, with both pools card by card.",
+    inputSchema: z.object({
+      full: z.boolean().default(false).describe("The bridge's own answer, every field with the text on each card and the whole record"),
+      allText: z.boolean().default(false).describe("Rules text for every card on the table, also the ones sent before"),
+    }),
+    outputSchema: out.Table,
+    annotations: readOnly,
+  },
+  forge_draft_move: {
+    title: "Move at the draft table",
+    description:
+      "Make one of the `moves` that forge_draft_table or the draft_move event lists. `action` is the move's, such as \"take\" or \"row 2\". " +
+      "A move with `from` selects cards: name `min` to `max` cards of that zone in `cards`, by exact name. A move with `give` also costs that many cards of your pool: name them in `give`. " +
+      "`at` is the `at` of the view you chose from. If the table has moved on, nothing is done and the answer has `stale: true` with `problem` and the table as it is now. A move the rules do not allow is an error, and nothing has changed. " +
+      "The answer has what you are asked next, as forge_draft_table returns it, when your next turn comes within about 2 seconds, so move again from it in the same turn. " +
+      "`waiting: true` means the other seat is to move, and you are told when it is your turn. It comes with `revision`, which a client with no events passes to forge_wait as `since`. " +
+      "After the last move, `over: true` comes with `pool`, what forge_draft_pool returns, when the pool has arrived.",
+    inputSchema: z.object({
+      action: z.string().min(1),
+      at: z.string().min(1).describe("The `at` of the view this move was chosen from, such as \"3:1\""),
+      cards: z.array(z.string()).optional().describe("The cards a move with `from` selects, one entry per copy"),
+      give: z.array(z.string()).optional().describe("The cards of your pool a move with `give` costs"),
+    }),
+    outputSchema: out.MoveAnswer,
+    annotations: acting,
+  },
+  forge_draft_pool: {
+    title: "Drafted pool",
+    description:
+      "The card pool delivered when the draft ended or the sealed event started. A forge.your_move event of kind deck carries the same, so call this only when you do not have it. " +
+      "`cards` has one entry per card name with its `count`, mana cost, type, `pt` and its `rarity` unless Common, sorted by colour and then cost. " +
+      "`counts` counts the pool by colour, creatures and other spells, lands, and the mana values of the spells in `curve`. " +
+      "Rules text is in `cardText`, and only for names not sent you during the draft. `allText: true` sends every name's text. " +
+      "`full: true` returns the bridge's own answer: one entry per copy with its printing and text, the event tags, and the .dck path the pool was saved to.",
+    inputSchema: z.object({
+      full: z.boolean().default(false).describe("The bridge's own answer, one entry per copy with its text"),
+      allText: z.boolean().default(false).describe("Rules text for every card name, also the ones sent before"),
+    }),
+    outputSchema: out.PoolView,
+    annotations: readOnly,
+  },
+  forge_draft_deck: {
+    title: "Build the deck from the pool",
+    description:
+      "Build the deck for the Limited match from the delivered pool and set it on our lobby slot. `main` names the pool cards to play, one entry per copy. " +
+      "`lands` adds basic lands, which are free in Limited. The rest of the pool becomes the sideboard, and the deck keeps the pool's name and event tags. " +
+      "A card that is not in the pool is an error, and no deck is set. `problem` is null when the deck is legal, which needs at least 40 cards in `size`. " +
+      "With a `problem` the deck is still set on the slot: call this again with a legal deck before the match. Call it again also to change the deck. " +
+      "`ready` is your seat's ready flag: when it is false, call forge_lobby_ready. When it is true, nothing more is needed from you before the match. " +
+      "The answer describes the deck once: `cards` has each pool card of the main deck with its count, cost, type, `pt` and rules text, and `counts` its colours, creatures and curve. " +
+      "Read it before the match, since the game does not send these cards' text again. A later answer has text only for cards new to the deck.",
+    inputSchema: z.object({
+      main: z.array(z.string().min(1)).describe("Pool card names, repeated for each copy played"),
+      lands: z.record(z.string(), z.number().int().min(0)).default({}).describe('Basic lands to add, for example {"Swamp": 9, "Mountain": 8}'),
+      landSet: z.string().optional().describe("Set code for the basic lands. Default: the set most of the pool comes from"),
+    }),
+    outputSchema: out.DraftDeck,
+    annotations: acting,
+  },
+} satisfies Record<string, ToolConfig<z.ZodType>>;
+
 export function registerDraftTools(tool: RegisterTool, bridge: Bridge): void {
   tool(
     "forge_draft_pack",
-    {
-      title: "Current draft pack",
-      description:
-        "The pack in front of us. A forge.your_move event of kind draft_pick and a forge_draft_pick answer carry the same, so call this only when you have neither. " +
-        "`packNumber` and `pickNumber` count from 1, and `at` names the pack: pass it to forge_draft_pick. `secondsLeft` is the pick clock when the host set one. `queued` is the host's last count of packs waiting for you behind this one, when there are any: other seats are waiting on your picks. It can be a pack off. `thisPick` is there in a two-player draft and says whether the card you pick now is kept or burned, and whose the next pick is. `pack` has each card's name, mana cost, type, `pt` and its `rarity` unless Common. " +
-        "Rules text is in `cardText` under the card's name, and only for names this draft has not sent you yet: a pack that comes round again does not repeat it. `allText: true` sends every name's text again. " +
-        "`drafted` counts your picks so far: by colour, creatures and other spells, lands, and the mana values of the spells in `curve`. `autoPicks` lists picks the host made for you when the clock ran out. " +
-        "`waiting: true` means you have picked and the next pack has not arrived. `poolReceived: true` means the draft is over. `full: true` returns the bridge's own answer, with every card's printing and your pick list by name.",
-      inputSchema: z.object({
-        full: z.boolean().default(false).describe("The bridge's own answer, every field with the text on each card"),
-        allText: z.boolean().default(false).describe("Rules text for every card in the pack, also the ones sent before"),
-      }),
-      outputSchema: out.PackView,
-      annotations: readOnly,
-    },
+    configs.forge_draft_pack,
     async ({ full, allText }) =>
       run(async () => {
         const draft = await bridge.get<Record<string, unknown>>("/draft/pack");
@@ -135,26 +228,7 @@ export function registerDraftTools(tool: RegisterTool, bridge: Bridge): void {
 
   tool(
     "forge_draft_pick",
-    {
-      title: "Draft pick",
-      description:
-        "Pick a card from the current pack by exact name (or its 0-based index in the pack). `picked` confirms the card, with `burned: true` when it went to nobody, as some picks of a two-player draft do. " +
-        "When `thisPick` says your next picks from the pack are burns, name those cards in `burn`, and the pick and the burns are made in one call. `burned` lists them. Nothing is picked when the pack does not have all the cards or the draft has no such burns. `notBurned` lists burns that were not made, and you are asked for those as picks. " +
-        "`at` is the `at` of the pack you chose from, and it is needed: a pick that names no pack is not sent. " +
-        "If the pack you name is no longer the one waiting, because the clock ran out and the host picked for you, nothing is sent either. " +
-        "Both answer `stale: true` with no `picked` and what is waiting now: the pack with its `at`, or `waiting: true` when the next pack has not come, in which case you are told when it arrives. " +
-        "`weakCheck: true` means the bridge is older than 0.1.11 and does not check `at` with the pick: the server compared it just before sending. " +
-        "The answer then has what you are asked next, as forge_draft_pack returns it: the next pack when it arrives within about 2 seconds, so pick again from it in the same turn. " +
-        "`waiting: true` means the next pack has not come yet: another seat is still picking, and you are told when it arrives. It comes with `revision`, which a client with no events passes to forge_wait as `since`. " +
-        "After the last pick, `poolReceived: true` comes with `pool`, what forge_draft_pool returns, when the pool has arrived.",
-      inputSchema: z.object({
-        card: z.string().min(1),
-        at: z.string().regex(/^\d+:\d+$/).optional().describe("The `at` of the pack this pick is from, such as \"2:7\". Without it nothing is picked"),
-        burn: z.array(z.string().min(1)).optional().describe("In a two-player draft, the cards to burn straight after this pick, by exact name, one entry per copy"),
-      }),
-      outputSchema: out.PickAnswer,
-      annotations: acting,
-    },
+    configs.forge_draft_pick,
     async ({ card, at, burn = [] }) =>
       run(async () => {
         const drafts = draftFor(bridge);
@@ -194,23 +268,7 @@ export function registerDraftTools(tool: RegisterTool, bridge: Bridge): void {
 
   tool(
     "forge_draft_table",
-    {
-      title: "Draft table",
-      description:
-        "The table of a two-player draft that is played at a table: Rochester, Double Rochester, Grid, Winston, Winchester, Solomon, Backdraft, Glide, Twisted or Shared Sealed. " +
-        "A forge.your_move event of kind draft_move and a forge_draft_move answer carry the same, so call this only when you have neither. " +
-        "`zones` is what lies on the table, with each card's name, mana cost, type and `pt`. A zone with `faceDown: true` has a size and no cards, and a null is a place a card has left. " +
-        "In a zone of more than 20 cards, `sentBefore` has the names of the cards you were already sent. `moves` is what you may do now, and `at` names the turn: pass both to forge_draft_move. " +
-        "`since` is what has happened since the last view. Rules text is in `cardText` under the card's name, and only for names this draft has not sent you yet. `allText: true` sends every name's text again. " +
-        "`drafted` counts your cards and `opponentDrafted` the other seat's, with `unknown` for the ones you have not seen. " +
-        "`waiting: true` means the other seat is to move. `over: true` means the draft is over and the pool comes next. `full: true` returns the bridge's own answer, with both pools card by card.",
-      inputSchema: z.object({
-        full: z.boolean().default(false).describe("The bridge's own answer, every field with the text on each card and the whole record"),
-        allText: z.boolean().default(false).describe("Rules text for every card on the table, also the ones sent before"),
-      }),
-      outputSchema: out.Table,
-      annotations: readOnly,
-    },
+    configs.forge_draft_table,
     async ({ full, allText }) =>
       run(async () => {
         const state = await bridge.get<Record<string, unknown>>("/table");
@@ -223,24 +281,7 @@ export function registerDraftTools(tool: RegisterTool, bridge: Bridge): void {
 
   tool(
     "forge_draft_move",
-    {
-      title: "Move at the draft table",
-      description:
-        "Make one of the `moves` that forge_draft_table or the draft_move event lists. `action` is the move's, such as \"take\" or \"row 2\". " +
-        "A move with `from` selects cards: name `min` to `max` cards of that zone in `cards`, by exact name. A move with `give` also costs that many cards of your pool: name them in `give`. " +
-        "`at` is the `at` of the view you chose from. If the table has moved on, nothing is done and the answer has `stale: true` with `problem` and the table as it is now. A move the rules do not allow is an error, and nothing has changed. " +
-        "The answer has what you are asked next, as forge_draft_table returns it, when your next turn comes within about 2 seconds, so move again from it in the same turn. " +
-        "`waiting: true` means the other seat is to move, and you are told when it is your turn. It comes with `revision`, which a client with no events passes to forge_wait as `since`. " +
-        "After the last move, `over: true` comes with `pool`, what forge_draft_pool returns, when the pool has arrived.",
-      inputSchema: z.object({
-        action: z.string().min(1),
-        at: z.string().min(1).describe("The `at` of the view this move was chosen from, such as \"3:1\""),
-        cards: z.array(z.string()).optional().describe("The cards a move with `from` selects, one entry per copy"),
-        give: z.array(z.string()).optional().describe("The cards of your pool a move with `give` costs"),
-      }),
-      outputSchema: out.MoveAnswer,
-      annotations: acting,
-    },
+    configs.forge_draft_move,
     async ({ action, at, cards, give }) =>
       run(async () => {
         const drafts = draftFor(bridge);
@@ -263,21 +304,7 @@ export function registerDraftTools(tool: RegisterTool, bridge: Bridge): void {
 
   tool(
     "forge_draft_pool",
-    {
-      title: "Drafted pool",
-      description:
-        "The card pool delivered when the draft ended or the sealed event started. A forge.your_move event of kind deck carries the same, so call this only when you do not have it. " +
-        "`cards` has one entry per card name with its `count`, mana cost, type, `pt` and its `rarity` unless Common, sorted by colour and then cost. " +
-        "`counts` counts the pool by colour, creatures and other spells, lands, and the mana values of the spells in `curve`. " +
-        "Rules text is in `cardText`, and only for names not sent you during the draft. `allText: true` sends every name's text. " +
-        "`full: true` returns the bridge's own answer: one entry per copy with its printing and text, the event tags, and the .dck path the pool was saved to.",
-      inputSchema: z.object({
-        full: z.boolean().default(false).describe("The bridge's own answer, one entry per copy with its text"),
-        allText: z.boolean().default(false).describe("Rules text for every card name, also the ones sent before"),
-      }),
-      outputSchema: out.PoolView,
-      annotations: readOnly,
-    },
+    configs.forge_draft_pool,
     async ({ full, allText }) =>
       run(async () => {
         const pool = await bridge.get<Record<string, unknown>>("/draft/pool");
@@ -287,24 +314,7 @@ export function registerDraftTools(tool: RegisterTool, bridge: Bridge): void {
 
   tool(
     "forge_draft_deck",
-    {
-      title: "Build the deck from the pool",
-      description:
-        "Build the deck for the Limited match from the delivered pool and set it on our lobby slot. `main` names the pool cards to play, one entry per copy. " +
-        "`lands` adds basic lands, which are free in Limited. The rest of the pool becomes the sideboard, and the deck keeps the pool's name and event tags. " +
-        "A card that is not in the pool is an error, and no deck is set. `problem` is null when the deck is legal, which needs at least 40 cards in `size`. " +
-        "With a `problem` the deck is still set on the slot: call this again with a legal deck before the match. Call it again also to change the deck. " +
-        "`ready` is your seat's ready flag: when it is false, call forge_lobby_ready. When it is true, nothing more is needed from you before the match. " +
-        "The answer describes the deck once: `cards` has each pool card of the main deck with its count, cost, type, `pt` and rules text, and `counts` its colours, creatures and curve. " +
-        "Read it before the match, since the game does not send these cards' text again. A later answer has text only for cards new to the deck.",
-      inputSchema: z.object({
-        main: z.array(z.string().min(1)).describe("Pool card names, repeated for each copy played"),
-        lands: z.record(z.string(), z.number().int().min(0)).default({}).describe('Basic lands to add, for example {"Swamp": 9, "Mountain": 8}'),
-        landSet: z.string().optional().describe("Set code for the basic lands. Default: the set most of the pool comes from"),
-      }),
-      outputSchema: out.DraftDeck,
-      annotations: acting,
-    },
+    configs.forge_draft_deck,
     async ({ main, lands, landSet }) =>
       run(async () => {
         const answer = await bridge.post<Record<string, unknown>>("/draft/deck", { main, lands, landSet });
