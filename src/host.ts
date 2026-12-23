@@ -141,6 +141,64 @@ function eventArgs(event: EventSettings): string[] {
   ];
 }
 
+/**
+ * The host's arguments for the settings. The rules of a two-player draft and the port of the copilot view are
+ * found at the launch. Two settings are the same lobby when their arguments are.
+ */
+function matchArgs(settings: HostSettings, launch: { rules?: string; copilotPort?: number } = {}): string[] {
+  return [
+    "--port",
+    String(settings.port),
+    "--seats",
+    String(settings.seats),
+    ...(settings.games !== 1 ? ["--games", String(settings.games)] : []),
+    ...(settings.ai ? ["--ai", String(settings.ai)] : []),
+    // Decks with no AI seat are refused before a launch. They are listed so that such settings differ from a host without them.
+    ...(settings.aiDecks ?? []).flatMap((file) => ["--ai-deck", file]),
+    // An event makes the lobby a Limited one by itself. A MatchHost before 0.1.12 refuses --ai with --limited,
+    // and without the flag it comes up and is told apart by its ready line.
+    ...(settings.limited && !settings.event ? ["--limited"] : []),
+    ...(settings.event ? eventArgs(settings.event) : []),
+    ...(settings.tables ? ["--tables", String(settings.tables)] : []),
+    ...(launch.rules !== undefined ? ["--rules", launch.rules] : []),
+    ...(settings.copilot !== undefined ? ["--copilot", settings.copilot] : []),
+    ...(launch.copilotPort !== undefined ? ["--copilot-port", String(launch.copilotPort)] : []),
+  ];
+}
+
+/** Why forge_host cannot host with the settings, or undefined when it can. */
+function settingsProblem(settings: HostSettings): string | undefined {
+  const ai = settings.ai ?? 0;
+  const aiDecks = settings.aiDecks ?? [];
+  if (ai >= settings.seats) return `forge_host with ${settings.seats} seats takes at most ${settings.seats - 1} AI seats, so that one is left for a player.`;
+  const event = settings.event;
+  if (ai > 0 && settings.limited && !event) return "forge_host has no AI seats in a Limited lobby without an event.";
+  if (aiDecks.length > ai) return `forge_host was given ${aiDecks.length} AI decks for ${ai} AI seats.`;
+  if ((settings.tables ?? 0) > 0 && !event) return "forge_host takes `tables` with an `event`: they are for the matches after it.";
+  if (!event) return undefined;
+  const products = [event.set, event.cube, event.pool].filter((p) => p !== undefined).length;
+  if (products !== 1) return "forge_host with an event takes one of `set`, `cube` and `pool` for the product.";
+  // The one choice Forge asks for after a set's block is the packs, and an answer to it would name other sets.
+  if (event.set !== undefined && (event.choose ?? []).length > 0) {
+    return 'forge_host takes no `choose` with `set`, where every pack is from the set. For other packs give `pool: "block"` with the block\'s name and the packs in `choose`.';
+  }
+  if (aiDecks.length > 0) return "forge_host takes no AI decks with an event: an AI seat plays the deck it builds from its pool.";
+  if (event.pod !== undefined && event.format === "sealed") return "forge_host takes `pod` for a draft. A sealed event has no pod.";
+  if (event.variant !== undefined) {
+    if (event.format !== "draft" || event.cube === undefined) return "forge_host takes `variant` with a draft from a `cube`: a two-player draft is dealt from the cube.";
+    if ((event.choose ?? []).length > 0) return "forge_host takes no `choose` with a `variant`: the cube is the whole product of a two-player draft.";
+    if (settings.seats !== 2 || (event.pod !== undefined && event.pod !== 2)) return `forge_host with the variant ${event.variant} takes 2 seats.`;
+    const table = (TABLE_VARIANTS as readonly string[]).includes(event.variant);
+    if (table && ai > 0) return `forge_host with the variant ${event.variant} takes no AI seat: Forge's AI drafts from packs alone.`;
+    if (table && (event.timer ?? 0) > 0) return `forge_host takes no \`timer\` with a \`variant\`: a ${event.variant} draft has no clock.`;
+    // Forge's pick names a card and no place in the pack, and the same pack comes back to a seat. So a pick that
+    // arrives after the clock's would be taken as the seat's next pick from it.
+    if ((event.timer ?? 0) > 0) return "forge_host takes no `timer` with a `variant`: the same pack comes back to a seat, and a pick that reaches the host after its clock has picked is taken as the seat's next pick from it.";
+  }
+  if (event.pod !== undefined && event.pod < settings.seats) return `forge_host with a pod of ${event.pod} cannot seat ${settings.seats} players.`;
+  return undefined;
+}
+
 function freeLoopbackPort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer();
@@ -189,52 +247,18 @@ export class LobbyHost {
   /** Starts the host and resolves once it listens. With a host already running, answers its state when the settings match. */
   start(settings: HostSettings, timeoutMs = 180_000): Promise<HostState> {
     if (this.settings) {
-      const same =
-        this.settings.port === settings.port &&
-        this.settings.seats === settings.seats &&
-        this.settings.limited === (settings.limited || settings.event !== undefined) &&
-        this.settings.games === settings.games &&
-        (this.settings.ai ?? 0) === (settings.ai ?? 0) &&
-        (this.settings.aiDecks ?? []).join("\n") === (settings.aiDecks ?? []).join("\n") &&
-        this.settings.copilot === settings.copilot &&
-        (this.settings.tables ?? 0) === (settings.tables ?? 0) &&
-        (this.settings.event ? eventArgs(this.settings.event) : []).join("\n") === (settings.event ? eventArgs(settings.event) : []).join("\n");
+      const running = matchArgs(this.settings);
+      const asked = matchArgs(settings);
+      const same = running.length === asked.length && running.every((arg, i) => arg === asked[i]);
       if (!same) {
         return Promise.reject(new Error(`Already hosting on port ${this.settings.port} with other settings. Stop it with forge_host_stop first.`));
       }
       return this.starting ?? Promise.resolve(this.state());
     }
-    const ai = settings.ai ?? 0;
-    const aiDecks = settings.aiDecks ?? [];
-    if (ai >= settings.seats) return Promise.reject(new Error(`forge_host with ${settings.seats} seats takes at most ${settings.seats - 1} AI seats, so that one is left for a player.`));
-    const event = settings.event;
-    if (ai > 0 && settings.limited && !event) return Promise.reject(new Error("forge_host has no AI seats in a Limited lobby without an event."));
-    if (aiDecks.length > ai) return Promise.reject(new Error(`forge_host was given ${aiDecks.length} AI decks for ${ai} AI seats.`));
-    if ((settings.tables ?? 0) > 0 && !event) return Promise.reject(new Error("forge_host takes `tables` with an `event`: they are for the matches after it."));
-    if (event) {
-      const products = [event.set, event.cube, event.pool].filter((p) => p !== undefined).length;
-      if (products !== 1) return Promise.reject(new Error("forge_host with an event takes one of `set`, `cube` and `pool` for the product."));
-      // The one choice Forge asks for after a set's block is the packs, and an answer to it would name other sets.
-      if (event.set !== undefined && (event.choose ?? []).length > 0) {
-        return Promise.reject(new Error('forge_host takes no `choose` with `set`, where every pack is from the set. For other packs give `pool: "block"` with the block\'s name and the packs in `choose`.'));
-      }
-      if (aiDecks.length > 0) return Promise.reject(new Error("forge_host takes no AI decks with an event: an AI seat plays the deck it builds from its pool."));
-      if (event.pod !== undefined && event.format === "sealed") return Promise.reject(new Error("forge_host takes `pod` for a draft. A sealed event has no pod."));
-      if (event.variant !== undefined) {
-        if (event.format !== "draft" || event.cube === undefined) return Promise.reject(new Error("forge_host takes `variant` with a draft from a `cube`: a two-player draft is dealt from the cube."));
-        if ((event.choose ?? []).length > 0) return Promise.reject(new Error("forge_host takes no `choose` with a `variant`: the cube is the whole product of a two-player draft."));
-        if (settings.seats !== 2 || (event.pod !== undefined && event.pod !== 2)) return Promise.reject(new Error(`forge_host with the variant ${event.variant} takes 2 seats.`));
-        const table = (TABLE_VARIANTS as readonly string[]).includes(event.variant);
-        if (table && ai > 0) return Promise.reject(new Error(`forge_host with the variant ${event.variant} takes no AI seat: Forge's AI drafts from packs alone.`));
-        if (table && (event.timer ?? 0) > 0) return Promise.reject(new Error(`forge_host takes no \`timer\` with a \`variant\`: a ${event.variant} draft has no clock.`));
-        // Forge's pick names a card and no place in the pack, and the same pack comes back to a seat. So a pick that
-        // arrives after the clock's would be taken as the seat's next pick from it.
-        if ((event.timer ?? 0) > 0) return Promise.reject(new Error("forge_host takes no `timer` with a `variant`: the same pack comes back to a seat, and a pick that reaches the host after its clock has picked is taken as the seat's next pick from it."));
-      }
-      if (event.pod !== undefined && event.pod < settings.seats) return Promise.reject(new Error(`forge_host with a pod of ${event.pod} cannot seat ${settings.seats} players.`));
-    }
+    const problem = settingsProblem(settings);
+    if (problem !== undefined) return Promise.reject(new Error(problem));
     // An event is played in a Limited lobby.
-    const hosted = event ? { ...settings, limited: true } : settings;
+    const hosted = settings.event ? { ...settings, limited: true } : settings;
     this.settings = hosted;
     // A start that was stopped can end after the next one has begun, and that one is still starting then.
     const starting = this.launch(hosted, timeoutMs).finally(() => {
@@ -263,10 +287,10 @@ export class LobbyHost {
       }
       access = { seat: settings.copilot, url: `http://127.0.0.1:${copilotPort}/copilot`, token: randomBytes(32).toString("hex") };
     }
-    let rules: string[] = [];
+    let rules: string | undefined;
     if (settings.event?.variant !== undefined) {
       try {
-        rules = ["--rules", draftRules(settings.event.variant)];
+        rules = draftRules(settings.event.variant);
       } catch (e) {
         this.settings = undefined;
         throw e;
@@ -280,19 +304,7 @@ export class LobbyHost {
       "-cp",
       [bridgeJar, jar].join(delimiter),
       "forge.agent.MatchHost",
-      "--port",
-      String(settings.port),
-      "--seats",
-      String(settings.seats),
-      ...(settings.games !== 1 ? ["--games", String(settings.games)] : []),
-      ...(settings.ai ? ["--ai", String(settings.ai), ...(settings.aiDecks ?? []).flatMap((file) => ["--ai-deck", file])] : []),
-      // An event makes the lobby a Limited one by itself. A MatchHost before 0.1.12 refuses --ai with --limited,
-      // and without the flag it comes up and is told apart by its ready line.
-      ...(settings.limited && !settings.event ? ["--limited"] : []),
-      ...(settings.event ? eventArgs(settings.event) : []),
-      ...(settings.tables ? ["--tables", String(settings.tables)] : []),
-      ...rules,
-      ...(access ? ["--copilot", access.seat, "--copilot-port", String(copilotPort)] : []),
+      ...matchArgs(settings, { rules, copilotPort: access && copilotPort }),
       "--exit-with-parent",
     ];
     const cwd = this.opts.cwd ?? process.env.FORGE_HOME ?? process.cwd();
