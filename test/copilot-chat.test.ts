@@ -66,6 +66,11 @@ describe("CopilotChat", () => {
     expect(await chat.answer("hi again")).toBe("fine");
   });
 
+  it("says whose move it is at a draft table, which the host nests under table", () => {
+    expect(describeView({ seat: "Ola", watching: false, stage: "table", table: { yourTurn: true, moves: [] } })).toBe("Draft at a table, on a web page. It is their move.");
+    expect(describeView({ seat: "Ola", watching: false, stage: "table", table: { yourTurn: false } })).toBe("Draft at a table, on a web page.");
+  });
+
   it("describes a readied deck", () => {
     expect(describeView({ stage: "deck", pool: [1, 2, 3], main: { Forest: 17, "Fiend Hunter": 23 }, sideboard: [1, 2] })).toBe("Deck readied: 40 main, 2 sideboard.");
   });

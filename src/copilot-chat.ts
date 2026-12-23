@@ -37,7 +37,7 @@ export function describe(view: Json): string {
     case "draft":
       return `Draft: ${count(view.pack)} cards in the pack, ${count(view.picks)} picked.`;
     case "table":
-      return `Draft at a table, on a web page.${view.yourTurn === true ? " It is their move." : ""}`;
+      return `Draft at a table, on a web page.${(view.table as Json | undefined)?.yourTurn === true ? " It is their move." : ""}`;
     case "deck":
       return view.main ? `Deck readied: ${count(view.main)} main, ${count(view.sideboard)} sideboard.` : `Pool: ${count(view.pool)} cards. Edits not readied with stay in Forge.`;
     case "match":
