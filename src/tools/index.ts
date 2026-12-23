@@ -279,7 +279,8 @@ export function registerTools(
         if (!deckId && name && !dck) {
           // A bare name, as a seat gave for a precon on 2026-11-24. The bridge knows only two folders by name.
           const wanted = name.trim().toLowerCase();
-          const named = (await decks.list({ query: name, limit: 200, offset: 0 })).decks.filter((d) => d.name.toLowerCase() === wanted);
+          // Every match is read: a page of them could leave out the deck with exactly this name, or a second one.
+          const named = (await decks.list({ query: name, limit: Number.MAX_SAFE_INTEGER, offset: 0 })).decks.filter((d) => d.name.toLowerCase() === wanted);
           if (named.length === 1) deckId = named[0].id;
         }
         const chosen = deckId ? decks.read(deckId) : undefined;
