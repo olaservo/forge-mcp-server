@@ -496,6 +496,28 @@ describe("webhook delivery", () => {
     }
   });
 
+  it("gives a callback's answer a time limit as a whole, and stops reading one that is too long", async () => {
+    // One answers a byte every 20 ms for 3 s. The other sends 1 MiB and never ends its answer.
+    const callback = createHttpServer((req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      if (req.url === "/slow") {
+        const drip = setInterval(() => res.write(" "), 20);
+        const stop = () => clearInterval(drip);
+        setTimeout(() => res.end(stop()), 3000).unref();
+        return void res.on("close", stop);
+      }
+      res.write(Buffer.alloc(1024 * 1024, "x"));
+    });
+    await new Promise<void>((resolve) => callback.listen(0, "127.0.0.1", resolve));
+    const origin = `http://127.0.0.1:${(callback.address() as AddressInfo).port}`;
+    const started = Date.now();
+    await expect(webhookPost({ insecure: true, timeoutMs: 300 })(`${origin}/slow`, {}, "{}")).rejects.toMatchObject({ reason: "timeout" });
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(await webhookPost({ insecure: true, timeoutMs: 2000 })(`${origin}/long`, {}, "{}")).toMatchObject({ status: 200, body: "" });
+    callback.closeAllConnections();
+    await new Promise((resolve) => callback.close(resolve));
+  });
+
   it("serves the whole exchange over sockets behind a bearer token", async () => {
     const received: { headers: Record<string, unknown>; body: string }[] = [];
     const callback = createHttpServer((req, res) => {
