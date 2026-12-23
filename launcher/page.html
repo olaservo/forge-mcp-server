@@ -102,7 +102,7 @@
     <header><h2>Every player on the same Forge build</h2><span class="cost">1</span></header>
     <div class="box">
       <div id="build"></div>
-      <p class="row" id="moveRow" hidden><button id="move">Move every PC to today's build</button> <span class="note">The launcher window shows the move and may ask a question there.</span></p>
+      <p class="row" id="moveRow" hidden><button id="move">Move every PC to today's build</button> <span class="note">Its progress shows here. If it has a question, it asks in the launcher window.</span></p>
     </div>
   </div></section>
 
@@ -172,7 +172,8 @@ const $ = (id) => document.getElementById(id);
 const PHASES = {
   starting: "Starting. Loading cards takes about 40 seconds.",
   ready: "Ready. Join with the address below.",
-  moving: "Moving to today's build. Look at the launcher window.",
+  moving: "Moving to today's build. The download takes a few minutes.",
+  moved: "Moved to today's build. Start Forge game again to play on it.",
   ended: "Ended. Start Forge game again for another one.",
   failed: "Stopped with a problem. The last lines below say what.",
   closed: "The launcher window has closed. Start Forge game again.",
@@ -185,6 +186,7 @@ const KINDS = {
 let info = null;
 let misses = 0;
 let lastLog = [];
+let lastPhase = "";
 
 const who = () => document.querySelector("input[name=who]:checked")?.value ?? "haiku";
 const formatId = () => document.querySelector("input[name=format]:checked")?.value ?? "";
@@ -313,9 +315,11 @@ async function poll() {
     misses = 0;
     if (!info) { info = state.info; build(); }
     lastLog = state.log;
+    lastPhase = state.phase;
     show(state.phase, state.log);
   } catch {
-    if (++misses >= 3) { show("closed", lastLog); return; }
+    // The launcher ends after a game or a move. What it said last stays.
+    if (++misses >= 3) { show(["moved", "ended", "failed"].includes(lastPhase) ? lastPhase : "closed", lastLog); return; }
   }
   setTimeout(poll, 1000);
 }

@@ -264,6 +264,7 @@ function Wait-Game($proc) {
 }
 
 $exitCode = 0
+$moved = $false
 try {
     $pin = Read-Pin $PinRoot $GameDir
     if ($pin.offline) { Say "The shared folder '$PinRoot' cannot be reached. Using the pin saved here, Forge $($pin.forge)." 'Yellow' }
@@ -345,10 +346,13 @@ try {
         if ($game.mode -eq 'move') {
             Set-PagePhase 'moving'
             $ErrorActionPreference = 'Continue'
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'move.ps1') -PinRoot $PinRoot -Server auto -GameDir $GameDir
+            $moveArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'move.ps1'), '-PinRoot', $PinRoot, '-Server', 'auto', '-GameDir', $GameDir)
+            # With the page open, the move's lines go to it as well.
+            if ($web) { & powershell.exe @moveArgs 2>&1 | ForEach-Object { Say ([string]$_) } } else { & powershell.exe @moveArgs }
             $code = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
             if ($code) { throw 'The pin was not moved.' }
             Say "`nStart Forge game again to play on the new build. Other PCs get it the next time they start." 'Green'
+            $moved = $true
             return
         }
         Set-Setting $settings 'last' $game
@@ -506,7 +510,7 @@ try {
     Say "`n$($_.Exception.Message)" 'Yellow'
     $exitCode = 1
 } finally {
-    Set-PagePhase $(if ($exitCode -and -not ($web -and $web.stopped)) { 'failed' } else { 'ended' })
+    Set-PagePhase $(if ($exitCode -and -not ($web -and $web.stopped)) { 'failed' } elseif ($moved) { 'moved' } else { 'ended' })
     Stop-Page
     $env:ANTHROPIC_API_KEY = $null
     $env:FORGE_COPILOT_SESSION = $null
