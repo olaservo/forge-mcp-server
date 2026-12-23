@@ -1,3 +1,4 @@
+import { request as httpRequest } from "node:http";
 import { describe, expect, it, vi } from "vitest";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { InMemoryServerEventBus } from "@modelcontextprotocol/server";
@@ -85,6 +86,24 @@ describe("forge-mcp-server", () => {
     expect(served.structuredContent).toMatchObject({ events: { source: log.source, http: true } });
     await overHttp.close();
     server.close();
+  });
+
+  it("FORGE_MCP_ALLOWED_HOSTS adds host names to the ones a local client uses", async () => {
+    /** The status a request for a path the server does not have gets under this Host header: 404, or 403 from the host guard. */
+    const statusFor = (port: number, host: string) =>
+      new Promise<number | undefined>((resolve, reject) => {
+        httpRequest({ host: "127.0.0.1", port, path: "/nothing", headers: { host } }, (res) => resolve(res.resume().statusCode)).on("error", reject).end();
+      });
+    const { bridge } = fakeBridge({});
+    for (const value of ["seat.example.com", " seat.example.com , other.example.com", ""]) {
+      vi.stubEnv("FORGE_MCP_ALLOWED_HOSTS", value);
+      const server = listenHttp({ bridge, skills: undefined, events: new EventLog(), port: 0 });
+      vi.unstubAllEnvs();
+      expect(await server.listening).toBe(true);
+      const answers = await Promise.all(["127.0.0.1", "localhost", "seat.example.com", "evil.example.com"].map((host) => statusFor(server.port(), `${host}:${server.port()}`)));
+      server.close();
+      expect(answers, JSON.stringify(value)).toEqual([404, 404, value === "" ? 403 : 404, 403]);
+    }
   });
 
   it("forge://status has the same payload as forge_status", async () => {
