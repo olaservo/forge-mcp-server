@@ -1,5 +1,7 @@
 # Launcher
 
+This is an example of one way to run the server, the setup we use at home. The server and its tools do not depend on it, and its choices are ours: Windows, Haiku seats run by fast-agent, Codex or Haiku as the copilot, and one shared folder that pins the versions. Copy it or change it for another setup.
+
 A Windows launcher in `launcher/` that hosts a Forge draft on a PC, or sends a Haiku seat to one hosted on another PC. Every PC that uses it plays on the Forge build and server version one `pin.json` names, in a folder they all reach, such as a share on the home network. Windows PowerShell 5.1, Java 17 or newer and Node 24 or newer. A Haiku seat also needs [uv](https://docs.astral.sh/uv/) and an Anthropic API key.
 
 ## The pin

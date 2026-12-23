@@ -38,7 +38,7 @@ Claude Code 2.1.332 on Windows starts `npx` as it is. An older version may need 
 
 `forge_host` starts a Forge host with no window on the server's machine, and `forge_host_stop` ends it. The agent takes a seat with `forge_connect`, and other players join from a Forge desktop or mobile client at one of the addresses the tool returns. It hosts Constructed and Limited matches, seats for Forge's AI, booster drafts and sealed events, two-player drafts, and a read-only copilot view of a person's seat. Every player needs the host's Forge build, which the host names in chat to each player who joins. [Hosting](docs/hosting.md) has every option.
 
-On Windows the [launcher](docs/launcher.md) hosts a draft from a menu, with no MCP client to set up.
+`launcher/` is an example: the Windows setup we use at home to host a draft from a menu or a page, with no MCP client to set up. [Launcher](docs/launcher.md) describes it.
 
 ## More
 
@@ -51,7 +51,7 @@ On Windows the [launcher](docs/launcher.md) hosts a draft from a menu, with no M
 - [fast-agent](docs/fast-agent.md): a seat on fast-agent, which takes the events by push and needs a config file.
 - [ChatGPT](docs/chatgpt.md): connecting ChatGPT, which takes events by webhook and signs in with OAuth.
 - [Tested clients](docs/tested-clients.md): the MCP clients that have taken Forge's events, by build and delivery mode, with the result.
-- [Launcher](docs/launcher.md): host a draft or send a Haiku seat from a Windows PC, with every PC on the Forge build one pin file names.
+- [Launcher](docs/launcher.md), an example: how we host a draft or send a Haiku seat from a Windows PC, with every PC on the Forge build one pin file names.
 - [Sign-in proxy](docs/sign-in-proxy.md): the Cloudflare Worker in `worker/` that puts the server behind Google sign-in.
 - [Developing](docs/developing.md): running from a clone, the tests and what has been run.
 
