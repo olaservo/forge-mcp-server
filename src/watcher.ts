@@ -11,6 +11,8 @@ import type { SeatStatus } from "./seat-events.js";
 export class StatusWatcher {
   private running = false;
   private since = -1;
+  /** Whether a status has been read. The first one is the seed. */
+  private seeded = false;
 
   constructor(
     private readonly bridge: Bridge,
@@ -42,14 +44,17 @@ export class StatusWatcher {
           timeout: this.opts.timeoutSeconds ?? 30,
         });
         if (!this.running) return;
-        const seeded = this.since >= 0;
         if (status.revision !== this.since) {
           this.since = status.revision;
+          const seeded = this.seeded;
+          this.seeded = true;
           if (seeded) await this.onChange(status.revision, status);
           else await this.opts.onSeed?.(status);
         }
       } catch {
         if (!this.running) return;
+        // A bridge that was restarted counts from zero, and holds a wait on the old bridge's revision until it times out.
+        this.since = -1;
         await sleep(this.opts.retryMs ?? 5000);
       }
     }

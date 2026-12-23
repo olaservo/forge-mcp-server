@@ -138,6 +138,33 @@ describe("forge-mcp-server", () => {
     expect(seeds).toEqual([3]);
   });
 
+  it("status watcher asks a restarted bridge for its revision, not for one after the old bridge's", async () => {
+    // The first bridge is at revision 57 and goes away. The one that replaces it counts from zero.
+    const answers: (number | undefined)[] = [57, undefined, 2];
+    const asked: (string | null)[] = [];
+    let pending: (() => void) | undefined;
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = new URL(typeof input === "string" ? input : (input as URL).toString());
+      asked.push(url.searchParams.get("since"));
+      if (asked.length > answers.length) await new Promise<void>((r) => (pending = r));
+      const next = answers[asked.length - 1];
+      if (next === undefined) throw new Error("connection refused");
+      return new Response(JSON.stringify({ revision: next }), { status: 200 });
+    };
+    const seen: number[] = [];
+    const seeds: unknown[] = [];
+    const watcher = new StatusWatcher(new Bridge({ baseUrl: "http://bridge.test", fetch: fetchImpl }), (r) => {
+      seen.push(r);
+    }, { sleep: async () => {}, onSeed: (status) => void seeds.push(status.revision) });
+    watcher.start();
+    while (asked.length <= answers.length) await new Promise((r) => setTimeout(r, 5));
+    watcher.stop();
+    pending?.();
+    expect(asked).toEqual(["-1", "57", "-1", "2"]);
+    expect(seen).toEqual([2]);
+    expect(seeds).toEqual([57]);
+  });
+
   it("reports bridge errors as tool errors, not protocol errors", async () => {
     const { bridge } = fakeBridge({});
     const client = await connect(bridge);
