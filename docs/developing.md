@@ -20,7 +20,7 @@ npm run start:http        # Streamable HTTP on http://127.0.0.1:3080/mcp (FORGE_
 
 ## The launcher
 
-`launcher/` is PowerShell 5.1 and is not built or covered by `npm test`. Its files are listed in `launcher/README.md`. To run it from a clone, after `npm run build` and `npm run fetch-bridge`:
+`launcher/` is PowerShell 5.1 and is not built or covered by `npm test`. `scripts\check-launcher.ps1` parses its scripts and runs `play.ps1 -Agents` on the example file, and CI runs it on Windows. Its files are listed in `launcher/README.md`. To run it from a clone, after `npm run build` and `npm run fetch-bridge`:
 
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File launcher\play.ps1 -PinRoot <folder with pin.json> -NoInstall -Page -Port 36760
