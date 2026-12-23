@@ -99,6 +99,13 @@ export function pendingMove(status: SeatStatus, awaited?: number): Move | undefi
   return undefined;
 }
 
+/** The `promptCount` the seat was last seen waiting at, as of this status. `awaited` is the one from the status before, which stands while the count stays there. */
+function awaitedAfter(status: SeatStatus, awaited: number | undefined): number | undefined {
+  const game = status.game;
+  if (game?.inGame && game.waiting) return game.promptCount ?? undefined;
+  return game?.promptCount === awaited ? awaited : undefined;
+}
+
 /** Emits `forge.your_move` each time the seat's pending ask changes to a new one. */
 export class MoveTracker {
   private last: string | undefined;
@@ -112,9 +119,7 @@ export class MoveTracker {
   constructor(private readonly log: EventLog) {}
 
   private pending(status: SeatStatus): Move | undefined {
-    const game = status.game;
-    if (game?.inGame && game.waiting) this.awaited = game.promptCount ?? undefined;
-    else if (game?.promptCount !== this.awaited) this.awaited = undefined;
+    this.awaited = awaitedAfter(status, this.awaited);
     return pendingMove(status, this.awaited);
   }
 
@@ -170,6 +175,17 @@ function ownNames(status: SeatStatus): Set<string> {
   return names;
 }
 
+/**
+ * The chat lines a status has past the first `seen`, without the server's and our own seat's. `chat` is the last 20
+ * lines and `chatCount` counts them all. A line that is text is kept: who sent it is only in the text.
+ */
+function linesFromOthers(status: SeatStatus, seen: number): NonNullable<SeatStatus["chat"]> {
+  const count = status.chatCount ?? 0;
+  const added = count > seen ? (status.chat ?? []).slice(seen - count) : [];
+  const me = ownNames(status);
+  return added.filter((line) => typeof line === "string" || (line.from != null && !me.has(line.from)));
+}
+
 /** Emits `forge.chat` for each new chat line from another player. Lines from the server and from our own seat are skipped. */
 export class ChatTracker {
   /** The bridge's count of chat lines at the last status. */
@@ -178,20 +194,18 @@ export class ChatTracker {
   constructor(private readonly log: EventLog) {}
 
   observe(status: SeatStatus): EventOccurrence[] {
-    // `chat` is the last 20 lines and `chatCount` counts them all.
     const seen = this.count;
     this.count = status.chatCount ?? 0;
-    const added = seen !== undefined && this.count > seen ? (status.chat ?? []).slice(seen - this.count) : [];
-    const me = ownNames(status);
     const emitted: EventOccurrence[] = [];
-    for (const line of added) {
+    for (const line of seen === undefined ? [] : linesFromOthers(status, seen)) {
       if (typeof line === "string") {
         // Bridge 0.1.4 and earlier: `from: text`, so the sender is told from the host's lines by the seat names.
+        const me = ownNames(status);
         const others = new Set((status.lobby?.slots ?? []).map((s) => s.name).filter((n) => n && !me.has(n)));
         const at = line.indexOf(": ");
         const from = at > 0 ? line.slice(0, at) : "";
         if (others.has(from)) emitted.push(this.log.emit(CHAT, { from, text: line.slice(at + 2), revision: status.revision }));
-      } else if (line.from && !me.has(line.from)) {
+      } else if (line.from) {
         emitted.push(this.log.emit(CHAT, { from: line.from, text: line.text ?? "", revision: status.revision }));
       }
     }
@@ -287,9 +301,7 @@ export async function waitForAsk(
   const deadline = Date.now() + timeout * 1000;
   let awaited: number | undefined;
   const asked = (status: SeatStatus): boolean => {
-    const game = status.game;
-    if (game?.inGame && game.waiting) awaited = game.promptCount ?? undefined;
-    else if (game?.promptCount !== awaited) awaited = undefined;
+    awaited = awaitedAfter(status, awaited);
     return pendingMove(status, awaited) !== undefined;
   };
   // The status now, which answers at once, gives the chat count to compare with.
@@ -298,15 +310,9 @@ export async function waitForAsk(
   // A bridge that was restarted counts from zero, and a wait on the old bridge's revision would run its whole timeout.
   if ((status.revision ?? since) < since) return status;
   const chatCount = status.chatCount ?? 0;
-  const chatted = (status: SeatStatus): boolean => {
-    const count = status.chatCount ?? 0;
-    const added = count > chatCount ? (status.chat ?? []).slice(chatCount - count) : [];
-    const me = ownNames(status);
-    return added.some((line) => typeof line === "string" || (line.from != null && !me.has(line.from)));
-  };
   for (;;) {
     const revision = status.revision ?? since;
-    if (revision > since && (asked(status) || chatted(status))) return status;
+    if (revision > since && (asked(status) || linesFromOthers(status, chatCount).length > 0)) return status;
     since = Math.max(since, revision);
     const left = Math.ceil((deadline - Date.now()) / 1000);
     if (left <= 0) return status;
