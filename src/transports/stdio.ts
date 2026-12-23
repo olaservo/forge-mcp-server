@@ -23,7 +23,8 @@ let servesHttp = false;
 void http?.listening.then((listening) => (servesHttp = listening));
 // stdio has one server; its outbound resources/updated is routed to listen subscribers by the SDK
 seat.start(() => {
-  void server?.server.sendResourceUpdated({ uri: STATUS_URI });
+  // An instance with no transport rejects the send, and a rejection nothing handles ends the process.
+  void server?.server.sendResourceUpdated({ uri: STATUS_URI }).catch(() => {});
   http?.statusChanged();
 });
 console.error(`forge-mcp-server on stdio; bridge at ${bridge.place}`);
