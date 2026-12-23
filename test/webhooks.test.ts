@@ -481,6 +481,31 @@ describe("webhook delivery", () => {
     expect((await memoryOnly.subscribe("ola", subscribeParams(newSecret(), { ttlMs: null }))).refreshBefore).not.toBeNull();
   });
 
+  it("keeps a subscription and the event log working when the subscriptions file cannot be written", async () => {
+    // The file's folder does not exist, so each write fails.
+    const file = join(mkdtempSync(join(tmpdir(), "forge-subs-")), "missing", "subscriptions.json");
+    const { post, events } = receiver();
+    let now = Date.now();
+    const log = new EventLog();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const hub = new WebhookHub(log, { post, file, now: () => now });
+    await hub.subscribe("ola", subscribeParams(newSecret()));
+    const heard: string[] = [];
+    log.onEmit((event) => heard.push(event.eventId));
+    const first = log.emit(YOUR_MOVE, { kind: "priority" });
+    await hub.idle();
+    expect(events()).toHaveLength(1);
+    // The subscription has expired, and dropping it writes the file from inside the emit.
+    now += 2 * 60 * 60 * 1000;
+    const second = log.emit(YOUR_MOVE, { kind: "priority" });
+    const lines = logged.mock.calls.map((call) => String(call[0]));
+    logged.mockRestore();
+    expect(heard).toEqual([first.eventId, second.eventId]);
+    expect(hub.size).toBe(0);
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line).toContain(`[forge-mcp-server] could not write ${file}: `);
+  });
+
   it("checks secrets and callback addresses", async () => {
     expect(isSigningSecret(newSecret())).toBe(true);
     expect(isSigningSecret(randomBytes(32).toString("base64"))).toBe(false);

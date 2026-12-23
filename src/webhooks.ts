@@ -662,7 +662,12 @@ export class WebhookHub {
   private save(): void {
     if (!this.file) return;
     const temp = `${this.file}.tmp`;
-    writeFileSync(temp, JSON.stringify({ subscriptions: [...this.subs.values()], verified: [...this.verified] }, null, 2), { mode: 0o600 });
-    renameSync(temp, this.file);
+    // A write that fails must not fail the subscribe or the emit it runs in. The subscriptions stay in memory.
+    try {
+      writeFileSync(temp, JSON.stringify({ subscriptions: [...this.subs.values()], verified: [...this.verified] }, null, 2), { mode: 0o600 });
+      renameSync(temp, this.file);
+    } catch (err) {
+      console.error(`[forge-mcp-server] could not write ${this.file}: ${(err as Error).message}`);
+    }
   }
 }
