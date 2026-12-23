@@ -160,6 +160,21 @@ describe("a status", () => {
   });
 });
 
+describe("the JSON resources", () => {
+  it("are sent on one line, as the tools send theirs", async () => {
+    const pool = fixture("draft-GET_draft_pool.json");
+    const client = await connect(fakeBridge({ "GET /status": { revision: 1 }, "GET /draft/pool": pool }).bridge);
+    for (const uri of ["forge://status", "forge://draft/pool"]) {
+      const { contents } = await client.readResource({ uri });
+      const { text } = contents[0] as { text: string };
+      expect(text, uri).toBe(JSON.stringify(JSON.parse(text)));
+    }
+    const read = await client.readResource({ uri: "forge://draft/pool" });
+    expect(JSON.parse((read.contents[0] as { text: string }).text)).toEqual(pool);
+    await client.close();
+  });
+});
+
 describe("forge.your_move with the view", () => {
   const status = { revision: 40, game: summary } as unknown as SeatStatus;
 
