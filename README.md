@@ -51,7 +51,7 @@ Claude Code 2.1.332 on Windows starts `npx` as it is. An older version may need 
 - [fast-agent](docs/fast-agent.md): a seat on fast-agent, which takes the events by push and needs a config file.
 - [ChatGPT](docs/chatgpt.md): connecting ChatGPT, which takes events by webhook and signs in with OAuth.
 - [Tested clients](docs/tested-clients.md): the MCP clients that have taken Forge's events, by build and delivery mode, with the result.
-- [Launcher](docs/launcher.md), an example: how we host a draft or send a Haiku seat from a Windows PC, with every PC on the Forge build one pin file names.
+- [Launcher](docs/launcher.md), an example: how we host a draft or send an agent's seat from a Windows PC, with every PC on the Forge build one pin file names.
 - [Sign-in proxy](docs/sign-in-proxy.md): the Cloudflare Worker in `worker/` that puts the server behind Google sign-in.
 - [Developing](docs/developing.md): running from a clone, the tests and what has been run.
 
