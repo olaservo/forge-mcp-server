@@ -15,8 +15,9 @@ function Get-Sha256([string]$path) {
 # the copy from the last time it could.
 function Read-Pin([string]$PinRoot, [string]$GameDir) {
     $cached = Join-Path $GameDir 'pin.json'
-    if ($PinRoot -and (Test-Path -LiteralPath (Join-Path $PinRoot 'pin.json'))) {
-        $text = [IO.File]::ReadAllText((Join-Path $PinRoot 'pin.json'))
+    # Join-Path stops on a drive letter that is not there, such as a mapped drive that did not come back.
+    if ($PinRoot -and (Test-Path -LiteralPath ([IO.Path]::Combine($PinRoot, 'pin.json')))) {
+        $text = [IO.File]::ReadAllText(([IO.Path]::Combine($PinRoot, 'pin.json')))
         $pin = $text | ConvertFrom-Json
         New-Item -ItemType Directory -Force $GameDir | Out-Null
         [IO.File]::WriteAllText($cached, $text)
@@ -52,7 +53,7 @@ function Install-Forge($pin, [string]$PinRoot, [string]$GameDir) {
         if ($pin.offline) { Stop-Here "Forge $($pin.forge) is not installed here, and the shared folder '$PinRoot' cannot be reached to install it." }
         # What is left of a build that Remove-OldInstalls could not take away whole.
         if (Test-Path -LiteralPath $dir) { cmd /c rmdir /s /q "$dir" | Out-Null }
-        $tar = Join-Path $PinRoot "$($pin.forge)\$($pin.installer.name)"
+        $tar = [IO.Path]::Combine($PinRoot, "$($pin.forge)\$($pin.installer.name)")
         if (-not (Test-Path -LiteralPath $tar)) { Stop-Here "Missing $tar" }
         $download = Join-Path $GameDir 'download'
         New-Item -ItemType Directory -Force $download | Out-Null
@@ -74,7 +75,7 @@ function Install-Forge($pin, [string]$PinRoot, [string]$GameDir) {
             Rename-Item -LiteralPath $partial (Split-Path $dir -Leaf)
         } finally { Remove-Item -LiteralPath $local -Force -ErrorAction SilentlyContinue }
     }
-    $res = if ($PinRoot) { Join-Path $PinRoot 'res' } else { $null }
+    $res = if ($PinRoot) { [IO.Path]::Combine($PinRoot, 'res') } else { $null }
     if ($res -and (Test-Path -LiteralPath $res)) {
         foreach ($d in Get-ChildItem -LiteralPath $res -Directory) {
             New-Item -ItemType Directory -Force (Join-Path $dir "res\$($d.Name)") | Out-Null

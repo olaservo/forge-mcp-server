@@ -17,7 +17,7 @@ $copilotSession = Join-Path $env:USERPROFILE '.forge-seat\copilot.json'
 $agentsPath = Join-Path $env:USERPROFILE '.forge-seat\agents.json'
 $PACKS = 'glimpse', '1-2-1', 'pancake'
 $TABLES = 'rochester', 'double-rochester', 'grid', 'winston', 'winchester', 'solomon', 'backdraft', 'glide', 'twisted', 'shared-sealed'
-# The providers of fast-agent 0.10.82, as a model string names them.
+# The providers of fast-agent 0.10.82, as a model string names them, and google-vertex, which 0.11 adds.
 $PROVIDERS = 'anthropic', 'anthropic-vertex', 'openai', 'responses', 'openresponses', 'codexresponses', 'google', 'google-vertex', 'hf', 'openrouter', 'xai', 'metaai', 'deepseek', 'zai', 'moonshot', 'groq', 'aliyun', 'azure', 'bedrock', 'tensorzero', 'tencent-eval', 'copilot', 'generic'
 $started = New-Object System.Collections.ArrayList
 
@@ -74,9 +74,9 @@ function Read-Agents {
         if (-not $a) { continue }
         $name = ([string]$a.name).Trim(); $model = ([string]$a.model).Trim(); $note = ([string]$a.note).Trim()
         if ($name -notmatch '^[A-Za-z][A-Za-z0-9 ]{0,15}$') { $found.problems += "agents.json: the name '$name' has to be 1 to 16 letters, digits and spaces, and start with a letter."; continue }
-        if ($model -notmatch '^[a-z][a-z0-9-]*\.[^\s"]{1,150}$') { $found.problems += "agents.json: $name needs a model as fast-agent writes it, provider.model, such as anthropic.claude-haiku-5-5."; continue }
+        if ($model -cnotmatch '^[a-z][a-z0-9-]*\.[^\s"]{1,150}$') { $found.problems += "agents.json: $name needs a model as fast-agent writes it, provider.model, such as anthropic.claude-haiku-5-5."; continue }
         # A model id with a dot in it and no provider in front, such as gpt-6.1-terra, would pass as provider gpt-6.
-        if ($PROVIDERS -notcontains ($model -split '\.', 2)[0]) { $found.problems += "agents.json: $name's model starts with '$(($model -split '\.', 2)[0])', which is not a fast-agent provider. The providers are $($PROVIDERS -join ', ')."; continue }
+        if ($PROVIDERS -cnotcontains ($model -split '\.', 2)[0]) { $found.problems += "agents.json: $name's model starts with '$(($model -split '\.', 2)[0])', which is not a fast-agent provider. The providers are $($PROVIDERS -join ', ')."; continue }
         $entry = New-Object PSObject -Property @{ name = $name; model = $model; note = $(if ($note.Length -gt 120) { $note.Substring(0, 120) } else { $note }) }
         $same = @($found.agents | Where-Object { $_.name -eq $name })
         $found.agents = if ($same.Count) { @($found.agents | ForEach-Object { if ($_.name -eq $name) { $entry } else { $_ } }) } else { @($found.agents) + $entry }
@@ -87,11 +87,12 @@ function Read-Agents {
         if ($m -match '^claude-[\w.\-]{1,60}$') { $found.copilotModel = $m } else { $found.problems += "agents.json: the copilot's model is an Anthropic API model id, such as claude-haiku-5-5. It is not '$m'." }
     }
     if ($file.keys -is [Management.Automation.PSCustomObject]) {
-        # What is not a file is left out and never shown: it may be a key.
+        # What is not a full path to a file is left out and never shown: it may be a key.
         $found.keys = New-Object PSObject
         foreach ($k in $file.keys.PSObject.Properties) {
-            if ($k.Value -is [Management.Automation.PSCustomObject] -and ($k.Value.env -is [string] -or $k.Value.dpapi -is [string])) { $found.keys | Add-Member -NotePropertyName $k.Name -NotePropertyValue $k.Value }
-            else { $found.problems += "agents.json: keys.$($k.Name) has to name a file, as { `"env`": `"C:\\path\\.env`" } or { `"dpapi`": `"C:\\path\\file.dpapi`" }. A key itself does not belong in this file." }
+            $path = if ($k.Value -is [Management.Automation.PSCustomObject]) { if ($k.Value.env -is [string]) { $k.Value.env } elseif ($k.Value.dpapi -is [string]) { $k.Value.dpapi } }
+            if ($path -match '^([A-Za-z]:[\\/]|\\\\)') { $found.keys | Add-Member -NotePropertyName $k.Name -NotePropertyValue $k.Value }
+            else { $found.problems += "agents.json: keys.$($k.Name) has to name a file by its full path, as { `"env`": `"C:\\path\\.env`" } or { `"dpapi`": `"C:\\path\\file.dpapi`" }. A key itself does not belong in this file." }
         }
     } elseif ($file.keys) { $found.problems += 'agents.json: keys has to be an object with one entry for each key name.' }
     return $found
@@ -110,6 +111,9 @@ function Get-KeyName([string]$model) {
     return ($provider.ToUpper() -replace '-', '_') + '_API_KEY'
 }
 
+# Whether a path is a file. Test-Path throws on a path with characters Windows does not allow.
+function Test-File([string]$path) { try { return [bool](Test-Path -LiteralPath $path -PathType Leaf) } catch { return $false } }
+
 # Where a key comes from: the .env or DPAPI file that agents.json or launcher.json names for it.
 function Get-KeySource($settings, [string]$name) {
     # A launcher before agents.json kept the Anthropic key under anthropicKey.
@@ -117,20 +121,28 @@ function Get-KeySource($settings, [string]$name) {
     if ($name -eq 'ANTHROPIC_API_KEY') { $sources += $settings.anthropicKey }
     foreach ($source in $sources) {
         # A DPAPI file that is gone is no source, so the launcher asks for the key again.
-        if ($source -and ($source.env -or ($source.dpapi -and (Test-Path -LiteralPath $source.dpapi)))) { return $source }
+        if ($source -and ($source.env -or ($source.dpapi -and (Test-File $source.dpapi)))) { return $source }
     }
     return $null
 }
 
 # The value of NAME=value in a .env file, with or without "export" and quotes. '' when the file or the name is missing.
 function Read-EnvFile([string]$path, [string]$name) {
-    if (-not (Test-Path -LiteralPath $path)) { return '' }
+    if (-not (Test-File $path)) { return '' }
     $start = "^\s*(export\s+)?$name\s*="
     $line = Get-Content -LiteralPath $path | Where-Object { $_ -match $start } | Select-Object -First 1
     if (-not $line) { return '' }
     $value = ($line -replace $start, '').Trim()
     if ($value -match '^"(.*)"$' -or $value -match "^'(.*)'$") { return $Matches[1] }
     return $value
+}
+
+# The key in a DPAPI file, or '' when this Windows user on this PC cannot read it.
+function Read-Dpapi([string]$path) {
+    try {
+        $secure = Get-Content -LiteralPath $path | ConvertTo-SecureString
+        return (New-Object System.Management.Automation.PSCredential('key', $secure)).GetNetworkCredential().Password
+    } catch { return '' }
 }
 
 # A key for a seat or the copilot chat: its environment variable, or its source, or one pasted here once and kept encrypted
@@ -146,14 +158,17 @@ function Get-Key($settings, [string]$name, [string]$who) {
     }
     if ($source -and $source.dpapi) {
         # A file made on another PC or by another Windows user cannot be read here.
-        try {
-            $secure = Get-Content -LiteralPath $source.dpapi | ConvertTo-SecureString
-            return (New-Object System.Management.Automation.PSCredential('key', $secure)).GetNetworkCredential().Password
-        } catch { Say "$($source.dpapi) cannot be read by this Windows user on this PC." 'Yellow' }
+        $value = Read-Dpapi $source.dpapi
+        if ($value) { return $value }
+        Say "$($source.dpapi) cannot be read by this Windows user on this PC." 'Yellow'
+        # The key typed after an earlier such start is in the launcher's own file.
+        $own = if ($settings.keys) { $settings.keys.$name }
+        if ($own -and $own.dpapi -and $own.dpapi -ne $source.dpapi -and (Test-File $own.dpapi)) { $value = Read-Dpapi $own.dpapi; if ($value) { return $value } }
     }
     $file = Join-Path $env:USERPROFILE ".forge-seat\$($name.ToLower()).dpapi"
     if ($web) { [void]$web.log.Add("The launcher window asks for $name.") }
     $secure = Read-Host "`n$who needs $name. Paste the key here. It is kept encrypted for this Windows user in $file. Or press Enter to go on without one, for a provider fast-agent is signed in to" -AsSecureString
+    Assert-NotStopped
     if (-not $secure.Length) { Say "No key typed, so $who starts without $name."; return '' }
     $secure | ConvertFrom-SecureString | Set-Content -LiteralPath $file
     $keys = if ($settings.keys) { $settings.keys } else { New-Object PSObject }
@@ -191,6 +206,8 @@ function New-Game($last) {
         foreach ($p in $last.PSObject.Properties) { if ($game.PSObject.Properties[$p.Name]) { $game.($p.Name) = $p.Value } }
         if ($last.PSObject.Properties['haiku']) { $game.agentPlays = [bool]$last.haiku }
         if ($game.copilotKind -eq 'haiku') { $game.copilotKind = 'chat' }
+        # A launcher up to 0.7.0-rc.11 could save the cube as an object when the shared folder was away.
+        if ($game.cube -isnot [string]) { $game.cube = if ($game.cube.value -is [string]) { $game.cube.value } else { $ourCubes[0] } }
     }
     if (@($roster | ForEach-Object { $_.name }) -notcontains $game.agent) { $game.agent = $roster[0].name }
     return $game
@@ -395,6 +412,7 @@ function Start-Seat([string]$name, [string]$task, [string[]]$extra, [string]$log
 # Waits for $proc to end. With the copilot chat it runs in this window meanwhile, and closing it ends the game.
 function Wait-Game($proc) {
     if (-not $chatCopilot) { $proc.WaitForExit(); return }
+    Assert-NotStopped
     $env:FORGE_COPILOT_SESSION = $copilotSession
     $env:ANTHROPIC_API_KEY = $chatKey
     $env:FORGE_COPILOT_MODEL = $copilotModel
@@ -467,8 +485,8 @@ try {
 
     $ourCubes = @()
     $saved = Join-Path $GameDir 'our-cubes.txt'
-    if ($PinRoot -and (Test-Path -LiteralPath (Join-Path $PinRoot 'res\draft'))) {
-        $ourCubes = @(Get-ChildItem -LiteralPath (Join-Path $PinRoot 'res\draft') -Filter *.draft | ForEach-Object { $_.BaseName } | Sort-Object)
+    if ($PinRoot -and (Test-Path -LiteralPath ([IO.Path]::Combine($PinRoot, 'res\draft')))) {
+        $ourCubes = @(Get-ChildItem -LiteralPath ([IO.Path]::Combine($PinRoot, 'res\draft')) -Filter *.draft | ForEach-Object { $_.BaseName } | Sort-Object)
         [IO.File]::WriteAllLines($saved, [string[]]$ourCubes)
     } elseif (Test-Path -LiteralPath $saved) { $ourCubes = @([IO.File]::ReadAllLines($saved) | Where-Object { $_ }) }
     # With no cubes in the shared folder, the first one Forge ships with.
@@ -628,6 +646,7 @@ try {
         $ready = Select-String -LiteralPath $hostLog -Pattern '^MATCH_HOST_READY.* table=(\d+)' | Select-Object -First 1
         if ($ready) { Say "On a phone, open http://$(if ($lan.Count) { $lan[0] } else { '127.0.0.1' }):$($ready.Matches[0].Groups[1].Value)/ in the browser and type the code there." }
     }
+    Assert-NotStopped
     if ($game.openForge -and -not $CheckOnly) { Start-Process (Join-Path $forge 'forge.exe') -WorkingDirectory $forge }
 
     if ($game.format -eq 'pod') {

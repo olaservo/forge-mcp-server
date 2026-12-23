@@ -53,8 +53,10 @@ function Start-Page([string]$infoJson) {
                         if ($web.phase -eq 'choose') { $web.choice = '{"mode":"quit"}' }
                         $web.stopped = $true
                         foreach ($p in @($web.started.ToArray())) { if (-not $p.HasExited) { & taskkill.exe /T /F /PID $p.Id 2>&1 | Out-Null } }
-                        # The copilot chat in the launcher window is the launcher's own node child.
-                        foreach ($p in @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($web.launcher) AND Name = 'node.exe'")) { & taskkill.exe /T /F /PID $p.ProcessId 2>&1 | Out-Null }
+                        # The copilot chat in the launcher window is the launcher's own node child. Windows keeps a parent's id on a
+                        # process after the parent has gone, so one older than the launcher is not its child.
+                        $since = (Get-Process -Id $web.launcher).StartTime
+                        foreach ($p in @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($web.launcher) AND Name = 'node.exe'")) { if ($p.CreationDate -gt $since) { & taskkill.exe /T /F /PID $p.ProcessId 2>&1 | Out-Null } }
                         $status = 200
                     }
                 }
@@ -77,7 +79,7 @@ function Read-Tiles {
     $tiles = @{}
     $local = Join-Path $GameDir 'launcher-tiles'
     try {
-        $shared = if ($PinRoot) { Join-Path $PinRoot 'launcher-tiles' } else { $null }
+        $shared = if ($PinRoot) { [IO.Path]::Combine($PinRoot, 'launcher-tiles') } else { $null }
         if ($shared -and (Test-Path -LiteralPath $shared)) {
             New-Item -ItemType Directory -Force $local | Out-Null
             foreach ($f in Get-ChildItem -LiteralPath $shared -Filter *.png -File) {

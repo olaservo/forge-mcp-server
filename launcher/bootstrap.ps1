@@ -25,6 +25,8 @@ try {
     if ($Page -and $has.ContainsKey('Page')) { $more.Page = $true }
     if ($Agents -and $has.ContainsKey('Agents')) { $more.Agents = $true }
     if ($Agent -and $has.ContainsKey('Agent')) { $more.Agent = $Agent }
+    # play.ps1 sets no exit code where it ends by return, which would leave the last native command's.
+    $global:LASTEXITCODE = 0
     & $play -PinRoot $PinRoot -GameDir $GameDir -CheckOnly:$CheckOnly @more
     exit $LASTEXITCODE
 } catch {

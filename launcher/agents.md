@@ -35,7 +35,7 @@ Do not ask the person to paste a key into your chat, and do not print, copy or w
 fast-agent reads a provider's key from `<PROVIDER>_API_KEY`, for example `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY` or `OPENROUTER_API_KEY`. The `hf` provider uses `HF_TOKEN`. `generic` needs none. For each agent the launcher looks, in this order:
 
 1. The environment variable itself, if it is set when the launcher starts.
-2. A `.env` file named in `keys`, as in the example. The file needs a line `NAME=value`, which may start with `export` and may quote the value. Use this when the person already keeps the key in a `.env` file. Check that the line is there by its name only. `keys` holds file paths, never a key.
+2. A `.env` file named in `keys`, as in the example. The file needs a line `NAME=value`, which may start with `export` and may quote the value. Use this when the person already keeps the key in a `.env` file. Check that the line is there by its name only. `keys` holds full file paths, never a key.
 3. Otherwise the launcher asks the person for the key in its own window the first time that agent plays, and keeps it encrypted for that Windows user. Enter with nothing typed starts the agent without a key, for a provider fast-agent is signed in to.
 
 So with no `keys` entry nothing is missing: the person is asked once.
