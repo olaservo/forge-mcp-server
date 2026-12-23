@@ -28,7 +28,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File launcher\play.ps1 -PinRoot <
 
 `-NoInstall` leaves the installed launcher and the desktop shortcuts alone, and the port keeps it clear of a game on 36743. Leave out `-Page` for the typed questions. The game it starts is real, and its choices are saved as the last game in `%USERPROFILE%\.forge-seat\launcher.json`.
 
-The page is `launcher/page.html`, one file with its styles and script. `page.ps1` reads it once at the start, so restart the launcher after a change. The page asks `state` once a second and posts the choice to `start`, which `Read-PageChoice` in `page.ps1` checks. To work on the look alone, serve a copy of the file as `index.html` next to a file named `state` that holds JSON in the shape `page.ps1` sends: `phase`, `log` and `info`.
+The page is `launcher/page.html`, one file with its styles and script. `page.ps1` reads it once at the start, so restart the launcher after a change. The page asks `state` once a second and posts the choice to `start`, which `Read-PageChoice` in `page.ps1` checks. To work on the look alone, serve a copy of the file as `index.html` next to a file named `state` that holds JSON in the shape `page.ps1` sends: `phase`, `log` and `info`. A copy opened this way picks its own colour of frame, and looks for the pictures as files named `tile/white`, `tile/blue` and so on.
 
 ## Status
 

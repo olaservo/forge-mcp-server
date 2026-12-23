@@ -1,80 +1,77 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-tile="__TILE__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Forge Bridge Launcher</title>
 <style>
-  /* After the 1993 card: a black border, a coloured frame with a bevel, the name set on the frame, and a parchment text box.
-     All of it is CSS. No image, font or symbol of the game or of Forge is used. */
+  /* The page is one card of 1993: a black border round the window, a textured frame under everything, names set straight on the frame,
+     and text boxes. The frame is one of six colours, chosen again each time the page loads. page.ps1 serves a picture for it at tile/<colour>
+     when the launcher has one, and the gradients below show when it has none. */
   :root {
-    color-scheme: dark;
-    --ink: #1d1712; --dim: #5d4e3d; --gold: #d8b24a; --glow: #ffe08a;
-    --serif: "Goudy Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+    color-scheme: light;
+    --ink: #1d1712; --dim: #5a4b3b; --glow: #ffe08a; --edge: #0b0a09;
+    --title: "Goudy Old Style", "Goudy Medieval", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+    --text: "Plantin MT Pro", Plantin, "Palatino Linotype", "Book Antiqua", Georgia, serif;
+    --grain: repeating-linear-gradient(115deg, #fff1 0 2px, #0000 2px 7px), repeating-linear-gradient(25deg, #0001 0 3px, #0000 3px 9px);
+    --size: 450px 84px;
   }
+  .white, [data-tile=white] { --img: url(tile/white); --frame: #cabaab; --frame2: #a8998b; --box: #efe9de; }
+  .blue, [data-tile=blue] { --img: url(tile/blue); --frame: #5aa2c0; --frame2: #3c7fa0; --box: #d5e9f0; }
+  .black, [data-tile=black] { --img: url(tile/black); --frame: #363936; --frame2: #232523; --box: #dcc199; }
+  .red, [data-tile=red] { --img: url(tile/red); --frame: #9c3c48; --frame2: #742a35; --box: #edd0cb; }
+  .green, [data-tile=green] { --img: url(tile/green); --frame: #435f50; --frame2: #2f4639; --box: #d3c2a4; }
+  .artifact, [data-tile=artifact] { --img: url(tile/artifact); --frame: #6e5c54; --frame2: #4f413b; --box: #e2e0d8; }
   * { box-sizing: border-box; }
-  body { margin: 0; padding: 1.6rem 1rem 3rem; font: 16px/1.45 var(--serif); color: #efe6d2;
-    background: #120d0a radial-gradient(ellipse 70rem 40rem at 50% -8rem, #4a3423, #1d140e 60%, #120d0a) no-repeat fixed; }
-  main { max-width: 46rem; margin: 0 auto; }
-  h1 { margin: 0; font-size: 2rem; font-weight: 700; font-variant: small-caps; letter-spacing: .05em; color: var(--gold); text-shadow: 0 2px 0 #000, 0 0 1.2rem #d8b24a55; }
-  #versions { margin: .1rem 0 1.2rem; font-style: italic; color: #b9a98c; }
-
-  /* One card. --frame is its colour, --box its text box. */
-  .mtg { --frame: #8a6a48; --frame2: #5f472f; --box: #e8dcc0; margin: 1.1rem 0; padding: .55rem; border-radius: 1rem; background: #0b0a09; box-shadow: 0 .5rem 1.4rem #000b; }
-  .mtg > .frame { border-radius: .5rem; padding: .55rem .65rem .7rem;
-    background:
-      repeating-linear-gradient(115deg, #fff1 0 2px, #0000 2px 7px),
-      repeating-linear-gradient(25deg, #0001 0 3px, #0000 3px 9px),
-      linear-gradient(160deg, var(--frame), var(--frame2));
-    box-shadow: inset 2px 2px 0 #fff4, inset -2px -2px 0 #0007; }
-  .mtg header { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: 0 .15rem .45rem; }
-  .mtg h2 { margin: 0; font-size: 1.25rem; font-weight: 700; color: #fff; letter-spacing: .01em; text-shadow: 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000, 0 2px 3px #000; }
+  html { background: var(--edge); }
+  body { margin: 0; min-height: 100vh; padding: 2.4rem 1.6rem 3.5rem; font: 17px/1.45 var(--text); color: var(--ink);
+    background: var(--img), var(--grain), linear-gradient(160deg, var(--frame), var(--frame2)); background-size: var(--size), auto, auto, auto; background-attachment: fixed; }
+  /* The card's border, round the window. */
+  body::before { content: ""; position: fixed; inset: 0; z-index: 5; pointer-events: none; border: .85rem solid var(--edge); border-radius: 2rem; box-shadow: 0 0 0 2rem var(--edge), inset 0 0 0 2px #fff3, inset 0 0 1.5rem #0009; }
+  main { max-width: 47rem; margin: 0 auto; }
+  /* A name on the frame, as a card has its name and its type. */
+  h1, h2, .pick b, #versions { color: #fff; text-shadow: 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000, 0 2px 3px #000b; }
+  h1 { margin: 0; font: 700 2.1rem/1.15 var(--title); letter-spacing: .01em; }
+  #versions { margin: .15rem 0 1.4rem; font-style: italic; font-size: .95rem; }
+  .mtg { margin: 1.3rem 0; }
+  .mtg header { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: 0 .1rem .4rem; }
+  .mtg h2 { margin: 0; font: 700 1.3rem/1.2 var(--title); }
   /* The step's number, where a card has its cost. */
-  .cost { flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; display: grid; place-items: center; font: 700 1rem/1 var(--serif); color: #111;
+  .cost { flex: none; width: 1.75rem; height: 1.75rem; border-radius: 50%; display: grid; place-items: center; font: 700 1rem/1 var(--title); color: #111;
     background: radial-gradient(circle at 35% 30%, #f3efe6, #b9b2a4 70%); box-shadow: 1px 2px 0 #000, inset 0 0 0 1px #0005; }
-  .box { border-radius: .25rem; padding: .7rem .8rem; color: var(--ink); background: var(--box) linear-gradient(#fff5, #0000 3rem);
-    box-shadow: inset 2px 2px 0 #0008, inset -2px -2px 0 #fff6, 0 0 0 2px #0006; }
-  .artifact { --frame: #8a6a48; --frame2: #5c4530; --box: #e6d9bd; }
-  .black { --frame: #4b4642; --frame2: #26221f; --box: #d9d1c4; }
-  .blue { --frame: #3f7fb0; --frame2: #214d73; --box: #dfe8ea; }
-  .green { --frame: #4f8a55; --frame2: #2b5733; --box: #dfe6d2; }
-  .white { --frame: #ece6d4; --frame2: #c3baa2; --box: #f4efe1; }
-  .red { --frame: #bf5238; --frame2: #7c2c1c; --box: #ecd9c8; }
-  .gold { --frame: #d8b24a; --frame2: #8f6c1d; --box: #efe2b9; }
+  /* A text box: cut into the frame, lighter at the top. */
+  .box { border-radius: .2rem; padding: .75rem .9rem; background: var(--box) linear-gradient(#fff6, #0000 3rem);
+    box-shadow: inset 2px 2px 0 #0009, inset -2px -2px 0 #fff7, 0 0 0 2px #0008, 0 3px 8px #0006; }
 
   label { display: block; margin: .25rem 0; }
   .note, .summary { color: var(--dim); font-size: .92rem; }
   .summary { margin-left: .45rem; font-style: italic; }
-  /* The line between a card's art and its text. */
   .group { margin: .8rem 0 .25rem; padding-bottom: .1rem; font-weight: 700; font-variant: small-caps; letter-spacing: .03em; border-bottom: 1px solid #0003; }
   .group:first-child { margin-top: 0; }
   #formats label { padding: .12rem .35rem; border-radius: .2rem; cursor: pointer; }
   #formats label:hover { background: #0001; }
-  #formats label:has(input:checked) { background: color-mix(in srgb, var(--frame) 32%, transparent); box-shadow: inset 0 0 0 1px #0004; font-weight: 700; }
+  #formats label:has(input:checked) { background: color-mix(in srgb, var(--frame) 38%, transparent); box-shadow: inset 0 0 0 1px #0005; font-weight: 700; }
   #formats label:has(input:checked) .summary { color: var(--ink); font-weight: 400; }
   .row { margin: .6rem 0 0; }
   .warn { color: #8f1d12; }
   input[type=text], input[type=number], select { font: inherit; padding: .25rem .4rem; color: var(--ink); background: #fffaf0; border: 1px solid #5d4e3d; border-radius: .2rem; box-shadow: inset 1px 1px 2px #0003; }
-  input[type=radio], input[type=checkbox] { accent-color: #5c4530; }
+  input[type=radio], input[type=checkbox] { accent-color: #3d2f24; }
 
-  /* Who plays: four small cards in a hand. */
-  .hand { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .7rem; }
-  .pick { position: relative; margin: 0; padding: .35rem; border-radius: .7rem; background: #0b0a09; cursor: pointer; opacity: .8; transition: transform .12s, opacity .12s, box-shadow .12s; }
+  /* Who plays: four small cards, each in its own colour. */
+  .hand { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .8rem; }
+  .pick { position: relative; margin: 0; padding: .4rem; border-radius: .75rem; background: var(--edge); cursor: pointer; box-shadow: 0 3px 8px #0008; transition: transform .12s, box-shadow .12s, filter .12s; filter: saturate(.75) brightness(.9); }
   .pick input { position: absolute; opacity: 0; }
-  .pick .frame { display: block; height: 100%; border-radius: .35rem; padding: .4rem .45rem .5rem;
-    background: repeating-linear-gradient(115deg, #fff1 0 2px, #0000 2px 7px), linear-gradient(160deg, var(--frame), var(--frame2));
-    box-shadow: inset 2px 2px 0 #fff4, inset -2px -2px 0 #0007; }
-  .pick b { display: block; min-height: 2.5em; line-height: 1.2; padding: 0 .1rem .35rem; color: #fff; text-shadow: 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000; }
-  /* White text is lost on the white frame. */
-  .white h2, .pick.white b { color: var(--ink); text-shadow: 0 1px 0 #fff9; }
-  .pick .box { display: block; min-height: 5.2rem; padding: .45rem .5rem; font-size: .92rem; line-height: 1.3; }
-  .pick:hover { opacity: 1; transform: translateY(-2px); }
-  .pick:has(input:checked) { opacity: 1; transform: translateY(-5px); box-shadow: 0 0 0 3px var(--glow), 0 0 1.4rem #ffd76a99, 0 .6rem 1rem #000a; }
+  .pick .frame { display: block; height: 100%; border-radius: .3rem; padding: .4rem .45rem .5rem;
+    background: var(--img), var(--grain), linear-gradient(160deg, var(--frame), var(--frame2)); background-size: 300px 56px, auto, auto, auto; box-shadow: inset 1px 1px 0 #fff4, inset -1px -1px 0 #0007; }
+  .pick b { display: block; min-height: 2.5em; font: 700 1.02rem/1.2 var(--title); padding: 0 .1rem .35rem; }
+  .pick .box { display: block; min-height: 5.4rem; padding: .45rem .5rem; font-size: .92rem; line-height: 1.3; box-shadow: inset 2px 2px 0 #0009, inset -2px -2px 0 #fff7, 0 0 0 1px #0008; }
+  .pick:hover { filter: none; transform: translateY(-2px); }
+  .pick:has(input:checked) { filter: none; transform: translateY(-6px); box-shadow: 0 0 0 3px var(--glow), 0 0 1.4rem #ffd76acc, 0 .7rem 1rem #000a; }
   .pick:has(input:focus-visible) { outline: 3px solid #fff; outline-offset: 3px; }
 
   /* Buttons: a carved plate. */
-  button { font: 700 1rem/1.1 var(--serif); font-variant: small-caps; letter-spacing: .04em; padding: .55rem 1.1rem; color: #fff8e6; cursor: pointer;
-    border: 2px solid #0b0a09; border-radius: .35rem; background: linear-gradient(#7a5f44, #4a3626); text-shadow: 0 1px 1px #000;
+  button { font: 700 1rem/1.1 var(--title); font-variant: small-caps; letter-spacing: .04em; padding: .55rem 1.1rem; color: #fff8e6; cursor: pointer;
+    border: 2px solid var(--edge); border-radius: .35rem; background: linear-gradient(#7a5f44, #4a3626); text-shadow: 0 1px 1px #000;
     box-shadow: inset 1px 1px 0 #fff5, inset -1px -1px 0 #0008, 0 2px 0 #0008; }
   button:hover:enabled, button:focus-visible { background: linear-gradient(#93744f, #5c4530); outline: none; box-shadow: inset 1px 1px 0 #fff5, inset -1px -1px 0 #0008, 0 0 0 2px var(--glow); }
   button:active:enabled { transform: translateY(1px); }
@@ -82,12 +79,13 @@
   button.main { font-size: 1.15rem; padding: .6rem 1.4rem; color: #1d1712; text-shadow: 0 1px 0 #fff6; background: linear-gradient(#f3dc8c, #c9a13a); }
   button.main:hover:enabled, button.main:focus-visible { background: linear-gradient(#fff0b0, #d8b24a); }
 
-  /* Stays in view while the answers above change. */
-  #about { position: sticky; bottom: .5rem; box-shadow: 0 0 0 1px #000, 0 -.4rem 1.6rem #000d; }
-  #about dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem .9rem; margin: 0; }
+  /* What is about to start: a card of its own that stays in view, on the same frame as the page. */
+  #about, #run { padding: .5rem; border-radius: .9rem; background: var(--edge); box-shadow: 0 -.3rem 1.4rem #000c; }
+  #about { position: sticky; bottom: 1.2rem; z-index: 2; }
+  #about > .frame, #run > .frame { border-radius: .4rem; padding: .55rem .6rem .65rem; background: var(--img), var(--grain), linear-gradient(160deg, var(--frame), var(--frame2)); background-size: var(--size), auto, auto, auto; background-attachment: fixed; box-shadow: inset 1px 1px 0 #fff4, inset -1px -1px 0 #0007; }
+  #about dl { display: grid; grid-template-columns: max-content 1fr; gap: .2rem .9rem; margin: 0; }
   #about dt { color: var(--dim); font-variant: small-caps; letter-spacing: .03em; }
   #about dd { margin: 0; font-weight: 700; }
-  #about header { padding-bottom: .4rem; }
   .stop { margin: .2rem 0 0; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: 14px/1.45 ui-monospace, Consolas, monospace; color: var(--ink); }
   [hidden] { display: none !important; }
@@ -100,7 +98,7 @@
 <p id="versions"></p>
 
 <div id="choose" hidden>
-  <section class="mtg artifact"><div class="frame">
+  <section class="mtg"><div class="frame">
     <header><h2>Every player on the same Forge build</h2><span class="cost">1</span></header>
     <div class="box">
       <div id="build"></div>
@@ -108,7 +106,7 @@
     </div>
   </div></section>
 
-  <section class="mtg black"><div class="frame">
+  <section class="mtg"><div class="frame">
     <header><h2>Who plays?</h2><span class="cost">2</span></header>
     <div class="hand">
       <label class="pick blue"><input type="radio" name="who" value="haiku"><span class="frame"><b>You against Haiku</b><span class="box">One person and one Haiku agent.</span></span></label>
@@ -118,12 +116,12 @@
     </div>
   </div></section>
 
-  <section class="mtg blue" id="formatStep"><div class="frame">
+  <section class="mtg" id="formatStep"><div class="frame">
     <header><h2>What to draft?</h2><span class="cost">3</span></header>
     <div class="box" id="formats"></div>
   </div></section>
 
-  <section class="mtg green" id="cubeStep"><div class="frame">
+  <section class="mtg" id="cubeStep"><div class="frame">
     <header><h2>Which cube?</h2><span class="cost n"></span></header>
     <div class="box">
       <label><select id="cube"></select></label>
@@ -131,7 +129,7 @@
     </div>
   </div></section>
 
-  <section class="mtg white" id="extraStep"><div class="frame">
+  <section class="mtg" id="extraStep"><div class="frame">
     <header><h2>On this PC</h2><span class="cost n"></span></header>
     <div class="box">
       <label><input type="checkbox" id="openForge"> Open Forge here, for a person who plays on this PC</label>
@@ -140,7 +138,7 @@
     </div>
   </div></section>
 
-  <section class="mtg red" id="awayStep"><div class="frame">
+  <section class="mtg" id="awayStep"><div class="frame">
     <header><h2>Where is the game?</h2><span class="cost">3</span></header>
     <div class="box">
       <label>Address of the host <input type="text" id="address" size="20"></label>
@@ -148,24 +146,28 @@
     </div>
   </div></section>
 
-  <section class="mtg gold" id="about"><div class="frame">
+  <section class="mtg" id="about"><div class="frame">
     <header><h2>You are about to</h2><button class="main" id="go"></button></header>
     <div class="box"><dl id="aboutList"></dl></div>
   </div></section>
 </div>
 
-<section class="mtg gold" id="run" hidden><div class="frame">
+<section class="mtg" id="run" hidden><div class="frame">
   <header><h2 id="phase"></h2></header>
   <p class="stop"><button id="stop">Stop</button></p>
 </div></section>
 
-<section class="mtg artifact" id="logBox" hidden><div class="frame">
+<section class="mtg" id="logBox" hidden><div class="frame">
   <header><h2>From the launcher window</h2></header>
   <div class="box"><pre id="log"></pre></div>
 </div></section>
 </main>
 
 <script>
+// page.ps1 writes the frame's colour into the page. A copy opened without it picks one here.
+const TILES = ["white", "blue", "black", "red", "green", "artifact"];
+if (!TILES.includes(document.documentElement.dataset.tile)) document.documentElement.dataset.tile = TILES[Math.floor(Math.random() * TILES.length)];
+
 const $ = (id) => document.getElementById(id);
 const PHASES = {
   starting: "Starting. Loading cards takes about 40 seconds.",

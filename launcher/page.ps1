@@ -17,6 +17,7 @@ function Start-Page([string]$infoJson) {
         token = $token; url = "http://127.0.0.1:$port/$token/"; listener = $listener
         html = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'page.html'))
         info = $infoJson; phase = 'choose'; choice = $null; started = $started
+        tiles = (Read-Tiles); lastTile = (Join-Path $GameDir 'last-tile.txt')
         log = [Collections.ArrayList]::Synchronized((New-Object Collections.ArrayList))
     })
     $serve = {
@@ -24,11 +25,19 @@ function Start-Page([string]$infoJson) {
         while ($web.listener.IsListening) {
             try { $ctx = $web.listener.GetContext() } catch { break }
             try {
-                $req = $ctx.Request; $status = 404; $type = 'text/plain; charset=utf-8'; $body = ''
+                $req = $ctx.Request; $status = 404; $type = 'text/plain; charset=utf-8'; $body = ''; $bytes = $null
                 $prefix = "/$($web.token)/"
                 if ($req.Url.AbsolutePath.StartsWith($prefix)) {
                     $what = "$($req.HttpMethod) $($req.Url.AbsolutePath.Substring($prefix.Length))"
-                    if ($what -eq 'GET ') { $status = 200; $type = 'text/html; charset=utf-8'; $body = $web.html }
+                    if ($what -eq 'GET ') {
+                        # Another colour of frame each time the page loads.
+                        $last = ''
+                        try { $last = [IO.File]::ReadAllText($web.lastTile).Trim() } catch { }
+                        $tile = 'white', 'blue', 'black', 'red', 'green', 'artifact' | Where-Object { $_ -ne $last } | Get-Random
+                        try { [IO.File]::WriteAllText($web.lastTile, $tile) } catch { }
+                        $status = 200; $type = 'text/html; charset=utf-8'; $body = $web.html.Replace('__TILE__', $tile)
+                    }
+                    elseif ($what -match '^GET tile/([a-z]+)$' -and $web.tiles.ContainsKey($Matches[1])) { $status = 200; $type = 'image/png'; $bytes = $web.tiles[$Matches[1]] }
                     elseif ($what -eq 'GET state') {
                         $status = 200; $type = 'application/json; charset=utf-8'
                         $log = ConvertTo-Json -InputObject ([string[]]$web.log.ToArray()) -Compress
@@ -47,7 +56,7 @@ function Start-Page([string]$infoJson) {
                         $status = 200
                     }
                 }
-                $out = [Text.Encoding]::UTF8.GetBytes($body)
+                $out = if ($bytes) { $bytes } else { [Text.Encoding]::UTF8.GetBytes($body) }
                 $ctx.Response.StatusCode = $status
                 $ctx.Response.ContentType = $type
                 $ctx.Response.Headers['Cache-Control'] = 'no-store'
@@ -58,6 +67,30 @@ function Start-Page([string]$infoJson) {
     $ps = [PowerShell]::Create()
     [void]$ps.AddScript($serve).AddArgument($script:web)
     [void]$ps.BeginInvoke()
+}
+
+# Pictures for the page's frame, one for each colour: PNG files in launcher-tiles in the pin folder, with the colour in the name,
+# such as beta-blue.png. A copy is kept in -GameDir for when the pin folder cannot be reached. Without them the page draws its own.
+function Read-Tiles {
+    $tiles = @{}
+    $local = Join-Path $GameDir 'launcher-tiles'
+    try {
+        $shared = if ($PinRoot) { Join-Path $PinRoot 'launcher-tiles' } else { $null }
+        if ($shared -and (Test-Path -LiteralPath $shared)) {
+            New-Item -ItemType Directory -Force $local | Out-Null
+            foreach ($f in Get-ChildItem -LiteralPath $shared -Filter *.png -File) {
+                $to = Join-Path $local $f.Name
+                if (-not (Test-Path -LiteralPath $to) -or (Get-Item -LiteralPath $to).Length -ne $f.Length) { Copy-Item -LiteralPath $f.FullName $to -Force }
+            }
+        }
+    } catch { }
+    if (-not (Test-Path -LiteralPath $local)) { return $tiles }
+    foreach ($f in Get-ChildItem -LiteralPath $local -Filter *.png -File | Where-Object { $_.Length -le 1MB }) {
+        foreach ($colour in 'white', 'blue', 'black', 'red', 'green', 'artifact') {
+            if ($f.BaseName -match "(^|[^a-z])$colour([^a-z]|`$)" -and -not $tiles.ContainsKey($colour)) { $tiles[$colour] = [IO.File]::ReadAllBytes($f.FullName) }
+        }
+    }
+    return $tiles
 }
 
 # Sets what the page shows as the launcher's step: choose, starting, ready, moving, ended or failed.
