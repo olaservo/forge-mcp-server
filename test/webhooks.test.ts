@@ -330,6 +330,51 @@ describe("webhook delivery", () => {
     expect(events()).toHaveLength(2);
   });
 
+  it("sends a replay four POSTs at a time, in the order of the log", async () => {
+    const log = new EventLog();
+    const posts: string[] = [];
+    const answers: (() => void)[] = [];
+    // A callback that answers an event when the test says so.
+    const post: WebhookPost = async (_url, headers, body) => {
+      const parsed = JSON.parse(body) as { type?: string; challenge?: string };
+      if (parsed.type === "verification") return { status: 200, body: JSON.stringify({ challenge: parsed.challenge }) };
+      posts.push(headers["webhook-id"]!);
+      await new Promise<void>((answer) => answers.push(answer));
+      return { status: 200, body: "" };
+    };
+    const hub = new WebhookHub(log, { post });
+    const secret = newSecret();
+    const { cursor } = await hub.subscribe("ola", subscribeParams(secret));
+    hub.unsubscribe("ola", subscribeParams(secret));
+    const missed = Array.from({ length: 12 }, (_, n) => log.emit(YOUR_MOVE, { kind: "priority", prompt: `ask ${n}` }));
+
+    await hub.subscribe("ola", subscribeParams(secret, { cursor }));
+    expect(posts).toEqual(missed.slice(0, 4).map((e) => e.eventId));
+    for (let n = 0; n < missed.length; n++) {
+      await vi.waitFor(() => expect(answers.length).toBeGreaterThan(n));
+      expect(posts.length - n).toBeLessThanOrEqual(4);
+      answers[n]!();
+    }
+    await hub.idle();
+    expect(posts).toEqual(missed.map((e) => e.eventId));
+  });
+
+  it("sends the events behind a failed delivery before its retry", async () => {
+    const log = new EventLog();
+    const { post, events } = receiver([500, 500, 500, 500, 500]);
+    const hub = new WebhookHub(log, { post, retryDelaysMs: [0] });
+    const secret = newSecret();
+    const { cursor } = await hub.subscribe("ola", subscribeParams(secret));
+    hub.unsubscribe("ola", subscribeParams(secret));
+    const missed = Array.from({ length: 6 }, (_, n) => log.emit(YOUR_MOVE, { kind: "priority", prompt: `ask ${n}` }));
+
+    await hub.subscribe("ola", subscribeParams(secret, { cursor }));
+    await hub.idle();
+    const ids = events().map((p) => p.headers["webhook-id"]);
+    expect(ids.slice(0, 6)).toEqual(missed.map((e) => e.eventId));
+    expect([...ids.slice(6)].sort()).toEqual(missed.slice(0, 5).map((e) => e.eventId).sort());
+  });
+
   it("sends a new subscription the event of the pending ask, and a refresh nothing", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "forge-subs-")), "subscriptions.json");
     const log = new EventLog();

@@ -40,6 +40,8 @@ const ROTATION_GRACE_MS = 5 * 60 * 1000;
 const MAX_SUBSCRIPTIONS = 100;
 /** Subscription ids whose abandoned deliveries are remembered for a later subscribe. */
 const MAX_UNREPORTED = 1000;
+/** POSTs under way to one subscription at a time. A replay can hold every retained event. */
+const MAX_POSTS = 4;
 
 /** The path prefixes in a receiver document's body, or none when it is not one. */
 function receiversIn(body: string): string[] {
@@ -197,6 +199,8 @@ export class WebhookHub {
   private readonly retrying = new Map<string, number>();
   /** Per subscription, the events not yet delivered or given up on. */
   private readonly pending = new Map<string, Set<EventOccurrence>>();
+  /** Per subscription, the POSTs under way and the deliveries waiting for a turn, longest wait first. */
+  private readonly posting = new Map<string, { under: number; waiting: (() => void)[] }>();
   /**
    * Per subscription id, the position of the oldest abandoned event that no subscribe result has reported.
    * It outlives the subscription, so a client that resubscribes after a lapse still learns of the gap.
@@ -478,6 +482,26 @@ export class WebhookHub {
     return sending ? this.events.cursorAfter(sending) : this.events.head();
   }
 
+  /** Takes one of the subscription's `MAX_POSTS` turns to POST. Answers a promise to wait for when none is free. */
+  private turn(id: string): Promise<void> | undefined {
+    const posts = this.posting.get(id) ?? { under: 0, waiting: [] };
+    this.posting.set(id, posts);
+    if (posts.under < MAX_POSTS) {
+      posts.under++;
+      return undefined;
+    }
+    return new Promise((resolve) => posts.waiting.push(resolve));
+  }
+
+  /** Gives a turn back. It goes to the delivery that has waited longest. */
+  private turnOver(id: string): void {
+    const posts = this.posting.get(id);
+    if (!posts) return;
+    const next = posts.waiting.shift();
+    if (next) next();
+    else if (--posts.under === 0) this.posting.delete(id);
+  }
+
   /**
    * One event to one subscription. Each attempt is signed again, and sealed again when the subscription has a key.
    * 410, 413 and a body over 256 KiB are not retried. A delivery given up on is counted in `abandoned`.
@@ -489,13 +513,22 @@ export class WebhookHub {
     const retried = (by: number) => this.retrying.set(id, (this.retrying.get(id) ?? 0) + by);
     try {
       for (let attempt = 0; ; attempt++) {
-        // A refresh replaces the stored object, so read it again before and after each attempt.
-        const current = this.subs.get(id);
-        if (!current || (current.expiresAt !== null && current.expiresAt <= this.now())) return;
-        const secrets = [current.secret, ...(current.previous && current.previous.until > this.now() ? [current.previous.secret] : [])];
-        const body = this.sendable(current, event);
-        if (body === undefined) return;
-        const { status, error } = await this.attempt(current, event, secrets, body, attempt);
+        // With a turn free the POST starts in the call that started the delivery. The wait before a retry holds no turn.
+        const turn = this.turn(id);
+        if (turn) await turn;
+        let status: number | undefined;
+        let error: DeliveryErrorReason;
+        try {
+          // A refresh replaces the stored object, so read it again before and after each attempt.
+          const current = this.subs.get(id);
+          if (!current || (current.expiresAt !== null && current.expiresAt <= this.now())) return;
+          const secrets = [current.secret, ...(current.previous && current.previous.until > this.now() ? [current.previous.secret] : [])];
+          const body = this.sendable(current, event);
+          if (body === undefined) return;
+          ({ status, error } = await this.attempt(current, event, secrets, body, attempt));
+        } finally {
+          this.turnOver(id);
+        }
         const latest = this.subs.get(id);
         if (!latest) return;
         if (status !== undefined && status >= 200 && status < 300) {
