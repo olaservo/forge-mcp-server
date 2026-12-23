@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { InMemoryServerEventBus } from "@modelcontextprotocol/server";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -163,6 +163,33 @@ describe("forge-mcp-server", () => {
     expect(asked).toEqual(["-1", "57", "-1", "2"]);
     expect(seen).toEqual([2]);
     expect(seeds).toEqual([57]);
+  });
+
+  it("status watcher logs a handler that throws and does not wait as it does for a bridge that is down", async () => {
+    const revisions = [3, 4, 5];
+    let pending: (() => void) | undefined;
+    const fetchImpl: typeof fetch = async () => {
+      const next = revisions.shift();
+      if (next === undefined) await new Promise<void>((r) => (pending = r));
+      return new Response(JSON.stringify({ revision: next ?? 5 }), { status: 200 });
+    };
+    const seen: number[] = [];
+    let slept = 0;
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const watcher = new StatusWatcher(new Bridge({ baseUrl: "http://bridge.test", fetch: fetchImpl }), (r) => {
+      seen.push(r);
+      if (r === 4) throw new Error("no such slot");
+    }, { sleep: async () => void slept++ });
+    watcher.start();
+    while (revisions.length > 0) await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, 20));
+    watcher.stop();
+    pending?.();
+    const lines = logged.mock.calls.map((call) => String(call[0]));
+    logged.mockRestore();
+    expect(seen).toEqual([4, 5]);
+    expect(slept).toBe(0);
+    expect(lines).toEqual(["forge-mcp-server: bridge revision 4 was not handled: no such slot"]);
   });
 
   it("reports bridge errors as tool errors, not protocol errors", async () => {

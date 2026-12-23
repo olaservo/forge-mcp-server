@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Bridge } from "../src/bridge.js";
 import { afterPick, draftFor, DraftMemory, manaValue, tally } from "../src/draft.js";
 import { EventLog, type EventOccurrence } from "../src/event-log.js";
@@ -813,6 +813,30 @@ describe("forge.your_move for a draft", () => {
     expect((await emitted).data).toMatchObject({ kind: "draft_pick", at: "3:1" });
     expect(asked).toBe(2);
     seat.stop();
+  });
+
+  it("is asked for once when the burn was given up and what follows the status throws", async () => {
+    const seat = waitingSeat();
+    const drafts = draftFor(seat.bridge);
+    drafts.answering(["3:1"], true);
+    expect(drafts.isAnswered({ draft: { pickPending: true, at: "3:1" } })).toBe(true);
+    const get = seat.bridge.get.bind(seat.bridge);
+    let asked = 0;
+    seat.bridge.get = (async (path: string, query?: never) => {
+      if (path === "/status") asked++;
+      return get(path, query);
+    }) as typeof seat.bridge.get;
+    seat.events.onEmit(() => {
+      throw new Error("listener failed");
+    });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    drafts.answering(["3:1"], false);
+    await vi.waitFor(() => expect(logged).toHaveBeenCalled());
+    const lines = logged.mock.calls.map((call) => String(call[0]));
+    logged.mockRestore();
+    seat.stop();
+    expect(lines).toEqual(["forge-mcp-server: the status after a burn was given up was not handled: listener failed"]);
+    expect(asked).toBe(1);
   });
 
   it("is emitted by the seat's watcher with the pack", async () => {

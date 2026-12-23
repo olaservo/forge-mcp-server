@@ -38,24 +38,30 @@ export class StatusWatcher {
   private async loop(): Promise<void> {
     const sleep = this.opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
     while (this.running) {
+      let status: SeatStatus & { revision: number };
       try {
-        const status = await this.bridge.get<SeatStatus & { revision: number }>("/wait", {
+        status = await this.bridge.get<SeatStatus & { revision: number }>("/wait", {
           since: this.since,
           timeout: this.opts.timeoutSeconds ?? 30,
         });
-        if (!this.running) return;
-        if (status.revision !== this.since) {
-          this.since = status.revision;
-          const seeded = this.seeded;
-          this.seeded = true;
-          if (seeded) await this.onChange(status.revision, status);
-          else await this.opts.onSeed?.(status);
-        }
       } catch {
         if (!this.running) return;
         // A bridge that was restarted counts from zero, and holds a wait on the old bridge's revision until it times out.
         this.since = -1;
         await sleep(this.opts.retryMs ?? 5000);
+        continue;
+      }
+      if (!this.running) return;
+      if (status.revision === this.since) continue;
+      this.since = status.revision;
+      const seeded = this.seeded;
+      this.seeded = true;
+      // The bridge answered, so a failure here is not an outage to wait out.
+      try {
+        if (seeded) await this.onChange(status.revision, status);
+        else await this.opts.onSeed?.(status);
+      } catch (e) {
+        console.error(`forge-mcp-server: bridge revision ${status.revision} was not handled: ${(e as Error).message}`);
       }
     }
   }
