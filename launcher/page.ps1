@@ -101,10 +101,9 @@ function Ask-GamePage($last, [string]$forge) {
     if ($last) { foreach ($p in $last.PSObject.Properties) { Set-Setting $game $p.Name $p.Value } }
     $formats = @($PACKS) + @($TABLES) + 'booster', 'pod'
     $list = @()
-    foreach ($f in $PACKS) { $list += @{ id = $f; group = 'For two players, drafted in Forge'; summary = (Get-Summary $f) } }
-    foreach ($f in $TABLES) { $list += @{ id = $f; group = 'For two players, drafted on a web page'; summary = (Get-Summary $f) } }
-    $list += @{ id = 'booster'; group = 'Booster draft in a pod of 8'; summary = 'Forge drafts the empty seats.' }
-    $list += @{ id = 'pod'; group = 'Booster draft in a pod of 8'; summary = 'Two people and six Haiku agents, then matches of two at tables.' }
+    foreach ($f in $PACKS) { $list += @{ id = $f; kind = 'forge'; summary = (Get-Summary $f) } }
+    foreach ($f in $TABLES) { $list += @{ id = $f; kind = 'web'; summary = (Get-Summary $f) } }
+    $list += @{ id = 'booster'; kind = 'booster'; summary = 'Packs of 15 passed around a pod of 8.' }
     $cubes = @($ourCubes)
     if ($cubes -notcontains $game.cube) { $cubes += $game.cube }
     $info = @{ forge = $pin.forge; server = $package.version; daily = $daily; canMove = [bool]$canMove; formats = $list; cubes = $cubes; game = $game; last = $(if ($last) { Describe $last } else { '' }) }
