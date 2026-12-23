@@ -192,6 +192,22 @@ test('a delivery that does not verify starts no turn', { options }, async ($, on
   expect(prompts).toEqual([])
 })
 
+test('a delivery signed before the session made its hook starts no turn', { options }, async ($, on) => {
+  const { prompts, deliver } = session(on)
+  await $.tool.call(callStatus)
+  await $.command.run(run)
+  // Signed with the session's secret an hour before the hook, and stamped by the mailbox as received then.
+  await deliver('c-1', { agoMs: 60 * 60 * 1000 })
+  const shown = await $.command.run(run)
+  expect(shown.text).toContain('0 waiting')
+  expect(shown.text).toContain('1 deliveries skipped (the last: signed before the hook was made)')
+  await $.turn.complete(endTurn)
+  expect(prompts).toEqual([])
+  // One signed a minute before the hook is inside the tolerance.
+  await deliver('c-2', { agoMs: 60 * 1000 })
+  expect((await $.command.run(run)).text).toContain('1 waiting')
+})
+
 test('deliveries that arrive out of order wake the session for the newest event', { options }, async ($, on) => {
   const { prompts, deliver } = session(on)
   await $.tool.call(callStatus)

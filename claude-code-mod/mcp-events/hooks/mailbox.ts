@@ -89,13 +89,16 @@ export async function signatureOk(secret: string, delivery: Fetched): Promise<bo
 /**
  * Why a delivery is refused, or undefined when it verifies. The signed timestamp is compared with the mailbox's
  * `receivedAt`, since a held delivery is old by the session's clock, and `receivedAt` is held to the mailbox's retention.
+ * The mailbox supplies `receivedAt` unsigned, so the signed timestamp is also held to `hookAt`, when the session made
+ * the hook: nothing the server sent to this hook was signed before it.
  */
-export async function refusal(secret: string, delivery: Fetched, now: number): Promise<string | undefined> {
+export async function refusal(secret: string, delivery: Fetched, now: number, hookAt?: number): Promise<string | undefined> {
   const { headers, receivedAt } = delivery
   if (!headers['webhook-id'] || !headers['x-mcp-subscription-id']) return 'missing headers'
   const timestamp = Number(headers['webhook-timestamp'])
   if (!Number.isFinite(timestamp)) return 'missing timestamp'
   if (!(await signatureOk(secret, delivery))) return 'bad signature'
+  if (hookAt !== undefined && timestamp * 1000 < hookAt - TOLERANCE_MS) return 'signed before the hook was made'
   if (Math.abs(receivedAt - timestamp * 1000) > TOLERANCE_MS) return 'timestamp is not close to the time of receipt'
   if (receivedAt > now + TOLERANCE_MS || receivedAt < now - MAX_HELD_MS) return "time of receipt is outside the mailbox's retention"
   return undefined
@@ -158,8 +161,9 @@ async function ensureHook($: EngineInterface, current: MailboxState, label: stri
     const { hooks } = JSON.parse(await mailbox($, 'GET', '/hooks', 'hooks')) as { hooks: { token: string }[] }
     if (hooks.some(h => h.token === held.token)) return held
   }
+  const createdAt = Date.now()
   const made = JSON.parse(await mailbox($, 'POST', '/hooks', 'new hook', { label, idleSeconds: HOOK_IDLE_SECONDS })) as { token: string; url: string }
-  current.hook = { token: made.token, url: made.url }
+  current.hook = { token: made.token, url: made.url, createdAt }
   current.after = 0
   current.subscriptions = {}
   return current.hook
@@ -249,7 +253,7 @@ export async function step($: EngineInterface): Promise<boolean> {
 
 /** The event in a delivery, or the reason it is not handed on. */
 async function open(current: MailboxState, delivery: Fetched, now: number): Promise<Occurrence | string> {
-  const why = await refusal(current.secret, delivery, now)
+  const why = await refusal(current.secret, delivery, now, current.hook?.createdAt)
   if (why) return why
   const name = Object.entries(current.subscriptions).find(([, id]) => id === delivery.headers['x-mcp-subscription-id'])?.[0]
   if (name === undefined) return 'unknown subscription'
