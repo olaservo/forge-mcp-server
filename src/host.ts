@@ -1,11 +1,10 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { createServer } from "node:net";
 import { networkInterfaces } from "node:os";
-import { delimiter } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { draftRules } from "./draft-rules.js";
-import { SETUP_HINT, bridgeJar as defaultBridgeJar, forgeJar, versionMismatch } from "./forge-paths.js";
+import { SETUP_HINT } from "./forge-paths.js";
+import { findJars, freePort, javaArgs, logAs } from "./java-launch.js";
 
 export interface HostSettings {
   port: number;
@@ -199,17 +198,6 @@ function settingsProblem(settings: HostSettings): string | undefined {
   return undefined;
 }
 
-function freeLoopbackPort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => (address && typeof address === "object" ? resolve(address.port) : reject(new Error("no free port"))));
-    });
-  });
-}
-
 function lanAddresses(): string[] {
   return Object.values(networkInterfaces())
     .flat()
@@ -269,10 +257,9 @@ export class LobbyHost {
   }
 
   private async launch(settings: HostSettings, timeoutMs: number): Promise<HostState> {
-    const jar = this.opts.jar ?? forgeJar();
-    const bridgeJar = this.opts.bridgeJar ?? defaultBridgeJar();
-    const problem = !jar || !bridgeJar ? `This server cannot start a host. ${SETUP_HINT}` : versionMismatch(jar, bridgeJar);
-    if (problem || !jar || !bridgeJar) {
+    const jars = findJars(this.opts);
+    const problem = jars ? jars.mismatch : `This server cannot start a host. ${SETUP_HINT}`;
+    if (problem || !jars) {
       this.settings = undefined;
       throw new Error(problem);
     }
@@ -280,7 +267,7 @@ export class LobbyHost {
     let copilotPort = 0;
     if (settings.copilot !== undefined) {
       try {
-        copilotPort = await (this.opts.freePort ?? freeLoopbackPort)();
+        copilotPort = await (this.opts.freePort ?? freePort)();
       } catch (e) {
         this.settings = undefined;
         throw e;
@@ -296,21 +283,10 @@ export class LobbyHost {
         throw e;
       }
     }
-    const args = [
-      "-Djava.awt.headless=true",
-      "-Dfile.encoding=UTF-8",
-      "-Dio.netty.tryReflectionSetAccessible=true",
-      "-Xmx2048m",
-      "-cp",
-      [bridgeJar, jar].join(delimiter),
-      "forge.agent.MatchHost",
-      ...matchArgs(settings, { rules, copilotPort: access && copilotPort }),
-      "--exit-with-parent",
-    ];
-    const cwd = this.opts.cwd ?? process.env.FORGE_HOME ?? process.cwd();
+    const args = [...javaArgs(jars, "forge.agent.MatchHost"), ...matchArgs(settings, { rules, copilotPort: access && copilotPort }), "--exit-with-parent"];
     // The token goes by environment, so it is not in the process list.
     const env = access ? { ...process.env, FORGE_COPILOT_TOKEN: access.token } : process.env;
-    const child = (this.opts.spawn ?? spawn)("java", args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = (this.opts.spawn ?? spawn)("java", args, { cwd: jars.cwd, env, stdio: ["ignore", "pipe", "pipe"] });
     this.child = child;
     this.access = access;
     return new Promise<HostState>((resolve, reject) => {
@@ -326,8 +302,9 @@ export class LobbyHost {
         reject(new Error(message));
       };
       const timer = setTimeout(() => fail("The Forge host did not come up in time."), timeoutMs);
+      const log = logAs("forge-host");
       child.stdout?.on("data", (d: Buffer) => {
-        process.stderr.write(`[forge-host] ${d}`);
+        log(d);
         // After stop() the host's fields belong to no host, or to the next one.
         if (ready || this.child !== child) return;
         output = (output + outText.write(d)).slice(-2000);
@@ -356,7 +333,7 @@ export class LobbyHost {
         resolve(this.state());
       });
       child.stderr?.on("data", (d: Buffer) => {
-        process.stderr.write(`[forge-host] ${d}`);
+        log(d);
         errors += errText.write(d);
         // The host's reason for a refusal is its last line, and it can be longer than the rest is worth keeping.
         const reason = errors.lastIndexOf("[match-host] ");
