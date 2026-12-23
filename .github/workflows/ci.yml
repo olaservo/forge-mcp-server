@@ -27,3 +27,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+      # The launcher is PowerShell that no other step loads.
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-launcher.ps1
