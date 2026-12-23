@@ -80,6 +80,13 @@ export class SeatMemory {
     if (next) this.told = next;
   }
 
+  /** The seat has a tool result built from `told`. An event's view of that prompt or an earlier one says less than it, so no action can name it any more. */
+  private commit(told: Told, game: Json): void {
+    this.told = told;
+    const count = game.promptCount;
+    if (typeof count === "number") for (const peeked of [...this.peeks.keys()]) if (peeked <= count) this.peeks.delete(peeked);
+  }
+
   /**
    * A new game counts its log and messages from nothing. Forge 2.0.16's client keeps one log through the games
    * of a match and through the matches of a lobby, so those counts do not drop there. Bridge 0.1.11 counts the
@@ -252,7 +259,7 @@ export class SeatMemory {
     if (since) view.since = since;
 
     if (opts.commit) {
-      this.told = told;
+      this.commit(told, game);
     } else if (typeof game.promptCount === "number") {
       this.peeks.set(game.promptCount, told);
       for (const count of [...this.peeks.keys()].slice(0, -PEEKS)) this.peeks.delete(count);
@@ -279,7 +286,7 @@ export class SeatMemory {
     if (since) compact.since = since;
     delete compact.messages;
     told.incorrect = Number(game.incorrectActions ?? 0);
-    this.told = told;
+    this.commit(told, game);
     return compact;
   }
 }
