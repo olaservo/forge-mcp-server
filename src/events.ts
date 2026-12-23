@@ -7,7 +7,8 @@ import { ENCRYPTION_SCHEME, FORBIDDEN, INVALID_PARAMS, NOT_FOUND, UNSUPPORTED, t
 
 /**
  * MCP Events (SEP-3415, Final, https://modelcontextprotocol.io/seps/3415-events-extension), poll, push and webhook delivery.
- * The `events/*` methods are registered as custom methods because SDK 2.4.0 has no events support.
+ * The `events/*` methods are registered as custom methods. They were written on SDK 2.4.0, which had no events support.
+ * SDK 2.6.0 has an experimental `EventsExtension` in `@modelcontextprotocol/server/ext/events`. This server does not use it.
  */
 
 const PollParams = z.looseObject({
