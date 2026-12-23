@@ -16,7 +16,7 @@ function Start-Page([string]$infoJson) {
     $script:web = [hashtable]::Synchronized(@{
         token = $token; url = "http://127.0.0.1:$port/$token/"; listener = $listener
         html = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'page.html'))
-        info = $infoJson; phase = 'choose'; choice = $null; started = $started
+        info = $infoJson; phase = 'choose'; choice = $null; started = $started; stopped = $false; launcher = $PID
         tiles = (Read-Tiles); lastTile = (Join-Path $GameDir 'last-tile.txt')
         log = [Collections.ArrayList]::Synchronized((New-Object Collections.ArrayList))
     })
@@ -53,6 +53,8 @@ function Start-Page([string]$infoJson) {
                         if ($web.phase -eq 'choose') { $web.choice = '{"mode":"quit"}' }
                         $web.stopped = $true
                         foreach ($p in @($web.started.ToArray())) { if (-not $p.HasExited) { & taskkill.exe /T /F /PID $p.Id 2>&1 | Out-Null } }
+                        # The copilot chat in the launcher window is the launcher's own node child.
+                        foreach ($p in @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($web.launcher) AND Name = 'node.exe'")) { & taskkill.exe /T /F /PID $p.ProcessId 2>&1 | Out-Null }
                         $status = 200
                     }
                 }
@@ -95,6 +97,10 @@ function Read-Tiles {
 
 # Sets what the page shows as the launcher's step: choose, starting, ready, moving, ended or failed.
 function Set-PagePhase([string]$phase) { if ($web) { $web.phase = $phase } }
+
+# Ends the launcher's step when Stop was pressed on the page. The page's thread has stopped what was already started,
+# and this keeps the launcher from starting more.
+function Assert-NotStopped { if ($web -and $web.stopped) { throw 'Stopped from the page.' } }
 
 function Stop-Page {
     if (-not $web) { return }

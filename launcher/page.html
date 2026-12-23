@@ -85,6 +85,10 @@
   /* What is about to start: a card of its own that stays in view, on the same frame as the page. */
   #about, #run { padding: .5rem; border-radius: .9rem; background: var(--edge); box-shadow: 0 -.3rem 1.4rem #000c; }
   #about { position: sticky; bottom: 1.2rem; z-index: 2; }
+  /* In a small window it would cover the steps. */
+  @media (max-width: 40rem), (max-height: 46rem) { #about { position: static; } }
+  #refused { margin: 0 0 .5rem; font-weight: 600; }
+  select, input { max-width: 100%; }
   #about > .frame, #run > .frame { border-radius: .4rem; padding: .55rem .6rem .65rem; background: var(--img), var(--grain), linear-gradient(160deg, var(--frame), var(--frame2)); background-size: var(--size), auto, auto, auto; background-attachment: fixed; box-shadow: inset 1px 1px 0 #fff4, inset -1px -1px 0 #0007; }
   #about dl { display: grid; grid-template-columns: max-content 1fr; gap: .2rem .9rem; margin: 0; }
   #about dt { color: var(--dim); }
@@ -165,7 +169,7 @@
 
   <section class="mtg" id="about"><div class="frame">
     <header><h2>You are about to</h2><button class="main" id="go"></button></header>
-    <div class="box"><dl id="aboutList"></dl></div>
+    <div class="box"><p class="warn" id="refused" hidden></p><dl id="aboutList"></dl></div>
   </div></section>
 </div>
 
@@ -352,6 +356,9 @@ $("copy").addEventListener("click", async () => {
 
 function show(phase, log) {
   $("choose").hidden = phase !== "choose";
+  // A choice the launcher refused, next to the button that sent it.
+  $("refused").hidden = !(phase === "choose" && log.length);
+  $("refused").textContent = log.length ? log[log.length - 1] : "";
   $("run").hidden = phase === "choose";
   $("phase").textContent = PHASES[phase] ?? phase;
   $("stop").hidden = !(phase === "starting" || phase === "ready");

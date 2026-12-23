@@ -46,6 +46,7 @@ function Set-Junction([string]$link, [string]$target) {
 # Forge $pin.forge unpacked in $GameDir\forge\<build>, with our cubes and drafts from $PinRoot\res, and
 # $GameDir\forge\current pointing at it. Returns the folder.
 function Install-Forge($pin, [string]$PinRoot, [string]$GameDir) {
+    if (-not $pin.forge) { Stop-Here 'pin.json names no Forge build.' }
     $dir = Join-Path $GameDir "forge\$($pin.forge)"
     if (-not (Test-Path -LiteralPath (Join-Path $dir 'unpacked.txt'))) {
         if ($pin.offline) { Stop-Here "Forge $($pin.forge) is not installed here, and the shared folder '$PinRoot' cannot be reached to install it." }
@@ -125,7 +126,8 @@ function Remove-OldInstalls([string]$GameDir, [string]$kind, [string[]]$keep) {
         # The marker goes first, so a folder that is only partly removed does not count as installed.
         Remove-Item -LiteralPath (Join-Path $d.FullName $marker) -Force
         # rmdir removes a junction inside the folder without touching what it points at.
-        cmd /c rmdir /s /q "$($d.FullName)" 2>&1 | Out-Null
+        # Its messages stay inside cmd. As an error record here, one would end the launcher under 'Stop'.
+        cmd /c "rmdir /s /q `"$($d.FullName)`" >nul 2>&1"
         $removed += $d.Name
     }
     return $removed
