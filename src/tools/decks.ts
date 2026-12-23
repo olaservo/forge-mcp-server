@@ -37,9 +37,8 @@ export function registerDeckTools(tool: RegisterTool, decks: DeckLibrary, search
     async ({ id, dck, ...filters }) =>
       run(async () => {
         if (!id) {
-          const { folders, ...listed } = await decks.list(filters);
           const narrowed = filters.folder !== undefined || filters.query !== undefined || filters.colors !== undefined;
-          return narrowed ? listed : { folders, ...listed };
+          return decks.list({ ...filters, counts: !narrowed });
         }
         const { path: _path, dck: text, ...deck } = decks.read(id);
         return { deck: dck ? { ...deck, dck: text } : deck };

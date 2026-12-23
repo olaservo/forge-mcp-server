@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
@@ -139,9 +139,9 @@ describe("deck text", () => {
 describe("deck library", () => {
   it("lists folders and filters decks by words and colours", async () => {
     const library = new DeckLibrary(forgeHome());
-    const all = await library.list();
+    const all = await library.list({ counts: true });
     expect(all.total).toBe(3);
-    expect(all.folders.find((f) => f.folder === "precons")?.decks).toBe(1);
+    expect(all.folders?.find((f) => f.folder === "precons")?.decks).toBe(1);
     expect(all.decks.map((d) => d.id)).toEqual(["constructed/Izzet Tempo", "commander/Atraxa Vault", "precons/Bolt Precon"]);
     expect(all.decks[0]).toMatchObject({ main: 32, sideboard: 2, colors: "UR" });
     expect((await library.list({ query: "atraxa" })).decks.map((d) => d.id)).toEqual(["commander/Atraxa Vault"]);
@@ -152,11 +152,30 @@ describe("deck library", () => {
 
   it("searches net decks only when asked, by category and file name", async () => {
     const library = new DeckLibrary(forgeHome());
-    expect((await library.list()).folders.find((f) => f.folder === "net")?.decks).toBe(1);
+    expect((await library.list({ counts: true })).folders?.find((f) => f.folder === "net")?.decks).toBe(1);
     expect((await library.list({ query: "burn" })).decks.map((d) => d.folder)).not.toContain("net");
     expect((await library.list({ folder: "net", query: "budget red" })).decks.map((d) => d.id)).toEqual(["net/Budget Magic/Mono Red Burn"]);
     expect((await library.list({ folder: "net", query: "dollars" })).total).toBe(0);
     expect((await library.list({ folder: "net", colors: "R" })).decks[0].name).toBe("Burn for Ten Dollars");
+  });
+
+  it("walks only the folders a list reads, and every folder for the counts", async () => {
+    const dirs = forgeHome();
+    // A file where a folder belongs: walking it fails.
+    writeFileSync(join(dirs.decks, "draft"), "");
+    rmSync(join(dirs.decks, "net"), { recursive: true });
+    writeFileSync(join(dirs.decks, "net"), "");
+    const library = new DeckLibrary(dirs);
+    const precons = await library.list({ folder: "precons" });
+    expect(precons).not.toHaveProperty("folders");
+    expect(precons.decks.map((d) => d.id)).toEqual(["precons/Bolt Precon"]);
+    await expect(library.list({ folder: "draft" })).rejects.toThrow();
+    // Without a folder every folder but `net` is read.
+    await expect(library.list({ query: "bolt" })).rejects.toThrow();
+    rmSync(join(dirs.decks, "draft"));
+    expect((await library.list({ query: "bolt" })).decks.map((d) => d.id)).toEqual(["precons/Bolt Precon"]);
+    expect((await library.list()).total).toBe(3);
+    await expect(library.list({ counts: true })).rejects.toThrow();
   });
 
   it("reads one deck and refuses an id that leaves its folder", () => {
