@@ -9,6 +9,26 @@ permissions:
   contents: read
 
 jobs:
+  # worker/ has its own package and tsconfig. The root typecheck reaches only the file a test imports.
+  worker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: npm ci
+      # wrangler.jsonc is not committed, so the binding types come from the example config.
+      - run: npx wrangler types --config wrangler.example.jsonc
+      - run: npx tsc --noEmit
+
   test:
     strategy:
       fail-fast: false
