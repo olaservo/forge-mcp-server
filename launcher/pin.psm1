@@ -15,8 +15,9 @@ function Get-Sha256([string]$path) {
 # the copy from the last time it could.
 function Read-Pin([string]$PinRoot, [string]$GameDir) {
     $cached = Join-Path $GameDir 'pin.json'
-    if ($PinRoot -and (Test-Path -LiteralPath (Join-Path $PinRoot 'pin.json'))) {
-        $text = [IO.File]::ReadAllText((Join-Path $PinRoot 'pin.json'))
+    # Join-Path stops on a drive letter that is not there, such as a mapped drive that did not come back.
+    if ($PinRoot -and (Test-Path -LiteralPath ([IO.Path]::Combine($PinRoot, 'pin.json')))) {
+        $text = [IO.File]::ReadAllText(([IO.Path]::Combine($PinRoot, 'pin.json')))
         $pin = $text | ConvertFrom-Json
         New-Item -ItemType Directory -Force $GameDir | Out-Null
         [IO.File]::WriteAllText($cached, $text)
@@ -46,12 +47,13 @@ function Set-Junction([string]$link, [string]$target) {
 # Forge $pin.forge unpacked in $GameDir\forge\<build>, with our cubes and drafts from $PinRoot\res, and
 # $GameDir\forge\current pointing at it. Returns the folder.
 function Install-Forge($pin, [string]$PinRoot, [string]$GameDir) {
+    if (-not $pin.forge) { Stop-Here 'pin.json names no Forge build.' }
     $dir = Join-Path $GameDir "forge\$($pin.forge)"
     if (-not (Test-Path -LiteralPath (Join-Path $dir 'unpacked.txt'))) {
         if ($pin.offline) { Stop-Here "Forge $($pin.forge) is not installed here, and the shared folder '$PinRoot' cannot be reached to install it." }
         # What is left of a build that Remove-OldInstalls could not take away whole.
         if (Test-Path -LiteralPath $dir) { cmd /c rmdir /s /q "$dir" | Out-Null }
-        $tar = Join-Path $PinRoot "$($pin.forge)\$($pin.installer.name)"
+        $tar = [IO.Path]::Combine($PinRoot, "$($pin.forge)\$($pin.installer.name)")
         if (-not (Test-Path -LiteralPath $tar)) { Stop-Here "Missing $tar" }
         $download = Join-Path $GameDir 'download'
         New-Item -ItemType Directory -Force $download | Out-Null
@@ -73,7 +75,7 @@ function Install-Forge($pin, [string]$PinRoot, [string]$GameDir) {
             Rename-Item -LiteralPath $partial (Split-Path $dir -Leaf)
         } finally { Remove-Item -LiteralPath $local -Force -ErrorAction SilentlyContinue }
     }
-    $res = if ($PinRoot) { Join-Path $PinRoot 'res' } else { $null }
+    $res = if ($PinRoot) { [IO.Path]::Combine($PinRoot, 'res') } else { $null }
     if ($res -and (Test-Path -LiteralPath $res)) {
         foreach ($d in Get-ChildItem -LiteralPath $res -Directory) {
             New-Item -ItemType Directory -Force (Join-Path $dir "res\$($d.Name)") | Out-Null
@@ -89,16 +91,22 @@ function Install-Forge($pin, [string]$PinRoot, [string]$GameDir) {
 function Install-Server($pin, [string]$GameDir) {
     $dir = Join-Path $GameDir "server\$($pin.server)"
     $pkg = Join-Path $dir 'node_modules\@olaservo\forge-mcp-server'
-    if (-not (Test-Path -LiteralPath (Join-Path $pkg 'package.json'))) {
+    # npm writes the package before its dependencies, so the marker is what says the install finished. An install
+    # from before the marker is used as it is when the shared folder is away, and otherwise run once more.
+    $marker = Join-Path $dir 'installed.txt'
+    $there = Test-Path -LiteralPath (Join-Path $pkg 'package.json')
+    if (-not (Test-Path -LiteralPath $marker) -and -not ($there -and $pin.offline)) {
         if ($pin.offline) { Stop-Here "forge-mcp-server $($pin.server) is not installed here, and the shared folder cannot be reached." }
         if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) { Stop-Here 'Node.js is not installed. Install Node 24 or newer from https://nodejs.org.' }
         $spec = if ($pin.serverPackage) { $pin.serverPackage } else { "@olaservo/forge-mcp-server@$($pin.server)" }
-        Write-Host "Installing forge-mcp-server $($pin.server)."
+        Write-Host $(if ($there) { "Checking the install of forge-mcp-server $($pin.server)." } else { "Installing forge-mcp-server $($pin.server)." })
         New-Item -ItemType Directory -Force $dir | Out-Null
         $ErrorActionPreference = 'Continue'
         & npm.cmd install --prefix $dir --no-audit --no-fund --loglevel error $spec 2>&1 | Out-Host
         $code = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
-        if ($code) { Stop-Here "npm could not install $spec." }
+        if ($code -and -not $there) { Stop-Here "npm could not install $spec." }
+        if ($code) { Write-Host "npm could not check $spec. Using the copy that is here." -ForegroundColor Yellow }
+        else { Set-Content -LiteralPath $marker $pin.server }
     }
     Set-Junction (Join-Path $GameDir 'server\current') $dir
     return $pkg
@@ -125,7 +133,8 @@ function Remove-OldInstalls([string]$GameDir, [string]$kind, [string[]]$keep) {
         # The marker goes first, so a folder that is only partly removed does not count as installed.
         Remove-Item -LiteralPath (Join-Path $d.FullName $marker) -Force
         # rmdir removes a junction inside the folder without touching what it points at.
-        cmd /c rmdir /s /q "$($d.FullName)" 2>&1 | Out-Null
+        # Its messages stay inside cmd. As an error record here, one would end the launcher under 'Stop'.
+        cmd /c "rmdir /s /q `"$($d.FullName)`" >nul 2>&1"
         $removed += $d.Name
     }
     return $removed

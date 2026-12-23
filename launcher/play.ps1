@@ -17,12 +17,20 @@ $copilotSession = Join-Path $env:USERPROFILE '.forge-seat\copilot.json'
 $agentsPath = Join-Path $env:USERPROFILE '.forge-seat\agents.json'
 $PACKS = 'glimpse', '1-2-1', 'pancake'
 $TABLES = 'rochester', 'double-rochester', 'grid', 'winston', 'winchester', 'solomon', 'backdraft', 'glide', 'twisted', 'shared-sealed'
+# The providers of fast-agent 0.10.82, as a model string names them, and google-vertex, which 0.11 adds.
+$PROVIDERS = 'anthropic', 'anthropic-vertex', 'openai', 'responses', 'openresponses', 'codexresponses', 'google', 'google-vertex', 'hf', 'openrouter', 'xai', 'metaai', 'deepseek', 'zai', 'moonshot', 'groq', 'aliyun', 'azure', 'bedrock', 'tensorzero', 'tencent-eval', 'copilot', 'generic'
 $started = New-Object System.Collections.ArrayList
 
 # With the page open, it shows these lines too.
 function Say([string]$text, [string]$color) {
     if ($color) { Write-Host $text -ForegroundColor $color } else { Write-Host $text }
     if ($web) { [void]$web.log.Add($text) }
+}
+
+# The last lines of a log that explains a failure, in the window and on the page.
+function Say-Tail([string[]]$paths, [int]$count) {
+    $lines = @($paths | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-Content -LiteralPath $_ -Tail $count })
+    if ($lines) { Say (($lines | ForEach-Object { [string]$_ }) -join "`n") }
 }
 . (Join-Path $PSScriptRoot 'page.ps1')
 
@@ -61,20 +69,32 @@ function Read-Agents {
     }
     if (-not (Test-Path -LiteralPath $agentsPath)) { return $found }
     try { $file = [IO.File]::ReadAllText($agentsPath) | ConvertFrom-Json } catch { $found.problems += "$agentsPath is not JSON: $($_.Exception.Message)"; return $found }
+    if ($file -isnot [Management.Automation.PSCustomObject]) { $found.problems += 'agents.json has to be one object with agents, copilot and keys in it.'; return $found }
     foreach ($a in @($file.agents)) {
         if (-not $a) { continue }
         $name = ([string]$a.name).Trim(); $model = ([string]$a.model).Trim(); $note = ([string]$a.note).Trim()
         if ($name -notmatch '^[A-Za-z][A-Za-z0-9 ]{0,15}$') { $found.problems += "agents.json: the name '$name' has to be 1 to 16 letters, digits and spaces, and start with a letter."; continue }
-        if ($model -notmatch '^[a-z][a-z0-9-]*\.[^\s"]{1,150}$') { $found.problems += "agents.json: $name needs a model as fast-agent writes it, provider.model, such as anthropic.claude-haiku-5-5."; continue }
+        if ($model -cnotmatch '^[a-z][a-z0-9-]*\.[^\s"]{1,150}$') { $found.problems += "agents.json: $name needs a model as fast-agent writes it, provider.model, such as anthropic.claude-haiku-5-5."; continue }
+        # A model id with a dot in it and no provider in front, such as gpt-6.1-terra, would pass as provider gpt-6.
+        if ($PROVIDERS -cnotcontains ($model -split '\.', 2)[0]) { $found.problems += "agents.json: $name's model starts with '$(($model -split '\.', 2)[0])', which is not a fast-agent provider. The providers are $($PROVIDERS -join ', ')."; continue }
         $entry = New-Object PSObject -Property @{ name = $name; model = $model; note = $(if ($note.Length -gt 120) { $note.Substring(0, 120) } else { $note }) }
         $same = @($found.agents | Where-Object { $_.name -eq $name })
         $found.agents = if ($same.Count) { @($found.agents | ForEach-Object { if ($_.name -eq $name) { $entry } else { $_ } }) } else { @($found.agents) + $entry }
     }
-    if ($file.copilot -and $file.copilot.model) {
+    if ($file.copilot -is [string]) { $found.problems += 'agents.json: copilot has to be an object, such as { "model": "claude-haiku-5-5" }.' }
+    elseif ($file.copilot -and $file.copilot.model) {
         $m = ([string]$file.copilot.model).Trim()
         if ($m -match '^claude-[\w.\-]{1,60}$') { $found.copilotModel = $m } else { $found.problems += "agents.json: the copilot's model is an Anthropic API model id, such as claude-haiku-5-5. It is not '$m'." }
     }
-    $found.keys = $file.keys
+    if ($file.keys -is [Management.Automation.PSCustomObject]) {
+        # What is not a full path to a file is left out and never shown: it may be a key.
+        $found.keys = New-Object PSObject
+        foreach ($k in $file.keys.PSObject.Properties) {
+            $path = if ($k.Value -is [Management.Automation.PSCustomObject]) { if ($k.Value.env -is [string]) { $k.Value.env } elseif ($k.Value.dpapi -is [string]) { $k.Value.dpapi } }
+            if ($path -match '^([A-Za-z]:[\\/]|\\\\)') { $found.keys | Add-Member -NotePropertyName $k.Name -NotePropertyValue $k.Value }
+            else { $found.problems += "agents.json: keys.$($k.Name) has to name a file by its full path, as { `"env`": `"C:\\path\\.env`" } or { `"dpapi`": `"C:\\path\\file.dpapi`" }. A key itself does not belong in this file." }
+        }
+    } elseif ($file.keys) { $found.problems += 'agents.json: keys has to be an object with one entry for each key name.' }
     return $found
 }
 
@@ -91,18 +111,38 @@ function Get-KeyName([string]$model) {
     return ($provider.ToUpper() -replace '-', '_') + '_API_KEY'
 }
 
+# Whether a path is a file. Test-Path throws on a path with characters Windows does not allow.
+function Test-File([string]$path) { try { return [bool](Test-Path -LiteralPath $path -PathType Leaf) } catch { return $false } }
+
 # Where a key comes from: the .env or DPAPI file that agents.json or launcher.json names for it.
 function Get-KeySource($settings, [string]$name) {
-    foreach ($keys in $agentKeys, $settings.keys) { if ($keys -and $keys.$name) { return $keys.$name } }
-    # A launcher before agents.json kept the Anthropic key under this name.
-    if ($name -eq 'ANTHROPIC_API_KEY') { return $settings.anthropicKey }
+    # A launcher before agents.json kept the Anthropic key under anthropicKey.
+    $sources = @($agentKeys, $settings.keys | ForEach-Object { if ($_) { $_.$name } })
+    if ($name -eq 'ANTHROPIC_API_KEY') { $sources += $settings.anthropicKey }
+    foreach ($source in $sources) {
+        # A DPAPI file that is gone is no source, so the launcher asks for the key again.
+        if ($source -and ($source.env -or ($source.dpapi -and (Test-File $source.dpapi)))) { return $source }
+    }
     return $null
 }
 
+# The value of NAME=value in a .env file, with or without "export" and quotes. '' when the file or the name is missing.
 function Read-EnvFile([string]$path, [string]$name) {
-    $line = Get-Content -LiteralPath $path | Where-Object { $_ -match "^$name=" } | Select-Object -First 1
+    if (-not (Test-File $path)) { return '' }
+    $start = "^\s*(export\s+)?$name\s*="
+    $line = Get-Content -LiteralPath $path | Where-Object { $_ -match $start } | Select-Object -First 1
     if (-not $line) { return '' }
-    return ($line -replace "^$name=", '').Trim().Trim('"')
+    $value = ($line -replace $start, '').Trim()
+    if ($value -match '^"(.*)"$' -or $value -match "^'(.*)'$") { return $Matches[1] }
+    return $value
+}
+
+# The key in a DPAPI file, or '' when this Windows user on this PC cannot read it.
+function Read-Dpapi([string]$path) {
+    try {
+        $secure = Get-Content -LiteralPath $path | ConvertTo-SecureString
+        return (New-Object System.Management.Automation.PSCredential('key', $secure)).GetNetworkCredential().Password
+    } catch { return '' }
 }
 
 # A key for a seat or the copilot chat: its environment variable, or its source, or one pasted here once and kept encrypted
@@ -116,18 +156,25 @@ function Get-Key($settings, [string]$name, [string]$who) {
         if (-not $value) { throw "No $name in $($source.env)" }
         return $value
     }
-    if (-not ($source -and $source.dpapi)) {
-        $file = Join-Path $env:USERPROFILE ".forge-seat\$($name.ToLower()).dpapi"
-        if ($web) { [void]$web.log.Add("The launcher window asks for $name.") }
-        $secure = Read-Host "`n$who needs $name. Paste the key here. It is kept encrypted for this Windows user in $file" -AsSecureString
-        $secure | ConvertFrom-SecureString | Set-Content -LiteralPath $file
-        $source = New-Object PSObject -Property @{ dpapi = $file }
-        $keys = if ($settings.keys) { $settings.keys } else { New-Object PSObject }
-        Set-Setting $keys $name $source
-        Set-Setting $settings 'keys' $keys
-        Save-Settings $settings
+    if ($source -and $source.dpapi) {
+        # A file made on another PC or by another Windows user cannot be read here.
+        $value = Read-Dpapi $source.dpapi
+        if ($value) { return $value }
+        Say "$($source.dpapi) cannot be read by this Windows user on this PC." 'Yellow'
+        # The key typed after an earlier such start is in the launcher's own file.
+        $own = if ($settings.keys) { $settings.keys.$name }
+        if ($own -and $own.dpapi -and $own.dpapi -ne $source.dpapi -and (Test-File $own.dpapi)) { $value = Read-Dpapi $own.dpapi; if ($value) { return $value } }
     }
-    $secure = Get-Content -LiteralPath $source.dpapi | ConvertTo-SecureString
+    $file = Join-Path $env:USERPROFILE ".forge-seat\$($name.ToLower()).dpapi"
+    if ($web) { [void]$web.log.Add("The launcher window asks for $name.") }
+    $secure = Read-Host "`n$who needs $name. Paste the key here. It is kept encrypted for this Windows user in $file. Or press Enter to go on without one, for a provider fast-agent is signed in to" -AsSecureString
+    Assert-NotStopped
+    if (-not $secure.Length) { Say "No key typed, so $who starts without $name."; return '' }
+    $secure | ConvertFrom-SecureString | Set-Content -LiteralPath $file
+    $keys = if ($settings.keys) { $settings.keys } else { New-Object PSObject }
+    Set-Setting $keys $name (New-Object PSObject -Property @{ dpapi = $file })
+    Set-Setting $settings 'keys' $keys
+    Save-Settings $settings
     return (New-Object System.Management.Automation.PSCredential('key', $secure)).GetNetworkCredential().Password
 }
 
@@ -135,8 +182,8 @@ function Get-Key($settings, [string]$name, [string]$who) {
 function Test-Key($settings, [string]$name) {
     if (-not $name -or [Environment]::GetEnvironmentVariable($name)) { return $true }
     $source = Get-KeySource $settings $name
-    if ($source -and $source.env) { return [bool]((Test-Path -LiteralPath $source.env) -and (Read-EnvFile $source.env $name)) }
-    return [bool]($source -and $source.dpapi -and (Test-Path -LiteralPath $source.dpapi))
+    if ($source -and $source.env) { return [bool](Read-EnvFile $source.env $name) }
+    return [bool]$source
 }
 
 # What -Agents says about a key, without showing it.
@@ -145,10 +192,10 @@ function Describe-Key($settings, [string]$name) {
     if ([Environment]::GetEnvironmentVariable($name)) { return "$name is set in the environment" }
     $source = Get-KeySource $settings $name
     if ($source -and $source.env) {
-        if ((Test-Path -LiteralPath $source.env) -and (Read-EnvFile $source.env $name)) { return "$name comes from $($source.env)" }
+        if (Read-EnvFile $source.env $name) { return "$name comes from $($source.env)" }
         return "$name is not in $($source.env)"
     }
-    if ($source -and $source.dpapi -and (Test-Path -LiteralPath $source.dpapi)) { return "$name is kept encrypted in $($source.dpapi)" }
+    if ($source) { return "$name is kept encrypted in $($source.dpapi)" }
     return "$name is not set yet. The launcher window asks for it the first time."
 }
 
@@ -159,6 +206,8 @@ function New-Game($last) {
         foreach ($p in $last.PSObject.Properties) { if ($game.PSObject.Properties[$p.Name]) { $game.($p.Name) = $p.Value } }
         if ($last.PSObject.Properties['haiku']) { $game.agentPlays = [bool]$last.haiku }
         if ($game.copilotKind -eq 'haiku') { $game.copilotKind = 'chat' }
+        # A launcher up to 0.7.0-rc.11 could save the cube as an object when the shared folder was away.
+        if ($game.cube -isnot [string]) { $game.cube = if ($game.cube.value -is [string]) { $game.cube.value } else { $ourCubes[0] } }
     }
     if (@($roster | ForEach-Object { $_.name }) -notcontains $game.agent) { $game.agent = $roster[0].name }
     return $game
@@ -321,6 +370,7 @@ function Ask-Game($last, [string]$forge) {
 
 # Starts one seat with fast-agent, on $model. The prompt and arguments go through a JSON file, never the command line.
 function Start-Seat([string]$name, [string]$task, [string[]]$extra, [string]$logs, [string]$stamp, [string]$forge) {
+    Assert-NotStopped
     $dir = Join-Path $GameDir "seats\$name"
     New-Item -ItemType Directory -Force $dir | Out-Null
     $base = Join-Path $logs "$stamp-$($name.ToLower() -replace '\W', '-')"
@@ -347,20 +397,32 @@ function Start-Seat([string]$name, [string]$task, [string[]]$extra, [string]$log
     if (-not $CheckOnly) { $argv += '--start', "$player`n`n$task The forge-player skill is above, so you do not need to load it.", '--export', "$base.jsonl" }
     [IO.File]::WriteAllText((Join-Path $dir 'argv.json'), (ConvertTo-Json -InputObject $argv -Depth 2))
     $uvArgs = "run --no-project --python 3.13 --with fast-agent-mcp==$($pin.fastAgent.version) python $(Quote (Join-Path $PSScriptRoot 'seat.py')) $(Quote (Join-Path $dir 'argv.json'))"
-    $p = Start-Process uv.exe $uvArgs -WorkingDirectory $dir -NoNewWindow -PassThru -RedirectStandardOutput "$base.log" -RedirectStandardError "$base.err.log"
+    # The key is in the environment only while the seat starts, so the host and Forge do not inherit it.
+    if ($keyName -and $seatKey) { Set-Item "env:$keyName" $seatKey }
+    try {
+        $p = Start-Process uv.exe $uvArgs -WorkingDirectory $dir -NoNewWindow -PassThru -RedirectStandardOutput "$base.log" -RedirectStandardError "$base.err.log"
+    } finally { if ($keyName) { Remove-Item "env:$keyName" -ErrorAction SilentlyContinue } }
+    # Without its handle the object has no exit code, and looks the process up again by its id.
+    [void]$p.Handle
     [void]$started.Add($p)
+    Assert-NotStopped
     return $p
 }
 
 # Waits for $proc to end. With the copilot chat it runs in this window meanwhile, and closing it ends the game.
 function Wait-Game($proc) {
     if (-not $chatCopilot) { $proc.WaitForExit(); return }
+    Assert-NotStopped
     $env:FORGE_COPILOT_SESSION = $copilotSession
+    $env:ANTHROPIC_API_KEY = $chatKey
+    $env:FORGE_COPILOT_MODEL = $copilotModel
     $chatArgs = @((Join-Path $pkg 'dist\index.js'), 'copilot-chat')
     if ($variant) { $chatArgs += '--variant', $variant }
     $ErrorActionPreference = 'Continue'
+    # Stop on the page ends this node as well: it is the launcher's only direct node child.
     & node.exe @chatArgs
     $ErrorActionPreference = 'Stop'
+    $env:ANTHROPIC_API_KEY = $null
 }
 
 $exitCode = 0
@@ -379,14 +441,15 @@ try {
     }
     if ($Agent -and @($roster | ForEach-Object { $_.name }) -notcontains $Agent) { throw "No agent named $Agent. The launcher offers: $(@($roster | ForEach-Object { $_.name }) -join ', ')." }
     $pin = Read-Pin $PinRoot $GameDir
-    if ($pin.offline) { Say "The shared folder '$PinRoot' cannot be reached. Using the pin saved here, Forge $($pin.forge)." 'Yellow' }
+    if ($pin.offline -and $PinRoot) { Say "The shared folder '$PinRoot' cannot be reached. Using the pin saved here, Forge $($pin.forge)." 'Yellow' }
+    if ($pin.offline -and -not $PinRoot) { Say "This PC does not know where the shared folder is, so it uses the pin saved here, Forge $($pin.forge). Start `"Forge game.cmd`" in the shared folder once to follow it again." 'Yellow' }
     if ($pin.server -ne $package.version) { Say "pin.json names forge-mcp-server $($pin.server), and this launcher is $($package.version). The game uses $($package.version)." 'Yellow' }
     $bridgeJar = Join-Path $pkg "bridge\forge-agent-bridge-$($package.forgeAgentBridge.version)-forge-$($package.forgeAgentBridge.forge).jar"
     if (-not (Test-Path -LiteralPath $bridgeJar)) { throw "Missing the bridge jar $bridgeJar" }
     if ((Get-Sha256 $bridgeJar) -ne $package.forgeAgentBridge.sha256) { throw "$bridgeJar does not match the sha256 in package.json." }
 
     $java = (Get-Command java.exe -ErrorAction SilentlyContinue).Source
-    if (-not $java) { $java = @(Get-ChildItem 'C:\Program Files\Eclipse Adoptium\*\bin\java.exe' -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | ForEach-Object FullName)[0] }
+    if (-not $java) { $java = @(Get-ChildItem 'C:\Program Files\Eclipse Adoptium\*\bin\java.exe' -ErrorAction SilentlyContinue | Sort-Object { $_.VersionInfo.ProductMajorPart } -Descending | ForEach-Object FullName)[0] }
     if (-not $java) { throw 'Java is not installed. Forge needs Java 17 or newer.' }
     if ((Get-Item $java).VersionInfo.ProductMajorPart -lt 17) { throw "Java here is older than 17 ($java). Forge needs 17 or newer." }
 
@@ -400,7 +463,7 @@ try {
             $from = Join-Path $PSScriptRoot $f; $to = Join-Path $GameDir $f
             if (-not (Test-Path -LiteralPath $to) -or (Get-Sha256 $from) -ne (Get-Sha256 $to)) { Copy-Item -LiteralPath $from $to -Force }
         }
-        if ($PinRoot) { [IO.File]::WriteAllText((Join-Path $GameDir 'pin-root.txt'), $PinRoot) }
+        if ($PinRoot -and $PinRoot.TrimEnd('\') -ne $GameDir.TrimEnd('\')) { [IO.File]::WriteAllText((Join-Path $GameDir 'pin-root.txt'), $PinRoot) }
         $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Forge game.lnk'
         if (-not (Test-Path -LiteralPath $lnk)) {
             $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
@@ -416,16 +479,16 @@ try {
 
     if (-not $pin.offline) {
         # Each Forge build is about 470 MB. The pinned one and the one before it stay.
-        $gone = @(Remove-OldInstalls $GameDir 'forge' @($pin.forge)) + @(Remove-OldInstalls $GameDir 'server' @($pin.server, $package.version, (Split-Path (Split-Path (Split-Path $pkg)) -Leaf)))
+        $gone = @(Remove-OldInstalls $GameDir 'forge' @($pin.forge)) + @(Remove-OldInstalls $GameDir 'server' @($pin.server, $package.version, (Split-Path (Split-Path (Split-Path (Split-Path $pkg))) -Leaf)))
         if ($gone.Count) { Say "Removed from this PC, since the pin has moved on: $($gone -join ', ')." }
     }
 
     $ourCubes = @()
     $saved = Join-Path $GameDir 'our-cubes.txt'
-    if ($PinRoot -and (Test-Path -LiteralPath (Join-Path $PinRoot 'res\draft'))) {
-        $ourCubes = @(Get-ChildItem -LiteralPath (Join-Path $PinRoot 'res\draft') -Filter *.draft | ForEach-Object { $_.BaseName } | Sort-Object)
+    if ($PinRoot -and (Test-Path -LiteralPath ([IO.Path]::Combine($PinRoot, 'res\draft')))) {
+        $ourCubes = @(Get-ChildItem -LiteralPath ([IO.Path]::Combine($PinRoot, 'res\draft')) -Filter *.draft | ForEach-Object { $_.BaseName } | Sort-Object)
         [IO.File]::WriteAllLines($saved, [string[]]$ourCubes)
-    } elseif (Test-Path -LiteralPath $saved) { $ourCubes = @(Get-Content -LiteralPath $saved) }
+    } elseif (Test-Path -LiteralPath $saved) { $ourCubes = @([IO.File]::ReadAllLines($saved) | Where-Object { $_ }) }
     # With no cubes in the shared folder, the first one Forge ships with.
     if (-not $ourCubes.Count) { $ourCubes = @(Get-ChildItem -LiteralPath (Join-Path $forge 'res\draft') -Filter *.draft | ForEach-Object { $_.BaseName } | Sort-Object | Select-Object -First 1) }
     if (-not $ourCubes.Count) { throw "No cubes in $forge\res\draft" }
@@ -484,20 +547,23 @@ try {
         $env:PYTHONUTF8 = '1'
         $model = @($roster | Where-Object { $_.name -eq $seatName })[0].model
         $keyName = Get-KeyName $model
-        if ($keyName) { Set-Item "env:$keyName" $(if ($CheckOnly) { 'not-used-in-a-check' } else { Get-Key $settings $keyName $seatName }) }
+        $seatKey = if (-not $keyName) { '' } elseif ($CheckOnly) { 'not-used-in-a-check' } else { Get-Key $settings $keyName $seatName }
+        Assert-NotStopped
         Say "$seatName plays on $model, with fast-agent $($pin.fastAgent.version)."
     }
     if ($chatCopilot) {
-        $env:ANTHROPIC_API_KEY = if ($CheckOnly) { 'not-used-in-a-check' } else { Get-Key $settings 'ANTHROPIC_API_KEY' 'The copilot' }
-        $env:FORGE_COPILOT_MODEL = $copilotModel
+        $chatKey = if ($CheckOnly) { 'not-used-in-a-check' } else { Get-Key $settings 'ANTHROPIC_API_KEY' 'The copilot' }
+        if (-not $chatKey) { throw 'The copilot in this window needs ANTHROPIC_API_KEY.' }
+        Assert-NotStopped
     }
     $variant = if ($PACKS -contains $game.format -or $TABLES -contains $game.format) { $game.format } else { '' }
     $rules = ''
     if ($variant) {
         $module = 'file:///' + ((Join-Path $pkg 'dist\draft-rules.js') -replace '\\', '/' -replace ' ', '%20')
         $ErrorActionPreference = 'Continue'
-        $rules = (& node.exe -e "import('$module').then(m => console.log(m.draftRules(process.argv[1])))" $variant 2>$null | Out-String).Trim()
+        $rules = (& node.exe -e 'import(process.argv[1]).then(m => console.log(m.draftRules(process.argv[2])))' $module $variant 2>$null | Out-String).Trim()
         $ErrorActionPreference = 'Stop'
+        if (-not $rules) { Say "The rules of $variant could not be read from this package, so the lobby and the agent are not told them." 'Yellow' }
     }
 
     if ($game.mode -eq 'join') {
@@ -505,6 +571,7 @@ try {
         Say "`nLooking for the host at ${address}, port $gamePort..."
         $found = $false
         for ($i = 0; $i -lt 60 -and -not $found; $i++) {
+            Assert-NotStopped
             $c = New-Object Net.Sockets.TcpClient
             try { $found = $c.ConnectAsync($address, $gamePort).Wait(2000) -and $c.Connected } catch { } finally { $c.Dispose() }
             if (-not $found) { if ($i -eq 0) { Say 'Nothing answers yet. Start the host there. This keeps looking for a few minutes.' }; Start-Sleep 2 }
@@ -512,7 +579,7 @@ try {
         if (-not $found) { throw "No answer from $address, port $gamePort. Is the host window at READY, and does its firewall allow Java?" }
         $task = "Join the Forge lobby at ${address}:$gamePort as $seatName and ready up. The host runs a draft there. The other player is a person, who may join after you and may take a while on a pick or a turn, so end your turn and wait for the next event. Draft, build your deck from the pool, ready again, and play the match to its end. Do not concede."
         $seat = Start-Seat $seatName $task @('--stop-on', 'kind=game_over', '--max-turns', '600', '--finish', 'The match is over. Say good game in chat, then leave the lobby with forge_disconnect.') $logs $stamp $forge
-        Set-PagePhase 'ready'
+        Set-PagePhase 'sent'
         Say "`n$seatName is taking its seat. Leave this window open until the match is over. Close it to take $seatName out.`nLogs: $logs\$stamp-$seatLog.*"
         $seat.WaitForExit()
         Say "`n$seatName has left."
@@ -542,13 +609,15 @@ try {
     $hostArgs += '--exit-with-parent'
     $hostLog = Join-Path $logs "$stamp-host.log"
     $server = Start-Process $java (($hostArgs | ForEach-Object { Quote $_ }) -join ' ') -WorkingDirectory $forge -NoNewWindow -PassThru -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err"
+    [void]$server.Handle
     [void]$started.Add($server)
     Say "`nStarting the host. Loading cards takes about 40 seconds. If Windows asks about Java, allow it on private networks."
     $waited = 0
     while (-not (Select-String -LiteralPath $hostLog -Pattern '^MATCH_HOST_READY' -Quiet)) {
-        if ($server.HasExited) { Get-Content "$hostLog.err", $hostLog -Tail 8; throw "The host stopped. Its log: $hostLog" }
+        Assert-NotStopped
+        if ($server.HasExited) { Say-Tail "$hostLog.err", $hostLog 8; throw "The host stopped. Its log: $hostLog" }
         # A bridge up to 0.1.12-rc.4 stays up with no ready line when the Forge build lacks something it calls.
-        if (++$waited -gt 300) { Get-Content "$hostLog.err", $hostLog -Tail 8; throw "The host is not ready after five minutes. Its log: $hostLog" }
+        if (++$waited -gt 300) { Say-Tail "$hostLog.err", $hostLog 8; throw "The host is not ready after five minutes. Its log: $hostLog" }
         Start-Sleep 1
     }
     $lan = @(Get-LanAddresses)
@@ -577,6 +646,7 @@ try {
         $ready = Select-String -LiteralPath $hostLog -Pattern '^MATCH_HOST_READY.* table=(\d+)' | Select-Object -First 1
         if ($ready) { Say "On a phone, open http://$(if ($lan.Count) { $lan[0] } else { '127.0.0.1' }):$($ready.Matches[0].Groups[1].Value)/ in the browser and type the code there." }
     }
+    Assert-NotStopped
     if ($game.openForge -and -not $CheckOnly) { Start-Process (Join-Path $forge 'forge.exe') -WorkingDirectory $forge }
 
     if ($game.format -eq 'pod') {
@@ -612,7 +682,7 @@ try {
         if ($CheckOnly) { $seat.WaitForExit() } else { Wait-Game $seat }
         if ($CheckOnly) {
             $out = Get-Content -LiteralPath (Join-Path $logs "$stamp-$seatLog.log") -Raw -ErrorAction SilentlyContinue
-            if ($seat.ExitCode) { Get-Content (Join-Path $logs "$stamp-$seatLog.err.log") -Tail 15; throw "The seat check for $seatName failed with exit code $($seat.ExitCode)." }
+            if ($seat.ExitCode) { Say-Tail (Join-Path $logs "$stamp-$seatLog.err.log") 15; throw "The seat check for $seatName failed with exit code $($seat.ExitCode)." }
             # The copilot chat reads the watched seat's view. /view asks no model.
             $env:FORGE_COPILOT_SESSION = $copilotSession
             $ErrorActionPreference = 'Continue'
@@ -632,6 +702,8 @@ try {
 } finally {
     Set-PagePhase $(if ($exitCode -and -not ($web -and $web.stopped)) { 'failed' } elseif ($moved) { 'moved' } else { 'ended' })
     Stop-Page
+    # taskkill writes to stderr for a process that has just ended, which would end this block under 'Stop'.
+    $ErrorActionPreference = 'Continue'
     $env:ANTHROPIC_API_KEY = $null
     if ($keyName) { Remove-Item "env:$keyName" -ErrorAction SilentlyContinue }
     $env:FORGE_COPILOT_SESSION = $null

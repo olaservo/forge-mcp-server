@@ -6,7 +6,7 @@ A Windows launcher in `launcher/` that hosts a Forge draft on a PC, or sends an 
 
 ## The pin
 
-`pin.json` names the Forge build with the sha256 of its installer and Android app, the forge-mcp-server version and the bridge jar it bundles, and the fast-agent version and the commit of its `examples/mcp/events/event_loop.py`, which a Haiku seat runs. Next to it are a folder per Forge build with the files from its GitHub release, `res/` with cubes and drafts to copy into Forge, and the launcher's `Forge game.cmd`, `bootstrap.ps1` and `pin.psm1`.
+`pin.json` names the Forge build with the sha256 of its installer and Android app, the forge-mcp-server version and the bridge jar it bundles, and the fast-agent version and the commit of its `examples/mcp/events/event_loop.py`, which a seat runs. Next to it are a folder per Forge build with the files from its GitHub release, `res/` with cubes and drafts to copy into Forge, and the launcher's `Forge game.cmd`, `bootstrap.ps1` and `pin.psm1`.
 
 `move.ps1` changes the pin:
 

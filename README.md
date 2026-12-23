@@ -32,7 +32,7 @@ Claude Code 2.1.332 on Windows starts `npx` as it is. An older version may need 
 
 ### Prerelease
 
-`@olaservo/forge-mcp-server@next` is the newest prerelease, 0.7.0-rc.11. Since 0.6.2 it has events run by the host (booster drafts, sealed, two-player drafts, tables for the matches after), a read-only copilot for a person's seat, and the Windows [launcher](docs/launcher.md). Its [releases](https://github.com/olaservo/forge-mcp-server/releases) say what each one added and what was run. It bundles bridge 0.1.12-rc.5 for Forge 2.0.17, which is a daily snapshot so far, and was built against 2.0.17-SNAPSHOT-12.22. Set `FORGE_HOME` to a folder with that version, and have every player run it. For Forge 2.0.16, set `FORGE_BRIDGE_JAR` to the 2.0.16 jar of the [bridge's prerelease](https://github.com/olaservo/forge-agent-bridge/releases/tag/v0.1.12-rc.4).
+`@olaservo/forge-mcp-server@next` is the newest prerelease, 0.7.0-rc.12. Since 0.6.2 it has events run by the host (booster drafts, sealed, two-player drafts, tables for the matches after), a read-only copilot for a person's seat, and the Windows [launcher](docs/launcher.md). Its [releases](https://github.com/olaservo/forge-mcp-server/releases) say what each one added and what was run. It bundles bridge 0.1.12-rc.5 for Forge 2.0.17, which is a daily snapshot so far, and was built against 2.0.17-SNAPSHOT-12.22. Set `FORGE_HOME` to a folder with that version, and have every player run it. For Forge 2.0.16, set `FORGE_BRIDGE_JAR` to the 2.0.16 jar of the [bridge's prerelease](https://github.com/olaservo/forge-agent-bridge/releases/tag/v0.1.12-rc.4).
 
 ## Hosting
 
@@ -51,7 +51,7 @@ Claude Code 2.1.332 on Windows starts `npx` as it is. An older version may need 
 - [fast-agent](docs/fast-agent.md): a seat on fast-agent, which takes the events by push and needs a config file.
 - [ChatGPT](docs/chatgpt.md): connecting ChatGPT, which takes events by webhook and signs in with OAuth.
 - [Tested clients](docs/tested-clients.md): the MCP clients that have taken Forge's events, by build and delivery mode, with the result.
-- [Launcher](docs/launcher.md), an example: how we host a draft or send a Haiku seat from a Windows PC, with every PC on the Forge build one pin file names.
+- [Launcher](docs/launcher.md), an example: how we host a draft or send an agent's seat from a Windows PC, with every PC on the Forge build one pin file names.
 - [Sign-in proxy](docs/sign-in-proxy.md): the Cloudflare Worker in `worker/` that puts the server behind Google sign-in.
 - [Developing](docs/developing.md): running from a clone, the tests and what has been run.
 
