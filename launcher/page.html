@@ -5,107 +5,165 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Forge Bridge Launcher</title>
 <style>
-  /* The colours of Forge's default skin: its theme, zebra, hover and active colours, and the yellow of the active phase. */
-  :root { color-scheme: dark; --bg: #1a1a1a; --panel: #213d49; --line: #4e626a; --hover: #4e626a; --active: #437991; --text: #fff; --dim: #b9c6cc; --gold: #ffdd4a; }
+  /* After the 1993 card: a black border, a coloured frame with a bevel, the name set on the frame, and a parchment text box.
+     All of it is CSS. No image, font or symbol of the game or of Forge is used. */
+  :root {
+    color-scheme: dark;
+    --ink: #1d1712; --dim: #5d4e3d; --gold: #d8b24a; --glow: #ffe08a;
+    --serif: "Goudy Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+  }
   * { box-sizing: border-box; }
-  body { font: 16px/1.45 system-ui, sans-serif; max-width: 48rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; color: var(--text); background: var(--bg) linear-gradient(#1f2b31, #1a1a1a 24rem) no-repeat; }
-  h1 { font-size: 1.7rem; margin: 0; letter-spacing: .02em; }
-  h2 { font-size: 1.05rem; margin: 0 0 .6rem; color: var(--gold); font-weight: 600; }
-  section { border: 1px solid var(--line); border-radius: 6px; padding: .9rem 1rem; margin: 1rem 0; background: color-mix(in srgb, var(--panel) 55%, transparent); }
-  /* Forge's buttons are long and rounded, lighter at the top. */
-  button { font: inherit; padding: .5rem 1.3rem; border-radius: 999px; border: 1px solid #8fa3ab; background: linear-gradient(#5d7884, #34505c); color: var(--text); cursor: pointer; text-shadow: 0 1px 1px #0008; }
-  button:hover:enabled, button:focus-visible { background: linear-gradient(#6f8d9a, var(--active)); border-color: #fff; }
-  button.main { font-weight: 600; padding: .6rem 1.8rem; background: linear-gradient(#5a9ab6, var(--active)); }
+  body { margin: 0; padding: 1.6rem 1rem 3rem; font: 16px/1.45 var(--serif); color: #efe6d2;
+    background: #120d0a radial-gradient(ellipse 70rem 40rem at 50% -8rem, #4a3423, #1d140e 60%, #120d0a) no-repeat fixed; }
+  main { max-width: 46rem; margin: 0 auto; }
+  h1 { margin: 0; font-size: 2rem; font-weight: 700; font-variant: small-caps; letter-spacing: .05em; color: var(--gold); text-shadow: 0 2px 0 #000, 0 0 1.2rem #d8b24a55; }
+  #versions { margin: .1rem 0 1.2rem; font-style: italic; color: #b9a98c; }
+
+  /* One card. --frame is its colour, --box its text box. */
+  .mtg { --frame: #8a6a48; --frame2: #5f472f; --box: #e8dcc0; margin: 1.1rem 0; padding: .55rem; border-radius: 1rem; background: #0b0a09; box-shadow: 0 .5rem 1.4rem #000b; }
+  .mtg > .frame { border-radius: .5rem; padding: .55rem .65rem .7rem;
+    background:
+      repeating-linear-gradient(115deg, #fff1 0 2px, #0000 2px 7px),
+      repeating-linear-gradient(25deg, #0001 0 3px, #0000 3px 9px),
+      linear-gradient(160deg, var(--frame), var(--frame2));
+    box-shadow: inset 2px 2px 0 #fff4, inset -2px -2px 0 #0007; }
+  .mtg header { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: 0 .15rem .45rem; }
+  .mtg h2 { margin: 0; font-size: 1.25rem; font-weight: 700; color: #fff; letter-spacing: .01em; text-shadow: 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000, 0 2px 3px #000; }
+  /* The step's number, where a card has its cost. */
+  .cost { flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; display: grid; place-items: center; font: 700 1rem/1 var(--serif); color: #111;
+    background: radial-gradient(circle at 35% 30%, #f3efe6, #b9b2a4 70%); box-shadow: 1px 2px 0 #000, inset 0 0 0 1px #0005; }
+  .box { border-radius: .25rem; padding: .7rem .8rem; color: var(--ink); background: var(--box) linear-gradient(#fff5, #0000 3rem);
+    box-shadow: inset 2px 2px 0 #0008, inset -2px -2px 0 #fff6, 0 0 0 2px #0006; }
+  .artifact { --frame: #8a6a48; --frame2: #5c4530; --box: #e6d9bd; }
+  .black { --frame: #4b4642; --frame2: #26221f; --box: #d9d1c4; }
+  .blue { --frame: #3f7fb0; --frame2: #214d73; --box: #dfe8ea; }
+  .green { --frame: #4f8a55; --frame2: #2b5733; --box: #dfe6d2; }
+  .white { --frame: #ece6d4; --frame2: #c3baa2; --box: #f4efe1; }
+  .red { --frame: #bf5238; --frame2: #7c2c1c; --box: #ecd9c8; }
+  .gold { --frame: #d8b24a; --frame2: #8f6c1d; --box: #efe2b9; }
+
+  label { display: block; margin: .25rem 0; }
+  .note, .summary { color: var(--dim); font-size: .92rem; }
+  .summary { margin-left: .45rem; font-style: italic; }
+  /* The line between a card's art and its text. */
+  .group { margin: .8rem 0 .25rem; padding-bottom: .1rem; font-weight: 700; font-variant: small-caps; letter-spacing: .03em; border-bottom: 1px solid #0003; }
+  .group:first-child { margin-top: 0; }
+  #formats label { padding: .12rem .35rem; border-radius: .2rem; cursor: pointer; }
+  #formats label:hover { background: #0001; }
+  #formats label:has(input:checked) { background: color-mix(in srgb, var(--frame) 32%, transparent); box-shadow: inset 0 0 0 1px #0004; font-weight: 700; }
+  #formats label:has(input:checked) .summary { color: var(--ink); font-weight: 400; }
+  .row { margin: .6rem 0 0; }
+  .warn { color: #8f1d12; }
+  input[type=text], input[type=number], select { font: inherit; padding: .25rem .4rem; color: var(--ink); background: #fffaf0; border: 1px solid #5d4e3d; border-radius: .2rem; box-shadow: inset 1px 1px 2px #0003; }
+  input[type=radio], input[type=checkbox] { accent-color: #5c4530; }
+
+  /* Who plays: four small cards in a hand. */
+  .hand { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .7rem; }
+  .pick { position: relative; margin: 0; padding: .35rem; border-radius: .7rem; background: #0b0a09; cursor: pointer; opacity: .8; transition: transform .12s, opacity .12s, box-shadow .12s; }
+  .pick input { position: absolute; opacity: 0; }
+  .pick .frame { display: block; height: 100%; border-radius: .35rem; padding: .4rem .45rem .5rem;
+    background: repeating-linear-gradient(115deg, #fff1 0 2px, #0000 2px 7px), linear-gradient(160deg, var(--frame), var(--frame2));
+    box-shadow: inset 2px 2px 0 #fff4, inset -2px -2px 0 #0007; }
+  .pick b { display: block; min-height: 2.5em; line-height: 1.2; padding: 0 .1rem .35rem; color: #fff; text-shadow: 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000; }
+  /* White text is lost on the white frame. */
+  .white h2, .pick.white b { color: var(--ink); text-shadow: 0 1px 0 #fff9; }
+  .pick .box { display: block; min-height: 5.2rem; padding: .45rem .5rem; font-size: .92rem; line-height: 1.3; }
+  .pick:hover { opacity: 1; transform: translateY(-2px); }
+  .pick:has(input:checked) { opacity: 1; transform: translateY(-5px); box-shadow: 0 0 0 3px var(--glow), 0 0 1.4rem #ffd76a99, 0 .6rem 1rem #000a; }
+  .pick:has(input:focus-visible) { outline: 3px solid #fff; outline-offset: 3px; }
+
+  /* Buttons: a carved plate. */
+  button { font: 700 1rem/1.1 var(--serif); font-variant: small-caps; letter-spacing: .04em; padding: .55rem 1.1rem; color: #fff8e6; cursor: pointer;
+    border: 2px solid #0b0a09; border-radius: .35rem; background: linear-gradient(#7a5f44, #4a3626); text-shadow: 0 1px 1px #000;
+    box-shadow: inset 1px 1px 0 #fff5, inset -1px -1px 0 #0008, 0 2px 0 #0008; }
+  button:hover:enabled, button:focus-visible { background: linear-gradient(#93744f, #5c4530); outline: none; box-shadow: inset 1px 1px 0 #fff5, inset -1px -1px 0 #0008, 0 0 0 2px var(--glow); }
+  button:active:enabled { transform: translateY(1px); }
   button:disabled { opacity: .5; cursor: default; }
-  input[type=text], input[type=number], select { font: inherit; padding: .3rem .4rem; color: var(--text); background: #12242c; border: 1px solid var(--line); border-radius: 4px; }
-  input[type=radio], input[type=checkbox] { accent-color: var(--active); }
-  label { display: block; margin: .2rem 0; }
-  #formats label { padding: .1rem .3rem; border-radius: 4px; }
-  #formats label:hover { background: var(--hover); }
-  #formats label:has(input:checked) { background: var(--active); }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .6rem; }
-  .card { border: 2px solid var(--line); border-radius: 6px; padding: .6rem .7rem; margin: 0; cursor: pointer; background: #12242c; }
-  .card:hover { background: var(--hover); }
-  .card:has(input:checked) { border-color: var(--gold); background: var(--active); }
-  .card input { position: absolute; opacity: 0; }
-  .card:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }
-  .card b { display: block; }
-  .card span, .summary, .note, .group { color: var(--dim); font-size: .9rem; }
-  .card:has(input:checked) span, #formats label:has(input:checked) .summary { color: var(--text); }
-  .group { margin: .7rem 0 .2rem; font-weight: 600; }
-  .summary { margin-left: .4rem; }
-  .row { margin: .6rem 0; }
-  .warn { color: var(--gold); }
+  button.main { font-size: 1.15rem; padding: .6rem 1.4rem; color: #1d1712; text-shadow: 0 1px 0 #fff6; background: linear-gradient(#f3dc8c, #c9a13a); }
+  button.main:hover:enabled, button.main:focus-visible { background: linear-gradient(#fff0b0, #d8b24a); }
+
   /* Stays in view while the answers above change. */
-  #about { border: 2px solid var(--gold); position: sticky; bottom: .5rem; background: var(--panel); box-shadow: 0 0 1rem #000a; }
-  #about dl { display: grid; grid-template-columns: max-content 1fr; gap: .3rem .9rem; margin: 0 0 .8rem; }
-  #about dt { color: var(--dim); }
-  #about dd { margin: 0; font-weight: 600; }
-  pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: .5rem 0 0; font: 14px/1.4 ui-monospace, Consolas, monospace; }
+  #about { position: sticky; bottom: .5rem; box-shadow: 0 0 0 1px #000, 0 -.4rem 1.6rem #000d; }
+  #about dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem .9rem; margin: 0; }
+  #about dt { color: var(--dim); font-variant: small-caps; letter-spacing: .03em; }
+  #about dd { margin: 0; font-weight: 700; }
+  #about header { padding-bottom: .4rem; }
+  .stop { margin: .2rem 0 0; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: 14px/1.45 ui-monospace, Consolas, monospace; color: var(--ink); }
   [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { .pick, button { transition: none; transform: none !important; } }
 </style>
 </head>
 <body>
+<main>
 <h1>Forge Bridge Launcher</h1>
-<p class="note" id="versions"></p>
+<p id="versions"></p>
 
 <div id="choose" hidden>
-  <section>
-    <h2>1. Every player on the same Forge build</h2>
-    <p id="build"></p>
-    <p class="row" id="moveRow" hidden><button id="move">Move every PC to today's build</button> <span class="note">The launcher window shows the move and may ask a question there.</span></p>
-  </section>
-
-  <section>
-    <h2>2. Who plays?</h2>
-    <div class="cards">
-      <label class="card"><input type="radio" name="who" value="haiku"><b>You against Haiku</b><span>One person and one Haiku agent.</span></label>
-      <label class="card"><input type="radio" name="who" value="people"><b>Two people</b><span>You and another person. No agents.</span></label>
-      <label class="card"><input type="radio" name="who" value="six"><b>Two people and six Haiku agents</b><span>A booster draft in a pod of 8, then matches of two at tables.</span></label>
-      <label class="card"><input type="radio" name="who" value="away"><b>Haiku plays on another PC</b><span>Sends one Haiku agent to a game someone hosts elsewhere.</span></label>
+  <section class="mtg artifact"><div class="frame">
+    <header><h2>Every player on the same Forge build</h2><span class="cost">1</span></header>
+    <div class="box">
+      <div id="build"></div>
+      <p class="row" id="moveRow" hidden><button id="move">Move every PC to today's build</button> <span class="note">The launcher window shows the move and may ask a question there.</span></p>
     </div>
-  </section>
+  </div></section>
 
-  <section id="formatStep">
-    <h2>3. What to draft?</h2>
-    <div id="formats"></div>
-  </section>
+  <section class="mtg black"><div class="frame">
+    <header><h2>Who plays?</h2><span class="cost">2</span></header>
+    <div class="hand">
+      <label class="pick blue"><input type="radio" name="who" value="haiku"><span class="frame"><b>You against Haiku</b><span class="box">One person and one Haiku agent.</span></span></label>
+      <label class="pick white"><input type="radio" name="who" value="people"><span class="frame"><b>Two people</b><span class="box">You and another person. No agents.</span></span></label>
+      <label class="pick green"><input type="radio" name="who" value="six"><span class="frame"><b>Two people and six Haiku agents</b><span class="box">A booster draft in a pod of 8, then matches of two at tables.</span></span></label>
+      <label class="pick red"><input type="radio" name="who" value="away"><span class="frame"><b>Haiku plays on another PC</b><span class="box">Sends one Haiku agent to a game someone hosts elsewhere.</span></span></label>
+    </div>
+  </div></section>
 
-  <section id="cubeStep">
-    <h2><span class="n"></span>Which cube?</h2>
-    <label><select id="cube"></select></label>
-    <label class="note">or the name of another cube in Forge <input type="text" id="otherCube" size="28"></label>
-  </section>
+  <section class="mtg blue" id="formatStep"><div class="frame">
+    <header><h2>What to draft?</h2><span class="cost">3</span></header>
+    <div class="box" id="formats"></div>
+  </div></section>
 
-  <section id="extraStep">
-    <h2><span class="n"></span>On this PC</h2>
-    <label><input type="checkbox" id="openForge"> Open Forge here, for a person who plays on this PC</label>
-    <label>A copilot for the player named <input type="text" id="copilot" size="16" maxlength="40" placeholder="nobody"></label>
-    <label id="kindRow">The copilot is <select id="copilotKind"><option value="codex">Codex on this PC</option><option value="haiku">Haiku in the launcher window, paid per question</option></select></label>
-  </section>
+  <section class="mtg green" id="cubeStep"><div class="frame">
+    <header><h2>Which cube?</h2><span class="cost n"></span></header>
+    <div class="box">
+      <label><select id="cube"></select></label>
+      <label class="note">or the name of another cube in Forge <input type="text" id="otherCube" size="28"></label>
+    </div>
+  </div></section>
 
-  <section id="awayStep">
-    <h2>3. Where is the game?</h2>
-    <label>Address of the host <input type="text" id="address" size="20"></label>
-    <label>Port <input type="number" id="port" min="1" max="65535"></label>
-  </section>
+  <section class="mtg white" id="extraStep"><div class="frame">
+    <header><h2>On this PC</h2><span class="cost n"></span></header>
+    <div class="box">
+      <label><input type="checkbox" id="openForge"> Open Forge here, for a person who plays on this PC</label>
+      <label>A copilot for the player named <input type="text" id="copilot" size="16" maxlength="40" placeholder="nobody"></label>
+      <label id="kindRow">The copilot is <select id="copilotKind"><option value="codex">Codex on this PC</option><option value="haiku">Haiku in the launcher window, paid per question</option></select></label>
+    </div>
+  </div></section>
 
-  <section id="about">
-    <h2>You are about to</h2>
-    <dl id="aboutList"></dl>
-    <button class="main" id="go"></button>
-  </section>
+  <section class="mtg red" id="awayStep"><div class="frame">
+    <header><h2>Where is the game?</h2><span class="cost">3</span></header>
+    <div class="box">
+      <label>Address of the host <input type="text" id="address" size="20"></label>
+      <label>Port <input type="number" id="port" min="1" max="65535"></label>
+    </div>
+  </div></section>
+
+  <section class="mtg gold" id="about"><div class="frame">
+    <header><h2>You are about to</h2><button class="main" id="go"></button></header>
+    <div class="box"><dl id="aboutList"></dl></div>
+  </div></section>
 </div>
 
-<section id="run" hidden>
-  <h2 id="phase"></h2>
-  <p class="row"><button id="stop">Stop</button></p>
-</section>
+<section class="mtg gold" id="run" hidden><div class="frame">
+  <header><h2 id="phase"></h2></header>
+  <p class="stop"><button id="stop">Stop</button></p>
+</div></section>
 
-<section id="logBox" hidden>
-  <h2>From the launcher window</h2>
-  <pre id="log"></pre>
-</section>
+<section class="mtg artifact" id="logBox" hidden><div class="frame">
+  <header><h2>From the launcher window</h2></header>
+  <div class="box"><pre id="log"></pre></div>
+</div></section>
+</main>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -188,7 +246,7 @@ function update() {
   $("awayStep").hidden = !away;
   $("kindRow").hidden = !$("copilot").value.trim();
   let n = w === "six" ? 3 : 4;
-  for (const s of document.querySelectorAll("#cubeStep .n, #extraStep .n")) s.textContent = `${n++}. `;
+  for (const s of document.querySelectorAll("#cubeStep .n, #extraStep .n")) s.textContent = `${n++}`;
 
   const c = choice();
   const rows = [];
