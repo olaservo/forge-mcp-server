@@ -23,7 +23,7 @@ const WUBRG = "WUBRG";
 const COLOR_WORDS: Record<string, string> = { white: "W", blue: "U", black: "B", red: "R", green: "G" };
 
 /** Lookup key: case, accents and apostrophe style do not matter, as in Forge's own card lookup. */
-export function cardKey(name: string): string {
+function cardKey(name: string): string {
   return name
     .normalize("NFD")
     .replace(/\p{M}/gu, "")

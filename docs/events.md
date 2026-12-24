@@ -8,7 +8,7 @@ A watcher long-polls the bridge and pushes `notifications/resources/updated` for
 
 ## MCP Events
 
-`events/list`, `events/poll` and `events/stream` from [SEP-3415](https://modelcontextprotocol.io/seps/3415-events-extension) (Final, merged 2026-11-19), declared as `capabilities.extensions["io.modelcontextprotocol/events"]` and registered as custom methods in `src/events.ts` because SDK 2.4.0 has no events support.
+`events/list`, `events/poll` and `events/stream` from [SEP-3415](https://modelcontextprotocol.io/seps/3415-events-extension) (Final, merged 2026-11-19), declared as `capabilities.extensions["io.modelcontextprotocol/events"]` and registered as custom methods in `src/events.ts`. They were written on SDK 2.4.0, which had no events support. SDK 2.6.0, which `package.json` asks for, has an experimental `EventsExtension` in `@modelcontextprotocol/server/ext/events`. The server does not use it.
 
 There are two event types:
 

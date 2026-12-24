@@ -264,8 +264,35 @@ export const fetchText: FetchText = async (url, encoding = "utf8", body) => {
   throw new Error(`Too many redirects from ${url}`);
 };
 
-/** Fetches the deck a deck-site URL points to. */
-export async function fetchDeck(link: string, get: FetchText = fetchText): Promise<Decklist & { site: string }> {
+// mtgtop8.com/robots.txt asks for 5 seconds between requests.
+const HOST_DELAY: Record<string, number> = { "mtgtop8.com": 5000 };
+/** When each host with a delay may be asked next. */
+const hostFree = new Map<string, number>();
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** `get` with each host's delay kept between requests to it. Searches and deck fetches share the times. */
+export function paced(get: FetchText, sleep: (ms: number) => Promise<void> = pause): FetchText {
+  return async (url, encoding, body) => {
+    const host = bareHost(new URL(url).hostname);
+    const delay = HOST_DELAY[host];
+    if (delay) {
+      const now = Date.now();
+      const at = Math.max(now, hostFree.get(host) ?? 0);
+      hostFree.set(host, at + delay);
+      if (at > now) await sleep(at - now);
+    }
+    return get(url, encoding, body);
+  };
+}
+
+/** How long the last fetched deck is kept. A save after a `dryRun` of the same URL falls inside it. */
+const KEPT_MS = 5 * 60_000;
+let kept: { link: string; at: number; deck: Decklist & { site: string } } | undefined;
+
+/** Fetches the deck a deck-site URL points to. The last deck fetched is answered from memory for five minutes. */
+export async function fetchDeck(link: string, get: FetchText = fetchText, sleep?: (ms: number) => Promise<void>): Promise<Decklist & { site: string }> {
+  if (kept?.link === link && Date.now() - kept.at < KEPT_MS) return structuredClone(kept.deck);
   let url: URL;
   try {
     url = new URL(link);
@@ -278,7 +305,9 @@ export async function fetchDeck(link: string, get: FetchText = fetchText): Promi
     throw new Error(`${url.hostname} is not a supported deck site (${names}). Copy the deck's text export and pass that as \`text\`.`);
   }
   if (!site.fetch) throw new Error(`${site.name} ${site.blocked}`);
-  const deck = await site.fetch(url, get);
+  const deck = await site.fetch(url, paced(get, sleep));
   if (!deck.meta.some(([k]) => k === "Source URL")) deck.meta.push(["Source URL", link]);
-  return { ...deck, site: site.name };
+  const fetched = { ...deck, site: site.name };
+  kept = { link, at: Date.now(), deck: structuredClone(fetched) };
+  return fetched;
 }

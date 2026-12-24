@@ -21,15 +21,17 @@ type Subscribe = { name: string; delivery: { url: string; secret: string; encryp
 /**
  * Stands in for the engine, for a mailbox and for the session's own server, which is at SERVER with its token
  * in REGISTRY. `pending` is what the server answers to a poll with no cursor. `server` says whether it lists the
- * encryption scheme in `events/list` and whether its subscribe result names it.
+ * encryption scheme in `events/list` and whether its subscribe result names it, and can give another id prefix than `c`.
+ * While `mailbox.down` is set the mailbox answers a fetch with 500.
  */
-function session(on: On, pending: unknown[] = [], server = { lists: true, echoes: true }) {
+function session(on: On, pending: unknown[] = [], server: { lists: boolean; echoes: boolean; source?: string } = { lists: true, echoes: true }) {
   const prompts: string[] = []
   const requests: { method: string; url: string; authorization?: string; body?: string }[] = []
   const subscribes: Subscribe[] = []
   const unsubscribes: string[] = []
   const hooks: string[] = []
   const deliveries: Delivery[] = []
+  const mailbox = { down: false }
   let seq = 0
   on('ui.status', () => ({ value: undefined }))
   on('ui.toast', () => ({ value: undefined }))
@@ -39,7 +41,7 @@ function session(on: On, pending: unknown[] = [], server = { lists: true, echoes
     prompts.push(e.text)
     return { text: e.text }
   })
-  on('tool.call', () => ({ result: { structuredContent: { events: { source: 'c', http: true, url: SERVER, registry: REGISTRY } } } }))
+  on('tool.call', () => ({ result: { structuredContent: { events: { source: server.source ?? 'c', http: true, url: SERVER, registry: REGISTRY } } } }))
   on('fs.read', (_, e) => {
     // The engine hands on an absolute path in the platform's spelling.
     if (!e.path.replace(/\\/g, '/').endsWith(REGISTRY)) throw new Error(`no file ${e.path}`)
@@ -75,6 +77,7 @@ function session(on: On, pending: unknown[] = [], server = { lists: true, echoes
     }
     if (method === 'GET' && url.pathname === '/hooks') return answer({ hooks: hooks.map(token => ({ token })) })
     if (method === 'GET' && url.pathname === '/deliveries') {
+      if (mailbox.down) return answer({ error: 'down' }, 500)
       const after = Number(url.searchParams.get('after'))
       return answer({ deliveries: deliveries.filter(d => d.seq > after && d.hook === url.searchParams.get('hook')) })
     }
@@ -120,7 +123,7 @@ function session(on: On, pending: unknown[] = [], server = { lists: true, echoes
       body: base64(utf8(body)),
     })
   }
-  return { prompts, requests, subscribes, unsubscribes, hooks, deliveries, deliver }
+  return { prompts, requests, subscribes, unsubscribes, hooks, deliveries, mailbox, deliver }
 }
 
 const callStatus = { tool: 'mcp__forge__forge_status' } as never
@@ -187,6 +190,22 @@ test('a delivery that does not verify starts no turn', { options }, async ($, on
   expect(shown.text).toContain('mailbox position 6, 6 deliveries skipped')
   await $.turn.complete(endTurn)
   expect(prompts).toEqual([])
+})
+
+test('a delivery signed before the session made its hook starts no turn', { options }, async ($, on) => {
+  const { prompts, deliver } = session(on)
+  await $.tool.call(callStatus)
+  await $.command.run(run)
+  // Signed with the session's secret an hour before the hook, and stamped by the mailbox as received then.
+  await deliver('c-1', { agoMs: 60 * 60 * 1000 })
+  const shown = await $.command.run(run)
+  expect(shown.text).toContain('0 waiting')
+  expect(shown.text).toContain('1 deliveries skipped (the last: signed before the hook was made)')
+  await $.turn.complete(endTurn)
+  expect(prompts).toEqual([])
+  // One signed a minute before the hook is inside the tolerance.
+  await deliver('c-2', { agoMs: 60 * 1000 })
+  expect((await $.command.run(run)).text).toContain('1 waiting')
 })
 
 test('deliveries that arrive out of order wake the session for the newest event', { options }, async ($, on) => {
@@ -293,6 +312,37 @@ test('with mailboxEncrypt, a server that does not list the scheme is not subscri
   await $.tool.call(callStatus)
   expect((await $.command.run(run)).text).toContain(`events/list does not list ${SCHEME} for forge.your_move`)
   expect(subscribes).toEqual([])
+})
+
+test('a subscribe that failed is still reported by the next tick, and no longer once one succeeds', { options: { ...encrypting, serverToken: 'registry-token' } }, async ($, on) => {
+  const server: { lists: boolean; echoes: boolean; source?: string } = { lists: false, echoes: true }
+  const { subscribes } = session(on, [], server)
+  await $.tool.call(callStatus)
+  const failed = `events/list does not list ${SCHEME} for forge.your_move`
+  expect((await $.command.run(run)).text).toContain(failed)
+  // The retry is not due, so this tick asks the server nothing.
+  expect((await $.command.run(run)).text).toContain(failed)
+  expect(subscribes).toEqual([])
+  // A server under another id prefix is subscribed at once.
+  server.lists = true
+  server.source = 'd'
+  await $.tool.call(callStatus)
+  const shown = await $.command.run(run)
+  expect(shown.text).not.toContain(failed)
+  expect(shown.text).toContain('forge.your_move  subscription sub_forge.your_move')
+  expect(subscribes).toHaveLength(1)
+})
+
+test('a fetch the mailbox refused is reported, and no longer once one succeeds', { options }, async ($, on) => {
+  const { mailbox } = session(on)
+  await $.tool.call(callStatus)
+  await $.command.run(run)
+  mailbox.down = true
+  expect((await $.command.run(run)).text).toContain('mailbox fetch: HTTP 500')
+  mailbox.down = false
+  const shown = await $.command.run(run)
+  expect(shown.text).not.toContain('HTTP 500')
+  expect(shown.text).toContain('forge.your_move  subscription sub_forge.your_move')
 })
 
 test('with mailboxEncrypt, a subscribe answer that does not name the scheme is unsubscribed', { options: encrypting }, async ($, on) => {

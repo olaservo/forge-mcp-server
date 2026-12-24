@@ -37,9 +37,8 @@ export function registerDeckTools(tool: RegisterTool, decks: DeckLibrary, search
     async ({ id, dck, ...filters }) =>
       run(async () => {
         if (!id) {
-          const { folders, ...listed } = await decks.list(filters);
           const narrowed = filters.folder !== undefined || filters.query !== undefined || filters.colors !== undefined;
-          return narrowed ? listed : { folders, ...listed };
+          return decks.list({ ...filters, counts: !narrowed });
         }
         const { path: _path, dck: text, ...deck } = decks.read(id);
         return { deck: dck ? { ...deck, dck: text } : deck };
@@ -56,7 +55,7 @@ export function registerDeckTools(tool: RegisterTool, decks: DeckLibrary, search
         `Find decks on deck sites (${SEARCH_SITE_NAMES.join(", ")}) by \`query\`: an archetype or deck name, a commander, or a card. ` +
         "Each site answers in its own order: MTGTop8 and AetherHub by deck name and, when no name matches, by decks that play a card of that name; " +
         "EDHREC by commander, with a theme after the name (`atraxa infect`). `format` narrows the search and leaves out a site that has no such decks. " +
-        "Nothing is saved: show the player the results, then give the chosen `url` to forge_deck_save. A MTGTop8 search waits 5 seconds after the one before it.",
+        "Nothing is saved: show the player the results, then give the chosen `url` to forge_deck_save. A request to MTGTop8 waits 5 seconds after the one before it.",
       inputSchema: z.object({
         query: z.string().min(1).max(100),
         format: z.string().optional().describe("standard, pioneer, modern, legacy, vintage, pauper, commander and so on"),

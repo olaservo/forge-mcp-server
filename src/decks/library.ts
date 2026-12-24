@@ -111,6 +111,8 @@ export interface ListOptions {
   colors?: string;
   limit?: number;
   offset?: number;
+  /** Count the decks in every folder. Without it only the folders the list reads are walked. */
+  counts?: boolean;
 }
 
 export interface SaveOptions {
@@ -257,21 +259,23 @@ export class DeckLibrary {
     return out;
   }
 
-  /** Deck counts per folder, and the decks that match the filters. */
-  async list(opts: ListOptions = {}): Promise<{ folders: { folder: string; decks: number; writable: boolean; about: string }[]; total: number; decks: DeckSummary[] }> {
+  /** The decks that match the filters, and with `counts` the deck counts per folder. */
+  async list(opts: ListOptions = {}): Promise<{ folders?: { folder: string; decks: number; writable: boolean; about: string }[]; total: number; decks: DeckSummary[] }> {
     if (opts.folder && !FOLDERS.some((f) => f.key === opts.folder)) {
       throw new Error(`No deck folder '${opts.folder}'. Folders: ${FOLDERS.map((f) => f.key).join(", ")}`);
     }
     const words = (opts.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
     const colors = opts.colors === undefined ? undefined : [...opts.colors.toUpperCase()].filter((c) => "WUBRG".includes(c)).sort().join("");
-    const folders = [];
+    const folders = opts.counts ? ([] as { folder: string; decks: number; writable: boolean; about: string }[]) : undefined;
     const scope: [string, string][] = [];
     for (const spec of FOLDERS) {
-      const files = this.files(spec.key);
-      folders.push({ folder: spec.key, decks: files.length, writable: spec.writable, about: spec.about });
       // `net` can hold tens of thousands of decks. It is searched only when asked for, and words are
       // matched against the category and file name so that only the matching files are read.
-      if (spec.key === "net" ? opts.folder !== "net" : opts.folder && opts.folder !== spec.key) continue;
+      const skipped = spec.key === "net" ? opts.folder !== "net" : opts.folder !== undefined && opts.folder !== spec.key;
+      if (skipped && !folders) continue;
+      const files = this.files(spec.key);
+      folders?.push({ folder: spec.key, decks: files.length, writable: spec.writable, about: spec.about });
+      if (skipped) continue;
       const root = this.folderPath(spec.key)!;
       for (const path of files) {
         if (spec.key === "net" && !words.every((w) => relative(root, path).toLowerCase().includes(w))) continue;
@@ -282,13 +286,13 @@ export class DeckLibrary {
     const page = <T>(all: T[]): T[] => all.slice(offset, offset + (opts.limit ?? 40));
     if (words.length === 0 && colors === undefined) {
       // Nothing to filter on: read only the decks on this page.
-      return { folders, total: scope.length, decks: await this.summaries(page(scope)) };
+      return { ...(folders && { folders }), total: scope.length, decks: await this.summaries(page(scope)) };
     }
     const matches = (await this.summaries(scope)).filter((s) => {
       const text = `${s.id} ${s.name} ${s.commander.join(" ")}`.toLowerCase();
       return words.every((w) => text.includes(w)) && (colors === undefined || [...(s.colors ?? "?")].sort().join("") === colors);
     });
-    return { folders, total: matches.length, decks: page(matches) };
+    return { ...(folders && { folders }), total: matches.length, decks: page(matches) };
   }
 
   /** The file a deck id names. Rejects ids that leave the folder. */

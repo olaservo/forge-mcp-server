@@ -191,7 +191,9 @@ app.get("/callback", async (c) => {
     const allowed = parseAllowedEmails(c.env.ALLOWED_EMAILS);
     const email = user.email?.toLowerCase();
     if (!email || user.email_verified !== true || !allowed.has(email)) {
-      console.log(`Rejected sign-in for ${email ?? "(no email)"}: not on the allow-list`);
+      // The address stays out of the log, which Workers observability keeps.
+      const why = !email ? "the account has no email" : user.email_verified !== true ? "the email is not verified" : "the email is not on the allow-list";
+      console.log(`Rejected sign-in: ${why}`);
       return c.text("Not authorized", 403);
     }
 

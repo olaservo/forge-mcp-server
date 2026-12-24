@@ -104,7 +104,7 @@ export function createServer(opts: CreateServerOptions = {}): McpServer {
       mimeType: "application/json",
     },
     async (uri) => ({
-      contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(await seatStatus(bridge, eventsInfo), null, 2) }],
+      contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(await seatStatus(bridge, eventsInfo)) }],
     }),
   );
   server.registerResource(
@@ -121,7 +121,7 @@ export function createServer(opts: CreateServerOptions = {}): McpServer {
     "forge://draft/pool",
     { title: "Drafted pool", description: "The pool delivered at the end of the draft", mimeType: "application/json" },
     async (uri) => ({
-      contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(await bridge.get("/draft/pool"), null, 2) }],
+      contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(await bridge.get("/draft/pool")) }],
     }),
   );
 

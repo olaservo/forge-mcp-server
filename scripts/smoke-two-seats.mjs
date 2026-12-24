@@ -2,6 +2,7 @@
 // It checks the wiring between this server and the bridge: the deck brief, the view an action returns, the view in
 // forge.your_move, and the pay, pass, endTurn and at arguments.
 //   node scripts/smoke-two-seats.mjs <host port> <url A> <url B> [turns]
+// It exits with 1 when a call is refused or fails, and with 0 when it ran to the end.
 // Start a host first (forge_host or MatchHost) and both servers over HTTP with FORGE_JAR, FORGE_HOME and FORGE_BRIDGE_JAR.
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { z } from "zod";
@@ -93,41 +94,49 @@ const a = await seat("SeatA", urlA, { name: "Lightning Aggro" });
 const b = await seat("SeatB", urlB, { id: "precons/Goblin Mob" });
 const seats = [a, b];
 
-await Promise.all(seats.map((s) => s.call("forge_status")));
-for (const s of seats) {
-  const joined = await s.call("forge_connect", { host: "127.0.0.1", port: Number(hostPort), name: s.name });
-  console.log(`${s.name} connected, status keys: ${Object.keys(joined).join(" ")}`);
-  const deck = await s.call("forge_lobby_deck", s.deck);
-  console.log(`${s.name} deck ${deck.deck} size ${deck.size}: ${deck.cards?.length} card rows, "${deck.description ?? ""}"`);
-  console.log(`      ${JSON.stringify(deck.cards?.find((c) => c.text))}`);
-}
-for (const s of seats) await s.call("forge_lobby_ready", { ready: true });
-
-let eventsShown = 0;
-let turn = 0;
-for (let step = 0; step < 400 && turn < lastTurn; step++) {
-  let moved = false;
+let failed = false;
+try {
+  await Promise.all(seats.map((s) => s.call("forge_status")));
   for (const s of seats) {
-    const status = await s.call("forge_status");
-    const g = status.game;
-    if (!g?.inGame || g.gameOver) continue;
-    turn = Math.max(turn, g.turn ?? 0);
-    if (g.waiting) continue;
-    // What the seat is asked, as its event reports it.
-    const event = await s.pending();
-    if (!event || event.promptCount !== g.promptCount) continue;
-    if (eventsShown++ < 4) console.log(`${s.name} event ${event.kind} #${event.promptCount}: ${Object.keys(event).join(" ")}`);
-    await act(s, event);
-    moved = true;
+    const joined = await s.call("forge_connect", { host: "127.0.0.1", port: Number(hostPort), name: s.name });
+    console.log(`${s.name} connected, status keys: ${Object.keys(joined).join(" ")}`);
+    const deck = await s.call("forge_lobby_deck", s.deck);
+    console.log(`${s.name} deck ${deck.deck} size ${deck.size}: ${deck.cards?.length} card rows, "${deck.description ?? ""}"`);
+    console.log(`      ${JSON.stringify(deck.cards?.find((c) => c.text))}`);
   }
-  if (!moved) await sleep(300);
-}
+  for (const s of seats) await s.call("forge_lobby_ready", { ready: true });
 
-const state = await a.call("forge_game_state");
-console.log(`state: ${JSON.stringify(state).length} chars, cardText names ${Object.keys(state.cardText ?? {}).length}, since ${JSON.stringify(state.since ?? null).slice(0, 200)}`);
-show(a.name, "concede", await a.call("forge_game_act", { action: "concede" }));
-await sleep(3000);
-for (const s of seats) console.log(`${s.name} quit -> ${JSON.stringify(await s.call("forge_game_act", { action: "quit" })).slice(0, 160)}`);
-for (const s of seats) await s.call("forge_disconnect");
-for (const s of seats) console.log(`${s.name} calls: ${JSON.stringify(s.counts)}`);
-await Promise.all(seats.map((s) => s.close()));
+  let eventsShown = 0;
+  let turn = 0;
+  for (let step = 0; step < 400 && turn < lastTurn; step++) {
+    let moved = false;
+    for (const s of seats) {
+      const status = await s.call("forge_status");
+      const g = status.game;
+      if (!g?.inGame || g.gameOver) continue;
+      turn = Math.max(turn, g.turn ?? 0);
+      if (g.waiting) continue;
+      // What the seat is asked, as its event reports it.
+      const event = await s.pending();
+      if (!event || event.promptCount !== g.promptCount) continue;
+      if (eventsShown++ < 4) console.log(`${s.name} event ${event.kind} #${event.promptCount}: ${Object.keys(event).join(" ")}`);
+      await act(s, event);
+      moved = true;
+    }
+    if (!moved) await sleep(300);
+  }
+
+  const state = await a.call("forge_game_state");
+  console.log(`state: ${JSON.stringify(state).length} chars, cardText names ${Object.keys(state.cardText ?? {}).length}, since ${JSON.stringify(state.since ?? null).slice(0, 200)}`);
+  show(a.name, "concede", await a.call("forge_game_act", { action: "concede" }));
+  await sleep(3000);
+  for (const s of seats) console.log(`${s.name} quit -> ${JSON.stringify(await s.call("forge_game_act", { action: "quit" })).slice(0, 160)}`);
+  for (const s of seats) await s.call("forge_disconnect");
+  for (const s of seats) console.log(`${s.name} calls: ${JSON.stringify(s.counts)}`);
+} catch (e) {
+  failed = true;
+  console.log(`FAILED ${e.stack ?? e}`);
+} finally {
+  await Promise.all(seats.map((s) => s.close().catch(() => undefined)));
+}
+process.exit(failed ? 1 : 0);

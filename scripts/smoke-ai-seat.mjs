@@ -48,11 +48,7 @@ const env = { ...process.env, FORGE_MCP_PORT: String(mcpPort) };
 for (const name of ["FORGE_MCP_TOKEN", "FORGE_MCP_PROXY_TOKEN", "FORGE_BRIDGE_URL", "FORGE_AUTO_JOIN", "FORGE_MCP_LOG", "FORGE_MCP_SUBSCRIPTIONS", "FORGE_HOSTING"]) delete env[name];
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const serverLog = join(tmpdir(), `smoke-ai-seat-${mcpPort}.log`);
-const server = spawn(process.execPath, ["dist/index.js", "streamableHttp"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
-const logFile = createWriteStream(serverLog);
-server.stdout.pipe(logFile);
-server.stderr.pipe(logFile);
-console.log(`server on port ${mcpPort}, its output in ${serverLog}`);
+let server;
 
 const withHeaders = (target, init) => {
   const headers = new globalThis.Headers(init?.headers);
@@ -60,16 +56,6 @@ const withHeaders = (target, init) => {
   return fetch(target, { ...init, headers });
 };
 let client;
-for (let i = 0; ; i++) {
-  try {
-    client = new Client({ name: "smoke-ai-seat", version: "0.0.0" }, { versionNegotiation: { mode: "auto" } });
-    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${mcpPort}/mcp`), { fetch: withHeaders }));
-    break;
-  } catch (e) {
-    if (i === 40) throw e;
-    await sleep(500);
-  }
-}
 
 const counts = {};
 /** Calls a tool. A tool error is thrown unless `allowError`, which returns its text. */
@@ -236,6 +222,22 @@ async function concede(label) {
 }
 
 try {
+  server = spawn(process.execPath, ["dist/index.js", "streamableHttp"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+  const logFile = createWriteStream(serverLog);
+  server.stdout.pipe(logFile);
+  server.stderr.pipe(logFile);
+  console.log(`server on port ${mcpPort}, its output in ${serverLog}`);
+  for (let i = 0; ; i++) {
+    try {
+      client = new Client({ name: "smoke-ai-seat", version: "0.0.0" }, { versionNegotiation: { mode: "auto" } });
+      await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${mcpPort}/mcp`), { fetch: withHeaders }));
+      break;
+    } catch (e) {
+      if (i === 40) throw e;
+      await sleep(500);
+    }
+  }
+
   console.log(`forge_status: bridge ${JSON.stringify((await call("forge_status")).bridge)}`);
 
   // 1. One game against an AI seat with a deck given by its id.
@@ -362,8 +364,8 @@ try {
   console.log(`FAILED ${e.stack ?? e}`);
 } finally {
   await call("forge_host_stop").catch(() => undefined);
-  await client.close().catch(() => undefined);
-  server.kill();
+  await client?.close().catch(() => undefined);
+  server?.kill();
 }
 console.log(failures.length ? `${failures.length} FAILED` : "all checks passed");
 process.exitCode = failures.length ? 1 : 0;

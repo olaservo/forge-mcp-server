@@ -7,6 +7,7 @@
 // Build first, and set FORGE_JAR, FORGE_HOME and FORGE_BRIDGE_JAR (forge-agent-bridge 0.1.11).
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
+import { fileURLToPath } from "node:url";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { z } from "zod";
 
@@ -26,17 +27,21 @@ function freePort() {
   });
 }
 
+/** Every server process started, so that a start that fails still stops the others. */
+const children = [];
+
 /** A server of this checkout over HTTP, with a bridge of its own. Resolves with its URL once it listens. */
 function server(label, port) {
-  const child = spawn(process.execPath, [new URL("../dist/index.js", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"), "streamableHttp"], {
+  const child = spawn(process.execPath, [fileURLToPath(new URL("../dist/index.js", import.meta.url)), "streamableHttp"], {
     env: { ...process.env, FORGE_MCP_PORT: String(port) },
     stdio: ["ignore", "ignore", "pipe"],
   });
+  children.push(child);
   return new Promise((resolve, reject) => {
     child.stderr.on("data", (d) => {
       const text = String(d);
       if (/MATCH_HOST_READY|\[copilot\]/.test(text)) console.log(`${label} host: ${text.trim().split("\n").find((l) => /MATCH_HOST_READY|\[copilot\]/.test(l))}`);
-      if (text.includes("forge-mcp-server on ")) resolve({ url: `http://127.0.0.1:${port}/mcp`, stop: () => child.kill() });
+      if (text.includes("forge-mcp-server on ")) resolve({ url: `http://127.0.0.1:${port}/mcp` });
     });
     child.on("exit", (code) => reject(new Error(`${label} server exited with code ${code}`)));
   });
@@ -130,14 +135,20 @@ function difference(copilot, own) {
 
 for (const key of ["FORGE_JAR", "FORGE_HOME", "FORGE_BRIDGE_JAR"]) if (!process.env[key]) throw new Error(`Set ${key}.`);
 const [hostPort, portA, portB, portC] = [await freePort(), await freePort(), await freePort(), await freePort()];
-const servers = await Promise.all([server("A", portA), server("B", portB), server("C", portC)]);
-/** The session that hosts and watches. It has no deck and takes no seat. */
-const a = await seat("Watcher", servers[0].url, undefined);
-const b = await seat(WATCHED, servers[1].url, { id: "precons/Goblin Mob" });
-const c = await seat("Opponent", servers[2].url, { id: "precons/Abzan Siege" });
-const seats = [c, b];
+/** Every client connected, the watcher included. */
+const clients = [];
 
 try {
+  const servers = await Promise.all([server("A", portA), server("B", portB), server("C", portC)]);
+  /** The session that hosts and watches. It has no deck and takes no seat. */
+  const a = await seat("Watcher", servers[0].url, undefined);
+  clients.push(a);
+  const b = await seat(WATCHED, servers[1].url, { id: "precons/Goblin Mob" });
+  clients.push(b);
+  const c = await seat("Opponent", servers[2].url, { id: "precons/Abzan Siege" });
+  clients.push(c);
+  const seats = [c, b];
+
   const copilotTools = (await a.tools()).filter((t) => t.name.includes("copilot")).map((t) => t.name);
   console.log(`copilot tools on the server: ${copilotTools.join(", ")}`);
   const before = await a.call("forge_copilot_view");
@@ -258,8 +269,8 @@ try {
   console.log(`forge_host_stop -> ${JSON.stringify(await a.call("forge_host_stop"))}`);
   console.log(`after forge_host_stop: ${JSON.stringify(await a.call("forge_copilot_view"))}`);
 } finally {
-  await Promise.all([a, ...seats].map((s) => s.close().catch(() => undefined)));
-  for (const s of servers) s.stop();
+  await Promise.all(clients.map((s) => s.close().catch(() => undefined)));
+  for (const child of children) child.kill();
 }
 console.log(failures.length ? `FAILED: ${failures.length} check(s)` : "PASSED: every check");
 process.exit(failures.length ? 1 : 0);

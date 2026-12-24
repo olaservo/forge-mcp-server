@@ -1,11 +1,12 @@
 import type { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { InMemoryServerEventBus, createMcpHandler } from "@modelcontextprotocol/server";
 import { PNG } from "pngjs";
+import { afterAll } from "vitest";
 import { Bridge } from "../src/bridge.js";
 import { DeckLibrary, type ForgeDirs } from "../src/decks/library.js";
 import type { SearchIo } from "../src/decks/search.js";
@@ -73,12 +74,19 @@ const CARD_SCRIPTS: Record<string, string> = {
   "a/atraxa_praetors_voice.txt": "Name:Atraxa, Praetors' Voice\nManaCost:G W U B\nTypes:Legendary Creature Phyrexian Angel Horror\nPT:4/4",
 };
 
+/** The folders `forgeHome` made for the test file that imports this module. They are removed after its tests. */
+const homes: string[] = [];
+afterAll(() => {
+  for (const root of homes.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+});
+
 /**
  * A small Forge install and user deck folder in a temp directory: ten card scripts, two editions,
  * one deck in constructed, one in commander, one net deck and one precon.
  */
 export function forgeHome(): ForgeDirs {
   const root = mkdtempSync(join(tmpdir(), "forge-home-"));
+  homes.push(root);
   const put = (path: string, text: string) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);

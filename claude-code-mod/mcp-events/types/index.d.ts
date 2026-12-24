@@ -9,7 +9,8 @@ export type MailboxState = {
   secret: string
   /** The id prefix of the server the subscriptions are on. */
   source: string
-  hook: { token: string; url: string } | null
+  /** `createdAt` is when the session made the hook, by its own clock. A hook kept from before that was stored has none. */
+  hook: { token: string; url: string; createdAt?: number } | null
   /** The highest mailbox sequence number handled. */
   after: number
   /** Event name to subscription id. */

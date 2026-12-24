@@ -148,7 +148,22 @@ describe("forge_copilot_view", () => {
     expect(port.calls).toHaveLength(3);
     expect(slept).toHaveLength(2);
     const same = await copilotView(host, unseated, { since: Number(later.revision), timeout: 0, fetch: port.fetch, sleep });
-    expect(same).toMatchObject({ unchanged: true, revision: later.revision });
+    expect(same).toEqual({ seat: "Johnny", stage: "match", revision: later.revision, unchanged: true });
+    // A read without `since` still gets the view.
+    expect(await copilotView(host, unseated, { fetch: port.fetch })).toMatchObject({ watching: true, revision: later.revision, prompt: recorded.prompt });
+  });
+
+  it("does not use up the log lines or the rules text when nothing changed", async () => {
+    const { host } = copilotHost();
+    await host.start(settings);
+    const body = { ...recorded, logCount: 3, log: ["Turn: Turn 1 (Johnny)", "Land: Johnny played Mountain (31)", "Phase: Johnny's End step"] };
+    const port = copilotPort(host, [body]);
+    const same = await copilotView(host, unseated, { since: Number(recorded.revision), timeout: 0, fetch: port.fetch });
+    expect(same).toEqual({ seat: "Johnny", stage: "match", revision: recorded.revision, unchanged: true });
+    expect(() => out.CopilotView.parse(same)).not.toThrow();
+    const view = await copilotView(host, unseated, { fetch: port.fetch });
+    expect(Object.keys(view.cardText as Json)).toContain("Magma Jet");
+    expect((view.since as Json).log).toEqual(["Turn: Turn 1 (Johnny)", "Land: Johnny played Mountain (31)"]);
   });
 
   it("says so when the seat is in no game, when the host has no copilot, and when the port refuses", async () => {
