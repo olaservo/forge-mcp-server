@@ -1,13 +1,10 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { lookup } from "node:dns";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { request as httpRequest } from "node:http";
-import { request as httpsRequest } from "node:https";
-import { BlockList, isIP, type LookupFunction } from "node:net";
 import { ProtocolError } from "@modelcontextprotocol/server";
 import type { EventLog, EventOccurrence } from "./event-log.js";
 import { sealSeq, setupS } from "./hpke.js";
 import type { ActivityLog } from "./log.js";
+import { type DeliveryErrorReason, type WebhookGet, type WebhookPost, reasonOf, webhookGet, webhookPost } from "./webhook-send.js";
 
 /**
  * Webhook delivery for MCP Events (SEP-3415, "Webhook-Based Delivery"), written against what the
@@ -29,23 +26,7 @@ export const CALLBACK_ENDPOINT_ERROR = -32027;
 export const ENCRYPTION_SCHEME = "hpke-x25519-sha256-aes128gcm";
 const AES_128_GCM = 1;
 
-export type DeliveryErrorReason = "connection_refused" | "timeout" | "tls_error" | "http_4xx" | "http_5xx" | "challenge_failed";
-
-export class DeliveryError extends Error {
-  constructor(readonly reason: DeliveryErrorReason) {
-    super(reason);
-  }
-}
-
-/** POSTs a signed body to a callback URL. Rejects with a `DeliveryError` when no HTTP response arrives. */
-export type WebhookPost = (url: string, headers: Record<string, string>, body: string) => Promise<{ status: number; body: string }>;
-
-/** GETs a document from a callback URL's origin. Rejects with a `DeliveryError` when no HTTP response arrives. */
-export type WebhookGet = (url: string) => Promise<{ status: number; body: string; cacheControl?: string }>;
-
 const MAX_BODY_BYTES = 256 * 1024;
-const MAX_RESPONSE_BYTES = 64 * 1024;
-const POST_TIMEOUT_MS = 10_000;
 const DEFAULT_TTL_MS = 60 * 60 * 1000;
 const MIN_TTL_MS = 60 * 1000;
 const MAX_TTL_MS = 24 * 60 * 60 * 1000;
@@ -59,101 +40,8 @@ const ROTATION_GRACE_MS = 5 * 60 * 1000;
 const MAX_SUBSCRIPTIONS = 100;
 /** Subscription ids whose abandoned deliveries are remembered for a later subscribe. */
 const MAX_UNREPORTED = 1000;
-
-/** Addresses a callback must not resolve to: the IANA special-purpose ranges. */
-const notPublic = new BlockList();
-for (const [net, prefix] of [
-  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12],
-  ["192.0.0.0", 24], ["192.0.2.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["198.51.100.0", 24],
-  ["203.0.113.0", 24], ["224.0.0.0", 4], ["240.0.0.0", 4],
-] as const) notPublic.addSubnet(net, prefix, "ipv4");
-for (const [net, prefix] of [
-  ["::", 127], ["64:ff9b::", 96], ["2001:db8::", 32], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
-] as const) notPublic.addSubnet(net, prefix, "ipv6");
-
-export function isPublicAddress(address: string): boolean {
-  const family = isIP(address);
-  return family !== 0 && !notPublic.check(address, family === 6 ? "ipv6" : "ipv4");
-}
-
-/** DNS lookup that fails when any resolved address is not public. The socket connects to the address checked here. */
-const publicLookup: LookupFunction = (hostname, options, callback) => {
-  lookup(hostname, options, (err, address, family) => {
-    const addresses = Array.isArray(address) ? address.map((a) => a.address) : [address];
-    if (!err && !addresses.every(isPublicAddress)) {
-      callback(Object.assign(new Error(`${hostname} resolves to a non-public address`), { code: "ECONNREFUSED" }), "", 4);
-      return;
-    }
-    (callback as (...args: unknown[]) => void)(err, address, family);
-  });
-};
-
-function reasonOf(err: unknown): DeliveryErrorReason {
-  if (err instanceof DeliveryError) return err.reason;
-  const code = String((err as { code?: unknown })?.code ?? "");
-  if (code === "ETIMEDOUT" || code === "ESOCKETTIMEDOUT") return "timeout";
-  if (/CERT|TLS|SSL|SELF_SIGNED|UNABLE_TO_VERIFY/.test(code)) return "tls_error";
-  return "connection_refused";
-}
-
-type Response = { status: number; body: string; cacheControl?: string };
-
-/** One request to a callback's host: https only, no redirects, addresses checked when the socket connects. */
-function send({ insecure, timeoutMs }: { insecure: boolean; timeoutMs: number }, method: "GET" | "POST", url: string, headers: Record<string, string>, body?: string): Promise<Response> {
-  return new Promise((resolve, reject) => {
-    const target = new URL(url);
-    const host = target.hostname.replace(/^\[|\]$/g, "");
-    if (!insecure && (target.protocol !== "https:" || (isIP(host) !== 0 && !isPublicAddress(host)))) {
-      reject(new DeliveryError("connection_refused"));
-      return;
-    }
-    const request = target.protocol === "https:" ? httpsRequest : httpRequest;
-    const req = request(
-      target,
-      {
-        method,
-        headers: body === undefined ? headers : { ...headers, "content-length": String(Buffer.byteLength(body)) },
-        timeout: timeoutMs,
-        ...(insecure ? {} : { lookup: publicLookup }),
-      },
-      (res) => {
-        const chunks: Buffer[] = [];
-        let size = 0;
-        res.on("data", (chunk: Buffer) => {
-          size += chunk.length;
-          if (size <= MAX_RESPONSE_BYTES) return void chunks.push(chunk);
-          // A body over the limit is answered as empty, so the rest of it is not read.
-          resolve({ status: res.statusCode ?? 0, body: "", cacheControl: res.headers["cache-control"] });
-          req.destroy();
-        });
-        res.on("end", () => {
-          const cacheControl = res.headers["cache-control"];
-          resolve({ status: res.statusCode ?? 0, body: size > MAX_RESPONSE_BYTES ? "" : Buffer.concat(chunks).toString("utf8"), cacheControl });
-        });
-        res.on("error", (err) => reject(new DeliveryError(reasonOf(err))));
-      },
-    );
-    req.on("timeout", () => req.destroy(new DeliveryError("timeout")));
-    // The socket's timeout starts again with each byte, so an answer that trickles in needs a limit on the whole request.
-    const deadline = setTimeout(() => req.destroy(new DeliveryError("timeout")), timeoutMs);
-    req.on("close", () => clearTimeout(deadline));
-    req.on("error", (err) => reject(new DeliveryError(reasonOf(err))));
-    req.end(body);
-  });
-}
-
-/**
- * The default `WebhookPost`: https only, no redirects, addresses checked when the socket connects.
- * `insecure` also allows http and non-public addresses, for a receiver on the same machine.
- */
-export function webhookPost({ insecure = false, timeoutMs = POST_TIMEOUT_MS } = {}): WebhookPost {
-  return (url, headers, body) => send({ insecure, timeoutMs }, "POST", url, headers, body);
-}
-
-/** The default `WebhookGet`, over the same path as `webhookPost`. */
-export function webhookGet({ insecure = false, timeoutMs = POST_TIMEOUT_MS } = {}): WebhookGet {
-  return (url) => send({ insecure, timeoutMs }, "GET", url, { accept: "application/json" });
-}
+/** POSTs under way to one subscription at a time. A replay can hold every retained event. */
+const MAX_POSTS = 4;
 
 /** The path prefixes in a receiver document's body, or none when it is not one. */
 function receiversIn(body: string): string[] {
@@ -311,6 +199,8 @@ export class WebhookHub {
   private readonly retrying = new Map<string, number>();
   /** Per subscription, the events not yet delivered or given up on. */
   private readonly pending = new Map<string, Set<EventOccurrence>>();
+  /** Per subscription, the POSTs under way and the deliveries waiting for a turn, longest wait first. */
+  private readonly posting = new Map<string, { under: number; waiting: (() => void)[] }>();
   /**
    * Per subscription id, the position of the oldest abandoned event that no subscribe result has reported.
    * It outlives the subscription, so a client that resubscribes after a lapse still learns of the gap.
@@ -350,7 +240,47 @@ export class WebhookHub {
   }
 
   async subscribe(principal: string, params: SubscribeParams): Promise<SubscribeResult> {
-    const { url, secret, mode, encryption } = params.delivery;
+    const { url, secret, encryption } = this.checked(params.delivery);
+    const args = params.arguments ?? {};
+    const id = subscriptionId(principal, url, params.name, args);
+    const now = this.now();
+    this.dropExpired(now);
+    this.checkLimit(id);
+    await this.verifyCallback(principal, id, url, secret, now);
+    // Read after the handshake, during which the subscription can be removed or deliveries can fail.
+    const existing = this.subs.get(id);
+    // A refresh cannot turn encryption off. The client unsubscribes first.
+    if (existing?.encryption && !encryption) {
+      throw new ProtocolError(INVALID_PARAMS, "The subscription is encrypted, so a refresh must carry delivery.encryption");
+    }
+
+    const lifetime = this.lifetimeMs(params.ttlMs);
+    const expiresAt = lifetime === null ? null : now + lifetime;
+    const rotated = existing && existing.secret !== secret ? { secret: existing.secret, until: now + ROTATION_GRACE_MS } : existing?.previous;
+    // A refresh with another key replaces the key.
+    const key = encryption && { scheme: encryption.scheme, publicKey: encryption.publicKey };
+    const sub: Subscription = { ...existing, id, principal, url, name: params.name, arguments: args, secret, previous: rotated, encryption: key, expiresAt };
+    const status = existing ? this.report(sub) : undefined;
+    this.subs.set(id, sub);
+    this.save();
+    const cursor = params.cursor ?? null;
+    const truncated = this.replay(sub, existing !== undefined, cursor, params.maxAgeMs);
+    if (!existing) this.sendPendingAsk(sub, cursor);
+    this.log(`webhook ${existing ? "refresh" : "subscribe"} ${id} ${params.name} principal=${principal} expires=${expiresAt === null ? "never" : new Date(expiresAt).toISOString()}${key ? ` encryption=${key.scheme}` : ""}`);
+
+    return {
+      id,
+      refreshBefore: expiresAt === null ? null : new Date(expiresAt).toISOString(),
+      cursor: this.watermark(id),
+      truncated,
+      ...(key ? { delivery: { encryption: { scheme: key.scheme } } } : {}),
+      ...(status ? { deliveryStatus: status } : {}),
+    };
+  }
+
+  /** The callback, secret and key of a subscribe request, or the error that refuses them. */
+  private checked(delivery: SubscribeParams["delivery"]): { url: string; secret: string; encryption?: Encryption } {
+    const { url, secret, mode, encryption } = delivery;
     if (mode !== undefined && mode !== "webhook") {
       throw new ProtocolError(UNSUPPORTED, "Unsupported", { feature: "deliveryMode", value: mode });
     }
@@ -366,78 +296,64 @@ export class WebhookHub {
     if (!isSigningSecret(secret)) {
       throw new ProtocolError(INVALID_PARAMS, "delivery.secret must be whsec_ followed by the base64 of 24 to 64 bytes");
     }
-    const args = params.arguments ?? {};
-    const id = subscriptionId(principal, url, params.name, args);
-    const now = this.now();
-    this.dropExpired(now);
+    return { url, secret, encryption };
+  }
+
+  /** Refuses a subscription past the limit. One whose callback is being verified counts towards it. */
+  private checkLimit(id: string): void {
     const claimed = this.subs.size + [...this.verifying.keys()].filter((key) => !this.subs.has(key)).length;
     if (!this.subs.has(id) && !this.verifying.has(id) && claimed >= MAX_SUBSCRIPTIONS) {
       throw new ProtocolError(RESOURCE_EXHAUSTED, "ResourceExhausted", { limit: "subscriptions", max: MAX_SUBSCRIPTIONS });
     }
+  }
 
+  /** Verifies the callback for the principal, by its receiver document or the handshake, unless an earlier result still holds. */
+  private async verifyCallback(principal: string, id: string, url: string, secret: string, now: number): Promise<void> {
     const pair = `${principal}\n${url}`;
-    if ((this.verified.get(pair) ?? 0) <= now) {
-      this.verifying.set(id, (this.verifying.get(id) ?? 0) + 1);
-      try {
-        if (!(await this.published(url))) await this.verify(id, url, secret);
-      } finally {
-        const left = this.verifying.get(id)! - 1;
-        if (left > 0) this.verifying.set(id, left);
-        else this.verifying.delete(id);
-      }
-      this.verified.set(pair, now + VERIFIED_FOR_MS);
+    if ((this.verified.get(pair) ?? 0) > now) return;
+    this.verifying.set(id, (this.verifying.get(id) ?? 0) + 1);
+    try {
+      if (!(await this.published(url))) await this.verify(id, url, secret);
+    } finally {
+      const left = this.verifying.get(id)! - 1;
+      if (left > 0) this.verifying.set(id, left);
+      else this.verifying.delete(id);
     }
-    // Read after the handshake, during which the subscription can be removed or deliveries can fail.
-    const existing = this.subs.get(id);
-    // A refresh cannot turn encryption off. The client unsubscribes first.
-    if (existing?.encryption && !encryption) {
-      throw new ProtocolError(INVALID_PARAMS, "The subscription is encrypted, so a refresh must carry delivery.encryption");
-    }
+    this.verified.set(pair, now + VERIFIED_FOR_MS);
+  }
 
-    const lifetime = this.lifetimeMs(params.ttlMs);
-    const expiresAt = lifetime === null ? null : now + lifetime;
-    const rotated = existing && existing.secret !== secret ? { secret: existing.secret, until: now + ROTATION_GRACE_MS } : existing?.previous;
-    // A refresh with another key replaces the key.
-    const key = encryption && { scheme: encryption.scheme, publicKey: encryption.publicKey };
-    const sub: Subscription = { ...existing, id, principal, url, name: params.name, arguments: args, secret, previous: rotated, encryption: key, expiresAt };
-    const status = existing
-      ? { active: true as const, lastDeliveryAt: sub.lastDeliveryAt ?? null, lastError: sub.lastError ?? null, ...(sub.failedSince ? { failedSince: sub.failedSince } : {}), ...(sub.abandoned ? { abandoned: sub.abandoned } : {}) }
-      : undefined;
+  /** What a refresh says of the deliveries since the last one. */
+  private report(sub: Subscription): NonNullable<SubscribeResult["deliveryStatus"]> {
+    const status = { active: true as const, lastDeliveryAt: sub.lastDeliveryAt ?? null, lastError: sub.lastError ?? null, ...(sub.failedSince ? { failedSince: sub.failedSince } : {}), ...(sub.abandoned ? { abandoned: sub.abandoned } : {}) };
     // This refresh reports the abandoned deliveries, so the next one starts clean if delivery has worked since.
-    if (sub.recovered && !this.retrying.get(id)) {
+    if (sub.recovered && !this.retrying.get(sub.id)) {
       sub.lastError = null;
       delete sub.failedSince;
     }
     delete sub.recovered;
     delete sub.abandoned;
-    this.subs.set(id, sub);
-    this.save();
-    const cursor = params.cursor ?? null;
-    const lost = this.unreported.get(id);
-    this.unreported.delete(id);
-    let truncated = false;
-    if (existing) {
-      truncated = lost !== undefined || (cursor !== null && !this.events.issued(cursor));
-    } else if (cursor !== null) {
-      const replay = this.events.poll(params.name, cursor, Number.MAX_SAFE_INTEGER, params.maxAgeMs);
-      // An abandoned event at or before the cursor is not in the replay.
-      truncated = replay.truncated || (lost !== undefined && Number(cursor.split(":")[1]) >= lost);
-      for (const event of replay.events) this.start(sub, event);
-    }
-    // A new subscription is sent the ask that is still pending, unless its cursor is past it. A subscription
-    // read from the file is not new. The event keeps its eventId, so a receiver that has it already can drop it.
-    const ask = existing ? undefined : this.events.pending(params.name);
-    if (ask && !(cursor !== null && this.events.issued(cursor) && Number(cursor.split(":")[1]) >= seqOf(ask))) this.start(sub, ask);
-    this.log(`webhook ${existing ? "refresh" : "subscribe"} ${id} ${params.name} principal=${principal} expires=${expiresAt === null ? "never" : new Date(expiresAt).toISOString()}${key ? ` encryption=${key.scheme}` : ""}`);
+    return status;
+  }
 
-    return {
-      id,
-      refreshBefore: expiresAt === null ? null : new Date(expiresAt).toISOString(),
-      cursor: this.watermark(id),
-      truncated,
-      ...(key ? { delivery: { encryption: { scheme: key.scheme } } } : {}),
-      ...(status ? { deliveryStatus: status } : {}),
-    };
+  /** Starts the retained events after the cursor for a new subscription. Returns whether events before it were lost. */
+  private replay(sub: Subscription, refresh: boolean, cursor: string | null, maxAgeMs: number | undefined): boolean {
+    const lost = this.unreported.get(sub.id);
+    this.unreported.delete(sub.id);
+    if (refresh) return lost !== undefined || (cursor !== null && !this.events.issued(cursor));
+    if (cursor === null) return false;
+    const replay = this.events.poll(sub.name, cursor, Number.MAX_SAFE_INTEGER, maxAgeMs);
+    for (const event of replay.events) this.start(sub, event);
+    // An abandoned event at or before the cursor is not in the replay.
+    return replay.truncated || (lost !== undefined && Number(cursor.split(":")[1]) >= lost);
+  }
+
+  /**
+   * Sends a new subscription the ask that is still pending, unless its cursor is past it. A subscription
+   * read from the file is not new. The event keeps its eventId, so a receiver that has it already can drop it.
+   */
+  private sendPendingAsk(sub: Subscription, cursor: string | null): void {
+    const ask = this.events.pending(sub.name);
+    if (ask && !(cursor !== null && this.events.issued(cursor) && Number(cursor.split(":")[1]) >= seqOf(ask))) this.start(sub, ask);
   }
 
   /** Removes the subscription with this key. Returns whether one existed. */
@@ -566,59 +482,59 @@ export class WebhookHub {
     return sending ? this.events.cursorAfter(sending) : this.events.head();
   }
 
+  /** Takes one of the subscription's `MAX_POSTS` turns to POST. Answers a promise to wait for when none is free. */
+  private turn(id: string): Promise<void> | undefined {
+    const posts = this.posting.get(id) ?? { under: 0, waiting: [] };
+    this.posting.set(id, posts);
+    if (posts.under < MAX_POSTS) {
+      posts.under++;
+      return undefined;
+    }
+    return new Promise((resolve) => posts.waiting.push(resolve));
+  }
+
+  /** Gives a turn back. It goes to the delivery that has waited longest. */
+  private turnOver(id: string): void {
+    const posts = this.posting.get(id);
+    if (!posts) return;
+    const next = posts.waiting.shift();
+    if (next) next();
+    else if (--posts.under === 0) this.posting.delete(id);
+  }
+
   /**
    * One event to one subscription. Each attempt is signed again, and sealed again when the subscription has a key.
    * 410, 413 and a body over 256 KiB are not retried. A delivery given up on is counted in `abandoned`.
+   * A 410 refuses the one delivery, and the subscription stays as it was (SEP-3415, "Webhook event delivery").
    */
   private async deliver(sub: Subscription, event: EventOccurrence): Promise<void> {
-    const { name, eventId } = event;
     const id = sub.id;
     let failed = false;
     const retried = (by: number) => this.retrying.set(id, (this.retrying.get(id) ?? 0) + by);
     try {
       for (let attempt = 0; ; attempt++) {
-        // A refresh replaces the stored object, so read it again before and after each attempt.
-        const current = this.subs.get(id);
-        if (!current || (current.expiresAt !== null && current.expiresAt <= this.now())) return;
-        const secrets = [current.secret, ...(current.previous && current.previous.until > this.now() ? [current.previous.secret] : [])];
-        let error: DeliveryErrorReason;
+        // With a turn free the POST starts in the call that started the delivery. The wait before a retry holds no turn.
+        const turn = this.turn(id);
+        if (turn) await turn;
         let status: number | undefined;
-        let body: string | undefined;
+        let error: DeliveryErrorReason;
         try {
-          body = this.body(current, event, this.watermark(id, event));
-        } catch {
-          // A key read from the file that cannot be sealed to. The event is not sent in the clear.
-        }
-        // Measured on the body as sent. A sealed one is about a third larger than its `data`.
-        if (body === undefined || Buffer.byteLength(body) > MAX_BODY_BYTES) {
-          this.abandon(current, event);
-          console.error(`[forge-mcp-server] ${name} ${eventId} ${body === undefined ? "could not be sealed for" : "is over 256 KiB as sent to"} ${id} and was not delivered`);
-          return;
-        }
-        const started = Date.now();
-        const note = (result: string | number) => this.log(`webhook delivery ${name} ${eventId} to ${id} attempt ${attempt + 1}: ${result} in ${Date.now() - started} ms`);
-        try {
-          ({ status } = await this.post(current.url, this.headers(id, eventId, secrets, body), body));
-          note(status);
-          error = status >= 500 ? "http_5xx" : "http_4xx";
-        } catch (err) {
-          error = reasonOf(err);
-          note(error);
+          // A refresh replaces the stored object, so read it again before and after each attempt.
+          const current = this.subs.get(id);
+          if (!current || (current.expiresAt !== null && current.expiresAt <= this.now())) return;
+          const secrets = [current.secret, ...(current.previous && current.previous.until > this.now() ? [current.previous.secret] : [])];
+          const body = this.sendable(current, event);
+          if (body === undefined) return;
+          ({ status, error } = await this.attempt(current, event, secrets, body, attempt));
+        } finally {
+          this.turnOver(id);
         }
         const latest = this.subs.get(id);
         if (!latest) return;
         if (status !== undefined && status >= 200 && status < 300) {
           if (failed) retried(-1);
           failed = false;
-          latest.lastDeliveryAt = new Date(this.now()).toISOString();
-          // An earlier event may still be failing, or lost and not yet reported by a refresh.
-          if (this.retrying.get(id)) return;
-          if (latest.abandoned) {
-            latest.recovered = true;
-          } else {
-            latest.lastError = null;
-            delete latest.failedSince;
-          }
+          this.delivered(latest);
           return;
         }
         if (!failed) retried(1);
@@ -629,7 +545,7 @@ export class WebhookHub {
         const wait = this.retryDelaysMs[attempt];
         if (status === 410 || status === 413 || wait === undefined) {
           this.abandon(latest, event);
-          console.error(`[forge-mcp-server] webhook delivery of ${eventId} to ${id} failed: ${error}`);
+          console.error(`[forge-mcp-server] webhook delivery of ${event.eventId} to ${id} failed: ${error}`);
           return;
         }
         await new Promise((resolve) => setTimeout(resolve, wait).unref());
@@ -637,6 +553,50 @@ export class WebhookHub {
     } finally {
       if (failed) retried(-1);
       if (!this.retrying.get(id)) this.retrying.delete(id);
+    }
+  }
+
+  /** The body to send, or undefined after giving up on an event that cannot be sealed or is too large. */
+  private sendable(sub: Subscription, event: EventOccurrence): string | undefined {
+    let body: string | undefined;
+    try {
+      body = this.body(sub, event, this.watermark(sub.id, event));
+    } catch {
+      // A key read from the file that cannot be sealed to. The event is not sent in the clear.
+    }
+    // Measured on the body as sent. A sealed one is about a third larger than its `data`.
+    if (body !== undefined && Buffer.byteLength(body) <= MAX_BODY_BYTES) return body;
+    this.abandon(sub, event);
+    console.error(`[forge-mcp-server] ${event.name} ${event.eventId} ${body === undefined ? "could not be sealed for" : "is over 256 KiB as sent to"} ${sub.id} and was not delivered`);
+    return undefined;
+  }
+
+  /** One POST of the event. Answers the status, when there was one, and what to record if it is not a success. */
+  private async attempt(sub: Subscription, event: EventOccurrence, secrets: string[], body: string, attempt: number): Promise<{ status?: number; error: DeliveryErrorReason }> {
+    const { name, eventId } = event;
+    const started = Date.now();
+    const note = (result: string | number) => this.log(`webhook delivery ${name} ${eventId} to ${sub.id} attempt ${attempt + 1}: ${result} in ${Date.now() - started} ms`);
+    try {
+      const { status } = await this.post(sub.url, this.headers(sub.id, eventId, secrets, body), body);
+      note(status);
+      return { status, error: status >= 500 ? "http_5xx" : "http_4xx" };
+    } catch (err) {
+      const error = reasonOf(err);
+      note(error);
+      return { error };
+    }
+  }
+
+  /** Records a delivery that the callback accepted. */
+  private delivered(sub: Subscription): void {
+    sub.lastDeliveryAt = new Date(this.now()).toISOString();
+    // An earlier event may still be failing, or lost and not yet reported by a refresh.
+    if (this.retrying.get(sub.id)) return;
+    if (sub.abandoned) {
+      sub.recovered = true;
+    } else {
+      sub.lastError = null;
+      delete sub.failedSince;
     }
   }
 
