@@ -12,7 +12,8 @@ import type { ActivityLog } from "./log.js";
 import type { LobbyHost } from "./host.js";
 import type { GetText } from "./names.js";
 import { YOUR_MOVE } from "./seat-events.js";
-import { registerTools, seatStatus } from "./tools/index.js";
+import { registerTools } from "./tools/index.js";
+import { seatStatus } from "./tools/lobby.js";
 import type { WebhookHub } from "./webhooks.js";
 
 /** `package.json` sits next to `dist/` (or `src/`), like `skills/`. */
@@ -92,7 +93,7 @@ export function createServer(opts: CreateServerOptions = {}): McpServer {
     const registry = opts.registryFile?.();
     return { source: events.source, http: opts.servesHttp?.() ?? false, ...(url && { url }), ...(registry && { registry }) };
   };
-  registerTools(server, bridge, opts.log, opts.decks, opts.names, opts.deckSearch, opts.host, eventsInfo, () => events.streaming(YOUR_MOVE));
+  registerTools(server, { bridge, log: opts.log, decks: opts.decks, names: opts.names, deckSearch: opts.deckSearch, host: opts.host, events: eventsInfo, isStreaming: () => events.streaming(YOUR_MOVE) });
   registerEvents(server, events, opts.webhooks && { hub: opts.webhooks, principal: opts.principal }, opts.log);
 
   server.registerResource(

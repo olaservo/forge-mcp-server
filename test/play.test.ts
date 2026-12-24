@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Bridge } from "../src/bridge.js";
 import { EventLog } from "../src/event-log.js";
 import { MoveTracker, type SeatStatus } from "../src/seat-events.js";
-import { seatStatus, withoutIdleDraft } from "../src/tools/index.js";
+import { seatStatus, withoutIdleDraft } from "../src/tools/lobby.js";
 import { connect, fakeBridge } from "./helpers.js";
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8")) as Record<string, unknown>;
