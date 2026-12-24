@@ -1,7 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { createServer, type AddressInfo } from "node:net";
-import { delimiter } from "node:path";
-import { SETUP_HINT, bridgeJar as defaultBridgeJar, forgeJar, versionMismatch } from "./forge-paths.js";
+import { SETUP_HINT } from "./forge-paths.js";
+import { findJars, freePort, javaArgs, logAs } from "./java-launch.js";
 
 /**
  * HTTP client for the Forge agent bridge (forge-agent-bridge), a headless Forge network client
@@ -23,18 +22,6 @@ export interface BridgeOptions {
   freePort?: () => Promise<number>;
   /** Starts the Java process. Default: `spawn` from node:child_process. */
   spawn?: typeof spawn;
-}
-
-/** A loopback port that is free now. */
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as AddressInfo;
-      probe.close(() => resolve(port));
-    });
-  });
 }
 
 /**
@@ -160,38 +147,24 @@ export class Bridge {
 
   private async start(timeoutMs: number): Promise<"already-running" | "started" | "not-configured"> {
     if (await this.isUp()) return "already-running";
-    const jar = this.opts.jar ?? forgeJar();
-    const bridgeJar = this.opts.bridgeJar ?? defaultBridgeJar();
-    if (!jar || !bridgeJar) return "not-configured";
-    const mismatch = versionMismatch(jar, bridgeJar);
-    if (mismatch) throw new BridgeError(mismatch);
-    const cwd = this.opts.cwd ?? process.env.FORGE_HOME ?? process.cwd();
+    const jars = findJars(this.opts);
+    if (!jars) return "not-configured";
+    if (jars.mismatch) throw new BridgeError(jars.mismatch);
     // A process from an earlier start that never answered would hold the port
     this.stop();
     if (this.own) {
       this.baseUrl = `http://127.0.0.1:${await (this.opts.freePort ?? freePort)()}`;
     }
     const port = new URL(this.baseUrl!).port || "36744";
-    const args = [
-      "-Djava.awt.headless=true",
-      "-Dfile.encoding=UTF-8",
-      "-Dio.netty.tryReflectionSetAccessible=true",
-      ...(this.opts.javaArgs ?? ["-Xmx2048m"]),
-      "-cp",
-      [bridgeJar, jar].join(delimiter),
-      "forge.agent.AgentMain",
-      "--port",
-      port,
-      "--exit-with-parent",
-      ...autoJoinArgs(),
-    ];
-    const child = (this.opts.spawn ?? spawn)("java", args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const args = [...javaArgs(jars, "forge.agent.AgentMain", this.opts.javaArgs), "--port", port, "--exit-with-parent", ...autoJoinArgs()];
+    const child = (this.opts.spawn ?? spawn)("java", args, { cwd: jars.cwd, stdio: ["ignore", "pipe", "pipe"] });
     this.child = child;
     // Without a listener, a `java` that cannot be run ends this process
     let failed: Error | undefined;
     child.on("error", (e) => (failed = e));
-    child.stdout?.on("data", (d: Buffer) => process.stderr.write(`[forge-bridge] ${d}`));
-    child.stderr?.on("data", (d: Buffer) => process.stderr.write(`[forge-bridge] ${d}`));
+    const log = logAs("forge-bridge");
+    child.stdout?.on("data", log);
+    child.stderr?.on("data", log);
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       if (child.exitCode !== null) {
