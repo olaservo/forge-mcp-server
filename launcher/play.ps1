@@ -4,8 +4,9 @@
 # -CheckOnly starts a host on another port and an agent's seat that loads its skill and stops before any model call.
 #   -Agent <name> checks that agent. Without it the check uses Haiku.
 # -Agents lists the agents the launcher offers and where each one's key comes from, then stops. agents.md describes them.
-# -Page asks its questions on a page in the browser, which page.ps1 serves on this PC.
-param([string]$PinRoot, [string]$GameDir = 'C:\tools\forge-game', [int]$Port = 36743, [switch]$NoInstall, [switch]$CheckOnly, [switch]$Page, [switch]$Agents, [string]$Agent)
+# It asks its questions on a page in the browser, which page.ps1 serves on this PC. -Typed asks them in this window.
+# -Page does nothing. An earlier launcher needed it for the page, and its bootstrap.ps1 and shortcut still pass it.
+param([string]$PinRoot, [string]$GameDir = 'C:\tools\forge-game', [int]$Port = 36743, [switch]$NoInstall, [switch]$CheckOnly, [switch]$Typed, [switch]$Page, [switch]$Agents, [string]$Agent)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Import-Module (Join-Path $PSScriptRoot 'pin.psm1') -Force
@@ -470,10 +471,11 @@ try {
             $s.TargetPath = Join-Path $GameDir 'Forge game.cmd'; $s.WorkingDirectory = $GameDir; $s.Save()
             Say 'Put a "Forge game" shortcut on the desktop. Use it next time.' 'Green'
         }
+        # An earlier launcher made a second shortcut for the page, which "Forge game" opens now.
         $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Forge game page.lnk'
-        if (-not (Test-Path -LiteralPath $lnk)) {
+        if (Test-Path -LiteralPath $lnk) {
             $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
-            $s.TargetPath = Join-Path $GameDir 'Forge game.cmd'; $s.Arguments = '-Page'; $s.WorkingDirectory = $GameDir; $s.Save()
+            if ($s.TargetPath -eq (Join-Path $GameDir 'Forge game.cmd') -and $s.Arguments -eq '-Page') { Remove-Item -LiteralPath $lnk -Force }
         }
     }
 
@@ -515,7 +517,16 @@ try {
         $Port = 36753
         $copilotSession = Join-Path $GameDir 'check-copilot.json'
     } else {
-        $game = if ($Page) { Ask-GamePage $settings.last $forge } else { Ask-Game $settings.last $forge }
+        $game = $null
+        if (-not $Typed) {
+            try { $game = Ask-GamePage $settings.last $forge }
+            catch {
+                if ($web) { try { $web.listener.Stop() } catch { } }
+                $web = $null
+                Say "The page did not open: $($_.Exception.Message) The questions are in this window." 'Yellow'
+            }
+        }
+        if (-not $game) { $game = Ask-Game $settings.last $forge }
         if ($game.mode -eq 'quit') { return }
         if ($game.mode -eq 'move') {
             Set-PagePhase 'moving'
