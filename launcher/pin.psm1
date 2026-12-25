@@ -150,7 +150,14 @@ function Get-EventLoop($pin, [string]$GameDir) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     # Without its progress bar the download is many times faster.
     $ProgressPreference = 'SilentlyContinue'
-    Invoke-WebRequest -UseBasicParsing $url -OutFile $path
+    # raw.githubusercontent.com answers 503 now and then, and the next request goes through.
+    for ($attempt = 1; ; $attempt++) {
+        try { Invoke-WebRequest -UseBasicParsing $url -OutFile $path; break }
+        catch {
+            if ($attempt -ge 4) { Stop-Here "GitHub did not send event_loop.py after $attempt tries: $($_.Exception.Message) Start the game again in a minute." }
+            Start-Sleep -Seconds (3 * $attempt)
+        }
+    }
     if ((Get-Sha256 $path) -ne $loop.sha256) { Remove-Item -LiteralPath $path; Stop-Here "event_loop.py from $url does not match the sha256 in pin.json." }
     return $path
 }
