@@ -1,6 +1,6 @@
 # Launcher
 
-This is an example of one way to run the server, the setup we use at home. The server and its tools do not depend on it, and its choices are ours: Windows, seats run by fast-agent on Haiku unless another model is set up, Codex or the server's chat as the copilot, and one shared folder that pins the versions. Copy it or change it for another setup.
+This is an example of one way to run the server, the setup we use at home. The server and its tools do not depend on it, and its choices are ours: Windows, seats run by fast-agent on Haiku or DeepSeek unless another model is set up, Codex or the server's chat as the copilot, and one shared folder that pins the versions. Copy it or change it for another setup.
 
 A Windows launcher in `launcher/` that hosts a Forge draft on a PC, or sends an agent's seat to one hosted on another PC. Every PC that uses it plays on the Forge build and server version one `pin.json` names, in a folder they all reach, such as a share on the home network. Windows PowerShell 5.1, Java 17 or newer and Node 24 or newer. A Haiku seat also needs [uv](https://docs.astral.sh/uv/) and an Anthropic API key.
 
@@ -14,7 +14,7 @@ A Windows launcher in `launcher/` that hosts a Forge draft on a PC, or sends an 
 powershell -ExecutionPolicy Bypass -File launcher\move.ps1 -PinRoot \\server\share\forge -Server 0.7.0-rc.5
 ```
 
-The launcher's third choice, "Move every PC to today's Forge build", runs it with `-Server auto`: npm's `latest`, or its `next`, whichever bundles a bridge for the build. When the pin is behind Forge's daily, the launcher says so at start. Forge on Android offers each daily as an update in the app, so move the pin and press Update Now on the phone on the same day.
+`-FastAgent <version>` changes the fast-agent version the seats run, and the pin keeps the one it has without it. The launcher's third choice, "Move every PC to today's Forge build", runs it with `-Server auto`: npm's `latest`, or its `next`, whichever bundles a bridge for the build. When the pin is behind Forge's daily, the launcher says so at start. Forge on Android offers each daily as an update in the app, so move the pin and press Update Now on the phone on the same day.
 
 The `Forge daily` workflow in this repo hosts a scripted draft on each new daily with the bundled bridge jar and plays three turns. Before a move to the newest daily, `move.ps1` says whether that run passed, and asks before going on when it did not.
 
@@ -39,7 +39,7 @@ The page starts with who plays: one person against an agent, two people, two peo
 
 ## Agents
 
-A seat is run by fast-agent, and Haiku (`anthropic.claude-haiku-5-5`) is always offered. `%USERPROFILE%\.forge-seat\agents.json` adds agents, each a lobby name and a fast-agent model from any provider it supports, and can name the copilot chat's model and where each key comes from. The launcher only reads the file. [launcher/agents.md](../launcher/agents.md) describes it for an agent such as Claude Code or Codex, and the page has a prompt to give one. `play.ps1 -Agents` lists the agents with where each key comes from and says what is wrong with the file. A key that no file names is asked for on the page the first time, or in the launcher window with `-Typed`, and kept encrypted for that Windows user.
+A seat is run by fast-agent, and two agents are always offered: Haiku (`anthropic.claude-haiku-5-5`) and DeepSeek (`hf.deepseek-ai/DeepSeek-V4.1-Flash-1214:morph`, through Hugging Face). A seat's fast-agent has its own folder under `seats`, and does not load the plugins a person has installed for their own fast-agent. `%USERPROFILE%\.forge-seat\agents.json` adds agents, each a lobby name and a fast-agent model from any provider it supports, and can name the copilot chat's model and where each key comes from. The launcher only reads the file. [launcher/agents.md](../launcher/agents.md) describes it for an agent such as Claude Code or Codex, and the page has a prompt to give one. `play.ps1 -Agents` lists the agents with where each key comes from and says what is wrong with the file. A key that no file names is asked for on the page the first time, or in the launcher window with `-Typed`, and kept encrypted for that Windows user.
 
 ## Settings
 

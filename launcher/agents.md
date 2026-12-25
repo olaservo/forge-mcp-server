@@ -24,7 +24,7 @@ One file: `%USERPROFILE%\.forge-seat\agents.json`. Create it if it is not there.
   - `name`: the agent's name in the Forge lobby and in the launcher. 1 to 16 letters, digits and spaces, starting with a letter. In a pod of six the seats are `name 1` to `name 6`.
   - `model`: a fast-agent model string with its provider first, `provider.model`. Examples: `anthropic.claude-haiku-5-5`, `openai.<model>`, `google.<model>`, `openrouter.<vendor>/<model>`, `hf.<org>/<model>:<provider>`, `generic.<model>` for a local Ollama. [fast-agent's provider docs](https://fast-agent.ai/models/llm_providers/) list the providers and the options a string can carry.
   - `note`: optional, shown beside the name. A good place for the model's full name and its price.
-- `Haiku`, on `anthropic.claude-haiku-5-5`, is always offered. An entry named `Haiku` replaces it.
+- Two agents are always offered: `Haiku`, on `anthropic.claude-haiku-5-5`, and `DeepSeek`, on `hf.deepseek-ai/DeepSeek-V4.1-Flash-1214:morph` through Hugging Face, which needs `HF_TOKEN`. An entry with either name replaces that one.
 - `copilot.model`: the model for the copilot chat in the launcher window. It calls the Anthropic API directly, so this is an Anthropic model id with no provider in front, such as `claude-haiku-5-5`. A Codex copilot uses whatever Codex is set to.
 - `keys`: where a key comes from, by the environment variable fast-agent reads it from.
 
@@ -54,5 +54,5 @@ This check does not know whether a model exists. A wrong model id shows only whe
 
 - What each model costs, from the provider's price page, before you add it. A seat calls its model at every pick and every decision in a game, and a pod has six seats.
 - Which models you added and which key each one needs.
-- That Haiku is the only model that has played through this launcher as of forge-mcp-server 0.7.0-rc.11. Others should work if fast-agent supports them and they call tools well. A model released after the pinned fast-agent version may not be in its list of known models.
+- That Haiku and DeepSeek V4.1 Flash have each played whole games through this launcher, as of forge-mcp-server 0.7.0-rc.18. Others should work if fast-agent supports them and they call tools well. A model released after the pinned fast-agent version may not be in its list of known models.
 - That the new agents show on the launcher's page the next time it starts.

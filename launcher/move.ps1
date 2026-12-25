@@ -4,6 +4,7 @@
 #   move.ps1 -PinRoot <shared folder> -Build <build>        a build already in the shared folder, to go back to it
 #   -Server <version>                                       another forge-mcp-server version. Without it the pin keeps its own.
 #   -Server auto                                            npm's latest, or its next, whichever has a bridge for the build
+#   -FastAgent <version>                                    another fast-agent version for the seats. Without it the pin keeps its own.
 # It downloads the installer and the Android app, checks them against GitHub's sha256, copies them to <shared folder>\<build>,
 # installs the build and the server on this PC, and changes pin.json last. A build that fails any step leaves the pin as it was.
 param(
@@ -11,6 +12,7 @@ param(
     [string]$Release = 'daily-snapshots',
     [string]$Build,
     [string]$Server,
+    [string]$FastAgent,
     [string]$GameDir = 'C:\tools\forge-game'
 )
 $ErrorActionPreference = 'Stop'
@@ -20,6 +22,10 @@ Import-Module (Join-Path $PSScriptRoot 'pin.psm1') -Force
 $pinPath = Join-Path $PinRoot 'pin.json'
 $old = if (Test-Path -LiteralPath $pinPath) { [IO.File]::ReadAllText($pinPath) | ConvertFrom-Json } else { $null }
 if (-not $Server) { if ($old) { $Server = $old.server } else { throw 'This is the first pin here, so -Server <forge-mcp-server version> is needed.' } }
+if ($FastAgent) {
+    if ($FastAgent -notmatch '^\d+\.\d+\.\d+$') { throw "-FastAgent takes a version such as 0.11.5, not '$FastAgent'." }
+    try { [void](Invoke-RestMethod "https://pypi.org/pypi/fast-agent-mcp/$FastAgent/json") } catch { throw "PyPI has no fast-agent-mcp $FastAgent, or it cannot be reached." }
+}
 
 # forge-mcp-server's "Forge daily" workflow on GitHub hosts a draft on each new daily with the released bridge. This says
 # how its run on a daily published at $published went, and asks before a move to a daily it failed on.
@@ -124,8 +130,9 @@ if (-not $bridge) { throw "npm has no forge-mcp-server $Server." }
 if (-not (Fits $bridge)) { throw "forge-mcp-server $Server bundles a bridge built for Forge $($bridge.forge), not $Build." }
 
 $fastAgent = if ($old -and $old.fastAgent) { $old.fastAgent } else {
-    [ordered]@{ version = '0.10.82'; eventLoop = [ordered]@{ commit = 'ccff3c43d6517177d13a8bfa9496abc8c0088fa2'; sha256 = '661b4283fffae0444d6c37ef3814b608d433afb9c482614bc168f74eb6135ec2' } }
+    [ordered]@{ version = '0.11.5'; eventLoop = [ordered]@{ commit = 'ccff3c43d6517177d13a8bfa9496abc8c0088fa2'; sha256 = '661b4283fffae0444d6c37ef3814b608d433afb9c482614bc168f74eb6135ec2' } }
 }
+if ($FastAgent) { $fastAgent = [ordered]@{ version = $FastAgent; eventLoop = $fastAgent.eventLoop } }
 $pin = [ordered]@{
     forge = $Build
     installer = $installerPin
