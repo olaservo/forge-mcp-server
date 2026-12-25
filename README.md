@@ -32,7 +32,7 @@ Claude Code 2.1.332 on Windows starts `npx` as it is. An older version may need 
 
 ### Prerelease
 
-`@olaservo/forge-mcp-server@next` is the newest prerelease, 0.7.0-rc.17. Since 0.6.2 it has events run by the host (booster drafts, sealed, two-player drafts, tables for the matches after), a read-only copilot for a person's seat, and the Windows [launcher](docs/launcher.md). Its [releases](https://github.com/olaservo/forge-mcp-server/releases) say what each one added and what was run. It bundles bridge 0.1.12-rc.7 for Forge 2.0.17, which is a daily snapshot so far, and was built against 2.0.17-SNAPSHOT-12.24. Set `FORGE_HOME` to a folder with that version, and have every player run it. For Forge 2.0.16, set `FORGE_BRIDGE_JAR` to the 2.0.16 jar of the [bridge's prerelease](https://github.com/olaservo/forge-agent-bridge/releases/tag/v0.1.12-rc.7).
+`@olaservo/forge-mcp-server@next` is the newest prerelease, 0.7.0-rc.18. Since 0.6.2 it has events run by the host (booster drafts, sealed, two-player drafts, tables for the matches after), a read-only copilot for a person's seat, and the Windows [launcher](docs/launcher.md). Its [releases](https://github.com/olaservo/forge-mcp-server/releases) say what each one added and what was run. It bundles bridge 0.1.12-rc.7 for Forge 2.0.17, which is a daily snapshot so far, and was built against 2.0.17-SNAPSHOT-12.24. Set `FORGE_HOME` to a folder with that version, and have every player run it. For Forge 2.0.16, set `FORGE_BRIDGE_JAR` to the 2.0.16 jar of the [bridge's prerelease](https://github.com/olaservo/forge-agent-bridge/releases/tag/v0.1.12-rc.7).
 
 ## Hosting
 

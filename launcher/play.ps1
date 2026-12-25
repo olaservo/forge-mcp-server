@@ -61,11 +61,14 @@ function Set-Setting($settings, [string]$name, $value) {
     if ($settings.PSObject.Properties[$name]) { $settings.$name = $value } else { $settings | Add-Member -NotePropertyName $name -NotePropertyValue $value }
 }
 
-# The agents that can take a seat, the copilot chat's model, and what is wrong with agents.json. Haiku is always there.
+# The agents that can take a seat, the copilot chat's model, and what is wrong with agents.json. Haiku and DeepSeek are always there.
 # agents.md describes the file. The launcher reads it and never writes it.
 function Read-Agents {
     $found = @{
-        agents = @(New-Object PSObject -Property @{ name = 'Haiku'; model = 'anthropic.claude-haiku-5-5'; note = 'Claude Haiku 5.5' })
+        agents = @(
+            (New-Object PSObject -Property @{ name = 'Haiku'; model = 'anthropic.claude-haiku-5-5'; note = 'Claude Haiku 5.5' }),
+            (New-Object PSObject -Property @{ name = 'DeepSeek'; model = 'hf.deepseek-ai/DeepSeek-V4.1-Flash-1214:morph'; note = 'DeepSeek V4.1 Flash, through Hugging Face' })
+        )
         copilotModel = 'claude-haiku-5-5'; keys = $null; problems = @()
     }
     if (-not (Test-Path -LiteralPath $agentsPath)) { return $found }
@@ -288,7 +291,7 @@ function Get-Summary([string]$variant) {
 
 function Format-Line([int]$number, [string]$name, [string]$summary) { '  {0,4}  {1,-17} {2}' -f $number, $name, $summary }
 
-# Which agent takes the seats, when agents.json names more than Haiku.
+# Which agent takes the seats.
 function Ask-Agent($game) {
     if ($roster.Count -lt 2) { return }
     Say "`nWhich agent?"
@@ -406,9 +409,12 @@ function Start-Seat([string]$name, [string]$task, [string[]]$extra, [string]$log
     $uvArgs = "run --no-project --python 3.13 --with fast-agent-mcp==$($pin.fastAgent.version) python $(Quote (Join-Path $PSScriptRoot 'seat.py')) $(Quote (Join-Path $dir 'argv.json'))"
     # The key is in the environment only while the seat starts, so the host and Forge do not inherit it.
     if ($keyName -and $seatKey) { Set-Item "env:$keyName" $seatKey }
+    # fast-agent loads the plugins of FAST_AGENT_HOME, or of the user's own .fast-agent folder. A seat gets its own folder, which has none.
+    $homeBefore = $env:FAST_AGENT_HOME
+    $env:FAST_AGENT_HOME = Join-Path $dir '.fast-agent'
     try {
         $p = Start-Process uv.exe $uvArgs -WorkingDirectory $dir -NoNewWindow -PassThru -RedirectStandardOutput "$base.log" -RedirectStandardError "$base.err.log"
-    } finally { if ($keyName) { Remove-Item "env:$keyName" -ErrorAction SilentlyContinue } }
+    } finally { if ($keyName) { Remove-Item "env:$keyName" -ErrorAction SilentlyContinue }; $env:FAST_AGENT_HOME = $homeBefore }
     # Without its handle the object has no exit code, and looks the process up again by its id.
     [void]$p.Handle
     [void]$started.Add($p)
@@ -452,7 +458,7 @@ try {
     $roster = @($read.agents); $copilotModel = $read.copilotModel; $agentKeys = $read.keys
     foreach ($problem in $read.problems) { Say $problem 'Yellow' }
     if ($Agents) {
-        Say "Agents the launcher offers. Each takes a seat with fast-agent.$(if (Test-Path -LiteralPath $agentsPath) { " With the ones in ${agentsPath}:" } else { " There is no $agentsPath yet, so only Haiku:" })"
+        Say "Agents the launcher offers. Each takes a seat with fast-agent.$(if (Test-Path -LiteralPath $agentsPath) { " With the ones in ${agentsPath}:" } else { " There is no $agentsPath yet, so only the two that are built in:" })"
         foreach ($a in $roster) { Say ('  {0,-16} {1}   {2}' -f $a.name, $a.model, (Describe-Key $settings (Get-KeyName $a.model))) }
         Say "Copilot in the launcher window: $copilotModel   $(Describe-Key $settings 'ANTHROPIC_API_KEY')"
         if ($read.problems.Count) { exit 1 }
