@@ -146,8 +146,8 @@ function Read-Dpapi([string]$path) {
     } catch { return '' }
 }
 
-# A key for a seat or the copilot chat: its environment variable, or its source, or one pasted here once and kept encrypted
-# for this Windows user.
+# A key for a seat or the copilot chat: its environment variable, or its source, or one pasted on the page once and kept
+# encrypted for this Windows user. Without the page it is pasted in this window.
 function Get-Key($settings, [string]$name, [string]$who) {
     $set = [Environment]::GetEnvironmentVariable($name)
     if ($set) { return $set }
@@ -167,10 +167,16 @@ function Get-Key($settings, [string]$name, [string]$who) {
         if ($own -and $own.dpapi -and $own.dpapi -ne $source.dpapi -and (Test-File $own.dpapi)) { $value = Read-Dpapi $own.dpapi; if ($value) { return $value } }
     }
     $file = Join-Path $env:USERPROFILE ".forge-seat\$($name.ToLower()).dpapi"
-    if ($web) { [void]$web.log.Add("The launcher window asks for $name.") }
-    $secure = Read-Host "`n$who needs $name. Paste the key here. It is kept encrypted for this Windows user in $file. Or press Enter to go on without one, for a provider fast-agent is signed in to" -AsSecureString
+    if ($web) {
+        # Not through Say: the page shows the question itself.
+        Write-Host "`n$who needs $name. The page in the browser asks for it."
+        $secure = New-Object Security.SecureString
+        foreach ($c in (Read-PageKey $name $who $file).ToCharArray()) { $secure.AppendChar($c) }
+    } else {
+        $secure = Read-Host "`n$who needs $name. Paste the key here. It is kept encrypted for this Windows user in $file. Or press Enter to go on without one, for a provider fast-agent is signed in to" -AsSecureString
+    }
     Assert-NotStopped
-    if (-not $secure.Length) { Say "No key typed, so $who starts without $name."; return '' }
+    if (-not $secure.Length) { Say "No key given, so $who starts without $name."; return '' }
     $secure | ConvertFrom-SecureString | Set-Content -LiteralPath $file
     $keys = if ($settings.keys) { $settings.keys } else { New-Object PSObject }
     Set-Setting $keys $name (New-Object PSObject -Property @{ dpapi = $file })
@@ -197,7 +203,7 @@ function Describe-Key($settings, [string]$name) {
         return "$name is not in $($source.env)"
     }
     if ($source) { return "$name is kept encrypted in $($source.dpapi)" }
-    return "$name is not set yet. The launcher window asks for it the first time."
+    return "$name is not set yet. The launcher asks for it the first time."
 }
 
 # A game with the last one's answers. One saved before agents.json names Haiku.
@@ -426,6 +432,18 @@ function Wait-Game($proc) {
     $env:ANTHROPIC_API_KEY = $null
 }
 
+# After a seat has ended with a problem: the end of its log, and where a key the provider refused comes from.
+function Say-SeatProblem($seat, [string]$log) {
+    if (-not $seat.ExitCode -or ($web -and $web.stopped)) { return }
+    Say "`n$seatName stopped with a problem. Its log ends:" 'Yellow'
+    Say-Tail $log 3
+    if ($keyName -and (Select-String -LiteralPath $log -Pattern 'Error code: 40[13]' -Quiet)) {
+        $source = Get-KeySource $settings $keyName
+        $again = if (-not [Environment]::GetEnvironmentVariable($keyName) -and $source -and $source.dpapi) { ' Delete that file and start again to give another one.' } else { '' }
+        Say "The provider refused the key. $(Describe-Key $settings $keyName).$again" 'Yellow'
+    }
+}
+
 $exitCode = 0
 $moved = $false
 try {
@@ -593,6 +611,7 @@ try {
         Set-PagePhase 'sent'
         Say "`n$seatName is taking its seat. Leave this window open until the match is over. Close it to take $seatName out.`nLogs: $logs\$stamp-$seatLog.*"
         $seat.WaitForExit()
+        Say-SeatProblem $seat (Join-Path $logs "$stamp-$seatLog.log")
         Say "`n$seatName has left."
         return
     }
@@ -701,7 +720,10 @@ try {
             $ErrorActionPreference = 'Stop'
             if ($chat -notmatch 'Copilot > Tester is in no draft or game') { Say $chat; throw 'The copilot chat check failed.' }
             Say "Check passed: the host was ready, $seatName's seat started on $model and stopped before any model call, and the copilot chat read the view.`n$out" 'Green'
-        } else { Say "`n$seatName has left. The host stops now." }
+        } else {
+            Say-SeatProblem $seat (Join-Path $logs "$stamp-$seatLog.log")
+            Say "`n$seatName has left. The host stops now."
+        }
     } else {
         Say "`nLeave this window open while you play. Close it to stop the host.`nLog: $hostLog"
         Wait-Game $server
