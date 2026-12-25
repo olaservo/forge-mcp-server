@@ -22,6 +22,10 @@ Import-Module (Join-Path $PSScriptRoot 'pin.psm1') -Force
 $pinPath = Join-Path $PinRoot 'pin.json'
 $old = if (Test-Path -LiteralPath $pinPath) { [IO.File]::ReadAllText($pinPath) | ConvertFrom-Json } else { $null }
 if (-not $Server) { if ($old) { $Server = $old.server } else { throw 'This is the first pin here, so -Server <forge-mcp-server version> is needed.' } }
+if ($FastAgent) {
+    if ($FastAgent -notmatch '^\d+\.\d+\.\d+$') { throw "-FastAgent takes a version such as 0.11.5, not '$FastAgent'." }
+    try { [void](Invoke-RestMethod "https://pypi.org/pypi/fast-agent-mcp/$FastAgent/json") } catch { throw "PyPI has no fast-agent-mcp $FastAgent, or it cannot be reached." }
+}
 
 # forge-mcp-server's "Forge daily" workflow on GitHub hosts a draft on each new daily with the released bridge. This says
 # how its run on a daily published at $published went, and asks before a move to a daily it failed on.
@@ -128,11 +132,7 @@ if (-not (Fits $bridge)) { throw "forge-mcp-server $Server bundles a bridge buil
 $fastAgent = if ($old -and $old.fastAgent) { $old.fastAgent } else {
     [ordered]@{ version = '0.11.5'; eventLoop = [ordered]@{ commit = 'ccff3c43d6517177d13a8bfa9496abc8c0088fa2'; sha256 = '661b4283fffae0444d6c37ef3814b608d433afb9c482614bc168f74eb6135ec2' } }
 }
-if ($FastAgent) {
-    if ($FastAgent -notmatch '^\d+\.\d+\.\d+$') { throw "-FastAgent takes a version such as 0.11.5, not '$FastAgent'." }
-    try { [void](Invoke-RestMethod "https://pypi.org/pypi/fast-agent-mcp/$FastAgent/json") } catch { throw "PyPI has no fast-agent-mcp $FastAgent, or cannot be reached." }
-    $fastAgent = [ordered]@{ version = $FastAgent; eventLoop = $fastAgent.eventLoop }
-}
+if ($FastAgent) { $fastAgent = [ordered]@{ version = $FastAgent; eventLoop = $fastAgent.eventLoop } }
 $pin = [ordered]@{
     forge = $Build
     installer = $installerPin
