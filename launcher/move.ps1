@@ -129,23 +129,27 @@ $bridge = Npm-View "@olaservo/forge-mcp-server@$Server" 'forgeAgentBridge'
 if (-not $bridge) { throw "npm has no forge-mcp-server $Server." }
 if (-not (Fits $bridge)) { throw "forge-mcp-server $Server bundles a bridge built for Forge $($bridge.forge), not $Build." }
 
-$fastAgent = if ($old -and $old.fastAgent) { $old.fastAgent } else {
+# Not named $fastAgent: PowerShell names ignore case, and that is the -FastAgent parameter, a string.
+$seatRunner = if ($old -and $old.fastAgent) { $old.fastAgent } else {
     [ordered]@{ version = '0.11.5'; eventLoop = [ordered]@{ commit = 'ccff3c43d6517177d13a8bfa9496abc8c0088fa2'; sha256 = '661b4283fffae0444d6c37ef3814b608d433afb9c482614bc168f74eb6135ec2' } }
 }
-if ($FastAgent) { $fastAgent = [ordered]@{ version = $FastAgent; eventLoop = $fastAgent.eventLoop } }
+if ($FastAgent) { $seatRunner = [ordered]@{ version = $FastAgent; eventLoop = $seatRunner.eventLoop } }
 $pin = [ordered]@{
     forge = $Build
     installer = $installerPin
     apk = $apkPin
     server = $Server
     bridge = [ordered]@{ name = "forge-agent-bridge-$($bridge.version)-forge-$($bridge.forge).jar"; sha256 = $bridge.sha256 }
-    fastAgent = $fastAgent
+    fastAgent = $seatRunner
     moved = [ordered]@{ at = (Get-Date).ToString('s'); by = $env:COMPUTERNAME }
 }
 
 # Install on this PC first. A build that will not unpack, or a server that will not install, stops here.
 $check = ($pin | ConvertTo-Json -Depth 5) | ConvertFrom-Json
 $check | Add-Member -NotePropertyName offline -NotePropertyValue $false
+if ([string]$check.fastAgent.version -notmatch '^\d+\.\d+\.\d+$' -or -not $check.fastAgent.eventLoop.commit -or -not $check.fastAgent.eventLoop.sha256) {
+    throw 'The new pin would name no fast-agent version or event loop. pin.json is as it was.'
+}
 $forge = Install-Forge $check $PinRoot $GameDir
 $pkg = Install-Server $check $GameDir
 $jar = Join-Path $pkg "bridge\$($pin.bridge.name)"
