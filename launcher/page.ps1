@@ -17,6 +17,7 @@ function Start-Page([string]$infoJson) {
         token = $token; url = "http://127.0.0.1:$port/$token/"; listener = $listener
         html = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'page.html'))
         info = $infoJson; phase = 'choose'; choice = $null; started = $started; stopped = $false; launcher = $PID
+        ask = $null; keyAnswer = $null
         tiles = (Read-Tiles); lastTile = (Join-Path $GameDir 'last-tile.txt')
         log = [Collections.ArrayList]::Synchronized((New-Object Collections.ArrayList))
     })
@@ -42,10 +43,15 @@ function Start-Page([string]$infoJson) {
                         $status = 200; $type = 'application/json; charset=utf-8'
                         $log = ConvertTo-Json -InputObject ([string[]]$web.log.ToArray()) -Compress
                         if (-not $log -or $log -notmatch '^\[') { $log = '[]' }
-                        $body = '{"phase":"' + $web.phase + '","log":' + $log + ',"info":' + $web.info + '}'
+                        $ask = if ($web.ask) { $web.ask } else { 'null' }
+                        $body = '{"phase":"' + $web.phase + '","log":' + $log + ',"ask":' + $ask + ',"info":' + $web.info + '}'
                     }
                     elseif ($what -eq 'POST start' -and $web.phase -eq 'choose' -and $req.ContentLength64 -lt 4096) {
                         $web.choice = (New-Object IO.StreamReader $req.InputStream, ([Text.Encoding]::UTF8)).ReadToEnd()
+                        $status = 200
+                    }
+                    elseif ($what -eq 'POST key' -and $web.phase -eq 'key' -and $req.ContentLength64 -lt 4096) {
+                        $web.keyAnswer = (New-Object IO.StreamReader $req.InputStream, ([Text.Encoding]::UTF8)).ReadToEnd()
                         $status = 200
                     }
                     elseif ($what -eq 'POST stop') {
@@ -97,12 +103,25 @@ function Read-Tiles {
     return $tiles
 }
 
-# Sets what the page shows as the launcher's step: choose, starting, ready, sent, moving, moved, ended or failed.
+# Sets what the page shows as the launcher's step: choose, starting, key, ready, sent, moving, moved, ended or failed.
 function Set-PagePhase([string]$phase) { if ($web) { $web.phase = $phase } }
 
 # Ends the launcher's step when Stop was pressed on the page. The page's thread has stopped what was already started,
 # and this keeps the launcher from starting more.
 function Assert-NotStopped { if ($web -and $web.stopped) { throw 'Stopped from the page.' } }
+
+# Asks on the page for a key and waits for the answer. Returns the key, or '' when the person goes on without one.
+# The key is never added to the lines the page shows.
+function Read-PageKey([string]$name, [string]$who, [string]$file) {
+    $before = $web.phase
+    $web.keyAnswer = $null
+    $web.ask = ConvertTo-Json -Compress @{ name = $name; who = $who; file = $file }
+    $web.phase = 'key'
+    try {
+        while ($null -eq $web.keyAnswer) { Assert-NotStopped; Start-Sleep -Milliseconds 200 }
+        try { return ([string]($web.keyAnswer | ConvertFrom-Json).key).Trim() } catch { return '' }
+    } finally { $web.keyAnswer = $null; $web.ask = $null; $web.phase = $before }
+}
 
 function Stop-Page {
     if (-not $web) { return }

@@ -57,7 +57,7 @@
   summary { cursor: pointer; }
   #prompt { margin: .5rem 0; padding: .5rem .6rem; background: #fffaf0; border: 1px solid #5d4e3d; border-radius: .2rem; }
   .warn { color: #8f1d12; }
-  input[type=text], input[type=number], select { font: inherit; padding: .25rem .4rem; color: var(--ink); background: #fffaf0; border: 1px solid #5d4e3d; border-radius: .2rem; box-shadow: inset 1px 1px 2px #0003; }
+  input[type=text], input[type=number], input[type=password], select { font: inherit; padding: .25rem .4rem; color: var(--ink); background: #fffaf0; border: 1px solid #5d4e3d; border-radius: .2rem; box-shadow: inset 1px 1px 2px #0003; }
   input[type=radio], input[type=checkbox] { accent-color: #3d2f24; }
 
   /* Who plays: four small cards, each in its own colour. */
@@ -178,6 +178,15 @@
   <p class="stop"><button id="stop">Stop</button></p>
 </div></section>
 
+<section class="mtg" id="keyBox" hidden><div class="frame">
+  <header><h2 id="keyTitle"></h2></header>
+  <div class="box">
+    <p id="keyWhy"></p>
+    <p class="row"><input type="password" id="key" size="40" autocomplete="off"> <button id="keySave">Save it and go on</button></p>
+    <p class="row"><button id="keySkip">Go on without a key</button> <span class="note">For a provider fast-agent is signed in to.</span></p>
+  </div>
+</div></section>
+
 <section class="mtg" id="logBox" hidden><div class="frame">
   <header><h2>From the launcher window</h2></header>
   <div class="box"><pre id="log"></pre></div>
@@ -192,6 +201,7 @@ if (!TILES.includes(document.documentElement.dataset.tile)) document.documentEle
 const $ = (id) => document.getElementById(id);
 const PHASES = {
   starting: "Starting. Loading cards takes about 40 seconds.",
+  key: "A key is needed before this starts.",
   ready: "Ready. Join with the address below.",
   sent: "The agent is taking its seat in that game. Leave the launcher window open until the match is over.",
   moving: "Moving to today's build. The download takes a few minutes.",
@@ -294,12 +304,12 @@ function update() {
   const a = agent();
   const runs = `${a.name} is ${a.model}, on fast-agent ${info.fastAgent}`;
   const cost = (n) => (a.key ? `${n}, per move, with ${a.key}` : `nothing for ${n}, whose model needs no key`);
-  // Keys the launcher window will ask for, once each.
+  // Keys this page will ask for, once each.
   const asked = (seat, chat) => {
     const keys = new Set();
     if (seat && a.key && !a.keySet) keys.add(a.key);
     if (chat && !info.copilotKeySet) keys.add("ANTHROPIC_API_KEY");
-    return keys.size ? `. The launcher window asks for ${[...keys].join(" and ")}` : "";
+    return keys.size ? `. This page asks for ${[...keys].join(" and ")} when the game starts` : "";
   };
   const rows = [];
   if (away) {
@@ -350,19 +360,26 @@ async function send(what, body) {
 $("go").addEventListener("click", () => send("start", choice()));
 $("move").addEventListener("click", () => send("start", { mode: "move" }));
 $("stop").addEventListener("click", () => send("stop"));
+$("keySave").addEventListener("click", () => { const key = $("key").value.trim(); if (key) { $("key").value = ""; send("key", { key }); } });
+$("keySkip").addEventListener("click", () => { $("key").value = ""; send("key", { key: "" }); });
 $("copy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText($("prompt").textContent); $("copied").textContent = "Copied."; }
   catch { $("copied").textContent = "Select the text and copy it."; }
 });
 
-function show(phase, log) {
+function show(phase, log, ask) {
   $("choose").hidden = phase !== "choose";
   // A choice the launcher refused, next to the button that sent it.
   $("refused").hidden = !(phase === "choose" && log.length);
   $("refused").textContent = log.length ? log[log.length - 1] : "";
   $("run").hidden = phase === "choose";
   $("phase").textContent = PHASES[phase] ?? phase;
-  $("stop").hidden = !(phase === "starting" || phase === "ready" || phase === "sent");
+  $("stop").hidden = !(phase === "starting" || phase === "key" || phase === "ready" || phase === "sent");
+  $("keyBox").hidden = !(phase === "key" && ask);
+  if (ask) {
+    $("keyTitle").textContent = `${ask.who} needs ${ask.name}`;
+    $("keyWhy").textContent = `Paste the key here. It is kept encrypted for this Windows user in ${ask.file}.`;
+  }
   $("logBox").hidden = !log.length;
   $("log").textContent = log.join("\n").trim();
 }
@@ -374,7 +391,7 @@ async function poll() {
     if (!info) { info = state.info; build(); }
     lastLog = state.log;
     lastPhase = state.phase;
-    show(state.phase, state.log);
+    show(state.phase, state.log, state.ask);
   } catch {
     // The launcher ends after a game or a move. What it said last stays.
     if (++misses >= 3) { show(["moved", "ended", "failed"].includes(lastPhase) ? lastPhase : "closed", lastLog); return; }
