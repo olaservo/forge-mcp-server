@@ -1,6 +1,6 @@
 # Starts the launcher of the forge-mcp-server version that pin.json names, installing that version first when it is missing.
 # "Forge game.cmd" runs this. Both sit next to pin.json in the shared folder, and play.ps1 keeps a copy of both in -GameDir.
-param([string]$PinRoot, [string]$GameDir = 'C:\tools\forge-game', [switch]$CheckOnly, [switch]$Page, [switch]$Agents, [string]$Agent)
+param([string]$PinRoot, [string]$GameDir = 'C:\tools\forge-game', [switch]$CheckOnly, [switch]$Typed, [switch]$Page, [switch]$Agents, [string]$Agent)
 $ErrorActionPreference = 'Stop'
 try {
     [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -19,10 +19,12 @@ try {
     $pkg = Install-Server $pin $GameDir
     $play = Join-Path $pkg 'launcher\play.ps1'
     if (-not (Test-Path -LiteralPath $play)) { throw "forge-mcp-server $($pin.server) has no launcher. pin.json has to name a version that has one." }
-    # -Page, -Agents and -Agent only for a launcher that has them. The pin may name an older one.
+    # -Typed, -Page, -Agents and -Agent only for a launcher that has them. The pin may name an older one.
     $more = @{}
     $has = (Get-Command $play).Parameters
-    if ($Page -and $has.ContainsKey('Page')) { $more.Page = $true }
+    # A launcher without -Typed asks on the page only with -Page.
+    if ($Typed) { if ($has.ContainsKey('Typed')) { $more.Typed = $true } }
+    elseif ($has.ContainsKey('Page')) { $more.Page = $true }
     if ($Agents -and $has.ContainsKey('Agents')) { $more.Agents = $true }
     if ($Agent -and $has.ContainsKey('Agent')) { $more.Agent = $Agent }
     # play.ps1 sets no exit code where it ends by return, which would leave the last native command's.

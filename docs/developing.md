@@ -23,10 +23,10 @@ npm run start:http        # Streamable HTTP on http://127.0.0.1:3080/mcp (FORGE_
 `launcher/` is PowerShell 5.1 and is not built or covered by `npm test`. `scripts\check-launcher.ps1` parses its scripts and runs `play.ps1 -Agents` on the example file, and CI runs it on Windows. Its files are listed in `launcher/README.md`. To run it from a clone, after `npm run build` and `npm run fetch-bridge`:
 
 ```
-powershell -NoProfile -ExecutionPolicy Bypass -File launcher\play.ps1 -PinRoot <folder with pin.json> -NoInstall -Page -Port 36760
+powershell -NoProfile -ExecutionPolicy Bypass -File launcher\play.ps1 -PinRoot <folder with pin.json> -NoInstall -Port 36760
 ```
 
-`-NoInstall` leaves the installed launcher and the desktop shortcuts alone, and the port keeps it clear of a game on 36743. Leave out `-Page` for the typed questions. The game it starts is real, and its choices are saved as the last game in `%USERPROFILE%\.forge-seat\launcher.json`.
+`-NoInstall` leaves the installed launcher and the desktop shortcuts alone, and the port keeps it clear of a game on 36743. Add `-Typed` for the typed questions. The game it starts is real, and its choices are saved as the last game in `%USERPROFILE%\.forge-seat\launcher.json`.
 
 The page is `launcher/page.html`, one file with its styles and script. `page.ps1` reads it once at the start, so restart the launcher after a change. The page asks `state` once a second and posts the choice to `start`, which `Read-PageChoice` in `page.ps1` checks. To work on the look alone, serve a copy of the file as `index.html` next to a file named `state` that holds JSON in the shape `page.ps1` sends: `phase`, `log` and `info`. A copy opened this way picks its own colour of frame, and looks for the pictures as files named `tile/white`, `tile/blue` and so on.
 

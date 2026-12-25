@@ -1,4 +1,4 @@
-# The launcher's questions as a page in the browser. play.ps1 loads this and calls Ask-GamePage in place of Ask-Game.
+# The launcher's questions as a page in the browser. play.ps1 loads this and calls Ask-GamePage. Its Ask-Game is for -Typed.
 # The page is served on 127.0.0.1 only, under a path with a random token, so another site's page cannot post to it.
 # A second thread answers the browser. The launcher's own thread goes on as it does after the typed questions.
 
