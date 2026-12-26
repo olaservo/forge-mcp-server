@@ -678,9 +678,9 @@ try {
         }
     }
     if ($variant -and $TABLES -contains $variant) {
-        Say 'The draft is on a web page. The lobby chat gives each player their own address, which ends in a code.'
+        Say 'The draft is on a web page. The lobby chat gives each player the address.'
         $ready = Select-String -LiteralPath $hostLog -Pattern '^MATCH_HOST_READY.* table=(\d+)' | Select-Object -First 1
-        if ($ready) { Say "On a phone, open http://$(if ($lan.Count) { $lan[0] } else { '127.0.0.1' }):$($ready.Matches[0].Groups[1].Value)/ in the browser and type the code there." }
+        if ($ready) { Say "On a phone or tablet, open $(if ($lan.Count) { $lan[0] } else { '127.0.0.1' }):$($ready.Matches[0].Groups[1].Value) in the browser. It asks for the code at the end of the chat's address only when the host cannot tell whose seat it is." }
     }
     Assert-NotStopped
     if ($game.openForge -and -not $CheckOnly) { Start-Process (Join-Path $forge 'forge.exe') -WorkingDirectory $forge }
