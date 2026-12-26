@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { McpServer } from "@modelcontextprotocol/server";
+import { McpServer, type ServerCapabilities } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { EventLog } from "./event-log.js";
 import { registerEvents } from "./events.js";
@@ -184,7 +184,11 @@ export function createHelperServer(opts: HelperServerOptions = {}): McpServer {
   const fetchImpl = opts.fetch ?? fetch;
   const logs = opts.logs ?? process.env.FORGE_HELPER_LOGS;
   const events = opts.events ?? new EventLog();
-  const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS });
+  const server = new McpServer(SERVER_INFO, {
+    // MCP Events (SEP-3415), declared as the seat's server declares it.
+    capabilities: { extensions: { "io.modelcontextprotocol/events": {} }, events: {} } as ServerCapabilities,
+    instructions: INSTRUCTIONS,
+  });
   registerEvents(server, events, undefined, opts.log, HELPER_EVENT_TYPES);
   if (opts.follow !== false) new ChatFollower(session, events, fetchImpl).start();
 

@@ -159,6 +159,7 @@ function Read-PageChoice([string]$json, $game, [string[]]$formats, [string]$forg
     $game.copilot = $copilot
     if ($c.copilotKind -in 'codex', 'chat') { $game.copilotKind = [string]$c.copilotKind }
     $game.openForge = [bool]$c.openForge
+    $game.helper = [bool]$c.helper
     return $game
 }
 
@@ -176,6 +177,7 @@ function Ask-GamePage($last, [string]$forge) {
     $info = @{
         forge = $pin.forge; server = $package.version; daily = $daily; canMove = [bool]$canMove; formats = $list; cubes = $cubes; game = $game
         agents = $offered; fastAgent = $pin.fastAgent.version; copilotModel = $copilotModel; copilotKeySet = (Test-Key $settings 'ANTHROPIC_API_KEY')
+        helperModel = $helperModel; helperKey = (Get-KeyName $helperModel); helperKeySet = (Test-Key $settings (Get-KeyName $helperModel))
         agentsFile = $agentsPath; agentsGuide = (Join-Path $PSScriptRoot 'agents.md'); problems = @($read.problems)
     }
     Start-Page (ConvertTo-Json -InputObject $info -Depth 5 -Compress)

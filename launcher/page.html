@@ -154,6 +154,7 @@
     <header><h2>On this PC</h2><span class="cost"></span></header>
     <div class="box">
       <label><input type="checkbox" id="openForge"> Open Forge here, for a person who plays on this PC</label>
+      <label><input type="checkbox" id="helper"> A helper answers players who start a chat line with "help"</label>
       <label>A copilot for the player named <input type="text" id="copilot" size="16" maxlength="40" placeholder="nobody"></label>
       <label id="kindRow">The copilot is <select id="copilotKind"><option value="codex">Codex on this PC</option><option value="chat" id="chatKind"></option></select></label>
     </div>
@@ -270,6 +271,7 @@ function build() {
   $("chatKind").textContent = `${info.copilotModel} in the launcher window, paid per question`;
   for (const c of info.cubes) $("cube").append(new Option(c, c, false, c === game.cube));
   $("openForge").checked = !!game.openForge;
+  $("helper").checked = game.helper !== false;
   $("copilot").value = game.copilot || "";
   $("copilotKind").value = game.copilotKind === "chat" ? "chat" : "codex";
   $("address").value = game.address || "";
@@ -284,7 +286,7 @@ function choice() {
   if (w === "away") return { mode: "join", address: $("address").value.trim(), port: $("port").value, agent: agent().name };
   return {
     mode: "host", format: w === "six" ? "pod" : formatId(), cube: cube(), agentPlays: w !== "people", agent: agent().name,
-    openForge: $("openForge").checked, copilot: $("copilot").value.trim(), copilotKind: $("copilotKind").value,
+    openForge: $("openForge").checked, helper: $("helper").checked, copilot: $("copilot").value.trim(), copilotKind: $("copilotKind").value,
   };
 }
 
@@ -335,10 +337,14 @@ function update() {
     rows.push(["Cube", c.cube]);
     rows.push(["Hosted", c.openForge ? "on this PC, and Forge opens here to play" : "on this PC. People join from Forge on a phone, a tablet or a PC"]);
     rows.push(["Copilot", c.copilot ? `for ${c.copilot}: ${c.copilotKind === "chat" ? `${info.copilotModel}, in the launcher window` : "Codex on this PC"}` : "none"]);
+    // The helper runs when its key is on this PC already, or is the key the agent's seat asks for.
+    const helps = c.helper && (!info.helperKey || info.helperKeySet || (w !== "people" && a.key === info.helperKey));
+    rows.push(["Helper", !c.helper ? "none" : helps ? `${info.helperModel} reads the lobby chat and this game's logs, and answers a line that starts with "help"` : `none: ${info.helperModel} needs ${info.helperKey}, which this PC does not have yet`]);
     const paid = [];
     const chat = !!c.copilot && c.copilotKind === "chat";
     if (w !== "people") paid.push(cost(w === "six" ? `6 ${a.name} agents` : a.name));
     if (chat) paid.push("the copilot, per question, with ANTHROPIC_API_KEY");
+    if (helps && info.helperKey) paid.push(`the helper, per question, with ${info.helperKey}`);
     rows.push(["Paid", paid.length ? paid.join(", and ") + asked(w !== "people", chat) : "nothing"]);
     $("go").textContent = "Host this game";
   }

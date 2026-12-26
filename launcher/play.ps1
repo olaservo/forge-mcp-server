@@ -15,6 +15,7 @@ $pkg = Split-Path $PSScriptRoot
 $package = [IO.File]::ReadAllText((Join-Path $pkg 'package.json')) | ConvertFrom-Json
 $settingsPath = Join-Path $env:USERPROFILE '.forge-seat\launcher.json'
 $copilotSession = Join-Path $env:USERPROFILE '.forge-seat\copilot.json'
+$helperSession = Join-Path $env:USERPROFILE '.forge-seat\helper.json'
 $agentsPath = Join-Path $env:USERPROFILE '.forge-seat\agents.json'
 $PACKS = 'glimpse', '1-2-1', 'pancake'
 $TABLES = 'rochester', 'double-rochester', 'grid', 'winston', 'winchester', 'solomon', 'backdraft', 'glide', 'twisted', 'shared-sealed'
@@ -69,7 +70,7 @@ function Read-Agents {
             (New-Object PSObject -Property @{ name = 'Haiku'; model = 'anthropic.claude-haiku-5-5'; note = 'Claude Haiku 5.5' }),
             (New-Object PSObject -Property @{ name = 'DeepSeek'; model = 'hf.deepseek-ai/DeepSeek-V4.1-Flash-1214:morph'; note = 'DeepSeek V4.1 Flash, through Hugging Face' })
         )
-        copilotModel = 'claude-haiku-5-5'; keys = $null; problems = @()
+        copilotModel = 'claude-haiku-5-5'; helperModel = 'hf.deepseek-ai/DeepSeek-V4.1-Flash-1214:morph'; keys = $null; problems = @()
     }
     if (-not (Test-Path -LiteralPath $agentsPath)) { return $found }
     try { $file = [IO.File]::ReadAllText($agentsPath) | ConvertFrom-Json } catch { $found.problems += "$agentsPath is not JSON: $($_.Exception.Message)"; return $found }
@@ -89,6 +90,11 @@ function Read-Agents {
     elseif ($file.copilot -and $file.copilot.model) {
         $m = ([string]$file.copilot.model).Trim()
         if ($m -match '^claude-[\w.\-]{1,60}$') { $found.copilotModel = $m } else { $found.problems += "agents.json: the copilot's model is an Anthropic API model id, such as claude-haiku-5-5. It is not '$m'." }
+    }
+    if ($file.helper -and $file.helper.model) {
+        $m = ([string]$file.helper.model).Trim()
+        if ($m -cmatch '^[a-z][a-z0-9-]*\.[^\s"]{1,150}$' -and $PROVIDERS -ccontains ($m -split '\.', 2)[0]) { $found.helperModel = $m }
+        else { $found.problems += "agents.json: the helper's model is written as fast-agent writes it, provider.model, such as anthropic.claude-haiku-5-5. It is not '$m'." }
     }
     if ($file.keys -is [Management.Automation.PSCustomObject]) {
         # What is not a full path to a file is left out and never shown: it may be a key.
@@ -211,7 +217,7 @@ function Describe-Key($settings, [string]$name) {
 
 # A game with the last one's answers. One saved before agents.json names Haiku.
 function New-Game($last) {
-    $game = New-Object PSObject -Property @{ mode = 'host'; format = '1-2-1'; cube = $ourCubes[0]; agentPlays = $true; agent = $roster[0].name; copilot = ''; copilotKind = 'codex'; openForge = $false; address = ''; port = $Port }
+    $game = New-Object PSObject -Property @{ mode = 'host'; format = '1-2-1'; cube = $ourCubes[0]; agentPlays = $true; agent = $roster[0].name; copilot = ''; copilotKind = 'codex'; openForge = $false; helper = $true; address = ''; port = $Port }
     if ($last) {
         foreach ($p in $last.PSObject.Properties) { if ($game.PSObject.Properties[$p.Name]) { $game.($p.Name) = $p.Value } }
         if ($last.PSObject.Properties['haiku']) { $game.agentPlays = [bool]$last.haiku }
@@ -267,6 +273,7 @@ function Describe-Extras($game) {
     if ($game.format -ne 'pod') { $parts += if ($game.agentPlays) { "$($game.agent) plays" } else { 'two people play' } }
     $parts += if (-not $game.copilot) { 'no copilot' } else { "a copilot for $($game.copilot) ($(if ($game.copilotKind -eq 'chat') { "$copilotModel, in this window" } else { 'Codex' }))" }
     $parts += if ($game.openForge) { 'Forge opens on this PC' } else { 'Forge does not open on this PC' }
+    if ($game.helper) { $parts += 'a helper answers in the chat' }
     $text = $parts -join ', '
     return $text.Substring(0, 1).ToUpper() + $text.Substring(1) + '.'
 }
@@ -375,10 +382,30 @@ function Ask-Game($last, [string]$forge) {
         }
     }
     $game.openForge = Ask-YesNo 'Open Forge on this PC to play here too?' ([bool]$game.openForge)
+    $game.helper = Ask-YesNo 'Have a helper answer players who start a chat line with "help"?' ([bool]$game.helper)
     return $game
 }
 
 # Starts one seat with fast-agent, on $model. The prompt and arguments go through a JSON file, never the command line.
+# Starts fast-agent's event loop in $dir with these arguments and this key, and logs to $base.
+function Start-Loop([string]$dir, [object[]]$argv, [string]$base, [string]$key, [string]$value) {
+    [IO.File]::WriteAllText((Join-Path $dir 'argv.json'), (ConvertTo-Json -InputObject $argv -Depth 2))
+    $uvArgs = "run --no-project --python 3.13 --with fast-agent-mcp==$($pin.fastAgent.version) python $(Quote (Join-Path $PSScriptRoot 'seat.py')) $(Quote (Join-Path $dir 'argv.json'))"
+    # The key is in the environment only while the agent starts, so the host and Forge do not inherit it.
+    if ($key -and $value) { Set-Item "env:$key" $value }
+    # fast-agent loads the plugins of FAST_AGENT_HOME, or of the user's own .fast-agent folder. An agent gets its own folder, which has none.
+    $homeBefore = $env:FAST_AGENT_HOME
+    $env:FAST_AGENT_HOME = Join-Path $dir '.fast-agent'
+    try {
+        $p = Start-Process uv.exe $uvArgs -WorkingDirectory $dir -NoNewWindow -PassThru -RedirectStandardOutput "$base.log" -RedirectStandardError "$base.err.log"
+    } finally { if ($key) { Remove-Item "env:$key" -ErrorAction SilentlyContinue }; $env:FAST_AGENT_HOME = $homeBefore }
+    # Without its handle the object has no exit code, and looks the process up again by its id.
+    [void]$p.Handle
+    [void]$started.Add($p)
+    Assert-NotStopped
+    return $p
+}
+
 function Start-Seat([string]$name, [string]$task, [string[]]$extra, [string]$logs, [string]$stamp, [string]$forge) {
     Assert-NotStopped
     $dir = Join-Path $GameDir "seats\$name"
@@ -405,21 +432,38 @@ function Start-Seat([string]$name, [string]$task, [string[]]$extra, [string]$log
         '--usage', "$base.usage.json") + $extra
     # A check sends no opening prompt, so the model is never called.
     if (-not $CheckOnly) { $argv += '--start', "$player`n`n$task The forge-player skill is above, so you do not need to load it.", '--export', "$base.jsonl" }
-    [IO.File]::WriteAllText((Join-Path $dir 'argv.json'), (ConvertTo-Json -InputObject $argv -Depth 2))
-    $uvArgs = "run --no-project --python 3.13 --with fast-agent-mcp==$($pin.fastAgent.version) python $(Quote (Join-Path $PSScriptRoot 'seat.py')) $(Quote (Join-Path $dir 'argv.json'))"
-    # The key is in the environment only while the seat starts, so the host and Forge do not inherit it.
-    if ($keyName -and $seatKey) { Set-Item "env:$keyName" $seatKey }
-    # fast-agent loads the plugins of FAST_AGENT_HOME, or of the user's own .fast-agent folder. A seat gets its own folder, which has none.
-    $homeBefore = $env:FAST_AGENT_HOME
-    $env:FAST_AGENT_HOME = Join-Path $dir '.fast-agent'
-    try {
-        $p = Start-Process uv.exe $uvArgs -WorkingDirectory $dir -NoNewWindow -PassThru -RedirectStandardOutput "$base.log" -RedirectStandardError "$base.err.log"
-    } finally { if ($keyName) { Remove-Item "env:$keyName" -ErrorAction SilentlyContinue }; $env:FAST_AGENT_HOME = $homeBefore }
-    # Without its handle the object has no exit code, and looks the process up again by its id.
-    [void]$p.Handle
-    [void]$started.Add($p)
+    return Start-Loop $dir $argv $base $keyName $seatKey
+}
+
+$HELPER_PROMPT = 'A player asked for help in the Forge chat. Read the chat with forge_helper_chat and find the newest line that begins with "help" and that you have not answered. ' +
+    'Find the cause with forge_helper_logs: host.log.err has the host''s own lines, such as a deck it refused and why, and host.log has who joined and left. ' +
+    'Answer that player with forge_helper_say and their name in `to`, in one or two short lines: what happened, and what to do next. ' +
+    'If the logs do not show the cause, say so and say what you read. Never say what cards another player holds, drafted or plans. Then end your turn.'
+
+# The helper answers players who start a chat line with "help". It reads the host's chat and this game's logs through the server's helper mode, and has no seat.
+function Start-Helper([string]$logs, [string]$stamp) {
     Assert-NotStopped
-    return $p
+    $dir = Join-Path $GameDir 'seats\Helper'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $base = Join-Path $logs "$stamp-helper"
+    $config = [ordered]@{
+        default_model = $helperModel
+        logger = [ordered]@{ level = 'error'; type = 'console' }
+        mcp = [ordered]@{
+            client = [ordered]@{ max_consecutive_wakes = 0 }
+            servers = [ordered]@{ forge = [ordered]@{
+                command = 'node'; args = @((Join-Path $pkg 'dist\index.js'), 'helper'); protocol_mode = 'modern'
+                env = [ordered]@{ FORGE_HELPER_SESSION = $helperSession; FORGE_HELPER_LOGS = (Join-Path $logs "$stamp-"); FORGE_MCP_LOG = "$base-activity.log" }
+                events = @(, [ordered]@{ name = 'forge.help'; wake = $true })
+            } }
+        }
+    }
+    [IO.File]::WriteAllText((Join-Path $dir 'fastagent.config.yaml'), ($config | ConvertTo-Json -Depth 8))
+    # Each question starts from an empty conversation, so a long evening costs no more per question than a short one.
+    $argv = @($eventLoop, '--config', (Join-Path $dir 'fastagent.config.yaml'), '--model', $helperModel, '--server', 'forge', '--fresh', '--wake-prompt', $HELPER_PROMPT, '--usage', "$base.usage.json")
+    # A check stops before the first wake-up, so the model is never called.
+    if ($CheckOnly) { $argv += '--stop-on', 'kind=none', '--stop-count', '0' }
+    return Start-Loop $dir $argv $base $helperKeyName $helperKey
 }
 
 # Waits for $proc to end. With the copilot chat it runs in this window meanwhile, and closing it ends the game.
@@ -455,12 +499,13 @@ $moved = $false
 try {
     $settings = Read-Settings
     $read = Read-Agents
-    $roster = @($read.agents); $copilotModel = $read.copilotModel; $agentKeys = $read.keys
+    $roster = @($read.agents); $copilotModel = $read.copilotModel; $helperModel = $read.helperModel; $agentKeys = $read.keys
     foreach ($problem in $read.problems) { Say $problem 'Yellow' }
     if ($Agents) {
         Say "Agents the launcher offers. Each takes a seat with fast-agent.$(if (Test-Path -LiteralPath $agentsPath) { " With the ones in ${agentsPath}:" } else { " There is no $agentsPath yet, so only the two that are built in:" })"
         foreach ($a in $roster) { Say ('  {0,-16} {1}   {2}' -f $a.name, $a.model, (Describe-Key $settings (Get-KeyName $a.model))) }
         Say "Copilot in the launcher window: $copilotModel   $(Describe-Key $settings 'ANTHROPIC_API_KEY')"
+        Say "Helper in the chat: $helperModel   $(if (Test-Key $settings (Get-KeyName $helperModel)) { Describe-Key $settings (Get-KeyName $helperModel) } else { "$(Get-KeyName $helperModel) is not set yet. A game is hosted without a helper until it is." })"
         if ($read.problems.Count) { exit 1 }
         return
     }
@@ -537,9 +582,10 @@ try {
         Say 'Every player needs this Forge build. A phone or tablet gets it with Update Now on the day the pin moves. After that, press Update Later.'
     }
     if ($CheckOnly) {
-        $game = New-Object PSObject -Property @{ mode = 'host'; format = '1-2-1'; cube = $ourCubes[0]; agentPlays = $true; agent = $(if ($Agent) { $Agent } else { $roster[0].name }); copilot = 'Tester'; openForge = $false }
+        $game = New-Object PSObject -Property @{ mode = 'host'; format = '1-2-1'; cube = $ourCubes[0]; agentPlays = $true; agent = $(if ($Agent) { $Agent } else { $roster[0].name }); copilot = 'Tester'; openForge = $false; helper = $true }
         $Port = 36753
         $copilotSession = Join-Path $GameDir 'check-copilot.json'
+        $helperSession = Join-Path $GameDir 'check-helper.json'
     } else {
         $game = $null
         if (-not $Typed) {
@@ -576,15 +622,32 @@ try {
     $chatCopilot = $game.mode -eq 'host' -and $game.copilot -and $game.copilotKind -eq 'chat'
     $seatName = $game.agent
     $seatLog = $seatName.ToLower() -replace '\W', '-'
-    if ($needsSeat) {
+    # The helper is left out when what it needs is missing: a hosted game does not wait on it.
+    $helperOn = $game.mode -eq 'host' -and $game.helper
+    $helperKeyName = Get-KeyName $helperModel
+    if ($helperOn -and -not (Get-Command uv.exe -ErrorAction SilentlyContinue)) {
+        if (-not $needsSeat) { Say 'No helper in the chat: it needs uv. Install it with: winget install astral-sh.uv' 'Yellow' }
+        $helperOn = $false
+    }
+    if ($helperOn -and -not $CheckOnly -and -not (Test-Key $settings $helperKeyName) -and $helperKeyName -ne $(if ($needsSeat) { Get-KeyName @($roster | Where-Object { $_.name -eq $seatName })[0].model })) {
+        Say "No helper in the chat: $helperModel needs $helperKeyName, which this PC does not have yet." 'Yellow'
+        $helperOn = $false
+    }
+    if ($needsSeat -or $helperOn) {
         if (-not (Get-Command uv.exe -ErrorAction SilentlyContinue)) { throw 'An agent''s seat needs uv. Install it with: winget install astral-sh.uv' }
         $eventLoop = Get-EventLoop $pin $GameDir
         $env:PYTHONUTF8 = '1'
+    }
+    if ($needsSeat) {
         $model = @($roster | Where-Object { $_.name -eq $seatName })[0].model
         $keyName = Get-KeyName $model
         $seatKey = if (-not $keyName) { '' } elseif ($CheckOnly) { 'not-used-in-a-check' } else { Get-Key $settings $keyName $seatName }
         Assert-NotStopped
         Say "$seatName plays on $model, with fast-agent $($pin.fastAgent.version)."
+    }
+    if ($helperOn) {
+        $helperKey = if (-not $helperKeyName) { '' } elseif ($CheckOnly) { 'not-used-in-a-check' } elseif ($needsSeat -and $helperKeyName -eq $keyName) { $seatKey } else { Get-Key $settings $helperKeyName 'The helper' }
+        Assert-NotStopped
     }
     if ($chatCopilot) {
         $chatKey = if ($CheckOnly) { 'not-used-in-a-check' } else { Get-Key $settings 'ANTHROPIC_API_KEY' 'The copilot' }
@@ -642,6 +705,7 @@ try {
     $hostArgs = @('-Djava.awt.headless=true', '-Dfile.encoding=UTF-8', '-Dio.netty.tryReflectionSetAccessible=true', '-Xmx2048m',
         '-cp', "$bridgeJar;$forgeJar", 'forge.agent.MatchHost', '--port', "$gamePort", '--seats', "$seats", '--games', '1') + $event
     if ($game.copilot) { $hostArgs += '--copilot', $game.copilot, '--copilot-session', $copilotSession }
+    if ($helperOn) { $hostArgs += '--helper-session', $helperSession }
     $hostArgs += '--exit-with-parent'
     $hostLog = Join-Path $logs "$stamp-host.log"
     $server = Start-Process $java (($hostArgs | ForEach-Object { Quote $_ }) -join ' ') -WorkingDirectory $forge -NoNewWindow -PassThru -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err"
@@ -682,6 +746,10 @@ try {
         $ready = Select-String -LiteralPath $hostLog -Pattern '^MATCH_HOST_READY.* table=(\d+)' | Select-Object -First 1
         if ($ready) { Say "On a phone or tablet, open $(if ($lan.Count) { $lan[0] } else { '127.0.0.1' }):$($ready.Matches[0].Groups[1].Value) in the browser. It asks for the code at the end of the chat's address only when the host cannot tell whose seat it is." }
     }
+    if ($helperOn) {
+        $helper = Start-Helper $logs $stamp
+        Say "A helper reads the lobby chat, on $helperModel. A player who starts a chat line with `"help`" gets an answer from this game's logs."
+    }
     Assert-NotStopped
     if ($game.openForge -and -not $CheckOnly) { Start-Process (Join-Path $forge 'forge.exe') -WorkingDirectory $forge }
 
@@ -719,13 +787,17 @@ try {
         if ($CheckOnly) {
             $out = Get-Content -LiteralPath (Join-Path $logs "$stamp-$seatLog.log") -Raw -ErrorAction SilentlyContinue
             if ($seat.ExitCode) { Say-Tail (Join-Path $logs "$stamp-$seatLog.err.log") 15; throw "The seat check for $seatName failed with exit code $($seat.ExitCode)." }
+            if ($helperOn) {
+                if (-not $helper.WaitForExit(120000)) { throw 'The helper did not stop in the check.' }
+                if ($helper.ExitCode) { Say-Tail (Join-Path $logs "$stamp-helper.err.log") 15; throw "The helper check failed with exit code $($helper.ExitCode)." }
+            }
             # The copilot chat reads the watched seat's view. /view asks no model.
             $env:FORGE_COPILOT_SESSION = $copilotSession
             $ErrorActionPreference = 'Continue'
             $chat = ('/view' | & node.exe (Join-Path $pkg 'dist\index.js') copilot-chat 2>&1 | Out-String)
             $ErrorActionPreference = 'Stop'
             if ($chat -notmatch 'Copilot > Tester is in no draft or game') { Say $chat; throw 'The copilot chat check failed.' }
-            Say "Check passed: the host was ready, $seatName's seat started on $model and stopped before any model call, and the copilot chat read the view.`n$out" 'Green'
+            Say "Check passed: the host was ready, $seatName's seat started on $model and stopped before any model call, the helper started on $helperModel and stopped the same way, and the copilot chat read the view.`n$out" 'Green'
         } else {
             Say-SeatProblem $seat (Join-Path $logs "$stamp-$seatLog.log")
             Say "`n$seatName has left. The host stops now."

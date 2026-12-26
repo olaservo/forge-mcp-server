@@ -3,6 +3,7 @@
     { "name": "Sonnet", "model": "anthropic.claude-sonnet-5-6", "note": "Claude Sonnet 5.6" }
   ],
   "copilot": { "model": "claude-haiku-5-5" },
+  "helper": { "model": "hf.deepseek-ai/DeepSeek-V4.1-Flash-1214:morph" },
   "keys": {
     "OPENAI_API_KEY": { "env": "C:\\path\\to\\.env" }
   }

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { EventLog } from "../src/event-log.js";
 import { ChatFollower, HELP, type ChatLine, createHelperServer, isHelpLine, logFiles, readHelperSession, readLog } from "../src/helper.js";
 
@@ -77,6 +78,9 @@ describe("the helper's server", () => {
     const { tools } = await c.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(["forge_helper_chat", "forge_helper_lobby", "forge_helper_logs", "forge_helper_say"]);
     expect(await c.callTool({ name: "forge_game_act", arguments: {} }).then((r) => r.isError, () => true)).toBe(true);
+    expect(c.getServerCapabilities()).toMatchObject({ extensions: { "io.modelcontextprotocol/events": {} } });
+    const listed = await c.request({ method: "events/list", params: {} }, z.looseObject({ events: z.array(z.looseObject({ name: z.string() })) }));
+    expect(listed.events.map((e) => e.name)).toEqual([HELP]);
   });
 
   it("wakes on a player's line that begins with help, and on no other", async () => {
