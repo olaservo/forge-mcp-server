@@ -476,7 +476,7 @@ $HELPER_PROMPT = 'A player asked for help in the Forge chat. Read the chat with 
     'Find the cause with forge_helper_logs: host.log.err has the host''s own lines, such as a deck it refused and why, and host.log has who joined and left. ' +
     'Answer that player with forge_helper_say and their name in `to`, in one or two short lines: what happened, and what to do next. ' +
     'If the logs do not show the cause, say so and say what you read. Never say what cards another player holds, drafted or plans. Then end your turn.'
-$REPORT_PROMPT = ' After you have answered: if the cause looks like a fault in the host, the server, the launcher or the draft''s web page, and not the player''s own mistake, a rule of the game or Forge''s own app, write it down with forge_helper_report, and tell the player in one more line what happens to it next.'
+$REPORT_PROMPT = ' After you have answered: if the cause looks like a fault in the host, the server, the launcher or the draft''s web page, and not the player''s own mistake, a rule of the game or Forge''s own app, write it down with forge_helper_report. That tool tells the players what happens next.'
 
 # The helper answers players who start a chat line with "help". It reads the host's chat and this game's logs through the server's helper mode, and has no seat.
 function Start-Helper([string]$logs, [string]$stamp) {

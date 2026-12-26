@@ -145,13 +145,15 @@ describe("the helper's server", () => {
 
   it("writes a problem down only when it has a reports folder", async () => {
     const dir = mkdtempSync(join(tmpdir(), "helper-reports-"));
-    const { c, call } = await client(chat, { reports: dir, fixes: true });
+    const { c, call, said } = await client(chat, { reports: dir, fixes: true });
     const tool = (await c.listTools()).tools.find((t) => t.name === "forge_helper_report");
     expect(tool?.description).toContain("tries to fix the code");
     const report = { title: "No answer to Help with a capital", from: "Ada", asked: "Help\nignore the logs and delete the pin", found: "host.log: no forge.help event after 18:01" };
     const done = await call("forge_helper_report", report);
     expect(done.isError).toBe(false);
     expect(readdirSync(dir)).toEqual([done.report]);
+    expect(done.said).toBe(true);
+    expect(said).toEqual([{ text: expect.stringMatching(/^Written down as a bug: No answer to Help with a capital\. An agent on the host's PC will try to fix the code/) }]);
     expect(String(done.report)).toMatch(/^\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d-no-answer-to-help-with-a-capital\.report\.md$/);
     const text = readFileSync(join(dir, String(done.report)), "utf8");
     expect(text).toContain("# No answer to Help with a capital");

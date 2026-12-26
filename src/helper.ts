@@ -306,6 +306,7 @@ export function createHelperServer(opts: HelperServerOptions = {}): McpServer {
           "Writes down a problem that looks like a bug in the host, this server, the launcher or the draft's web page, after you have answered the player. " +
           "Not for a player's own mistake, a rule of the game, or a bug in Forge's own app, which nobody here can change. " +
           "Give what the player typed, word for word, and what you found: the log file, the lines and what they show. " +
+          "The tool tells the players in chat that it is written down and what happens next, so do not say that yourself. " +
           next,
         inputSchema: z.strictObject({
           title: z.string().min(5).max(100).describe("One line that names the problem"),
@@ -315,7 +316,14 @@ export function createHelperServer(opts: HelperServerOptions = {}): McpServer {
         }),
         annotations: acting,
       },
-      (report) => run(async () => ({ report: writeReport(reports, report, logs), next })),
+      (report) =>
+        run(async () => {
+          const name = writeReport(reports, report, logs);
+          const text = `Written down as a bug: ${report.title.replace(/\s+/g, " ")}. ${fixes ? "An agent on the host's PC will try to fix the code and say here what it did. A fix applies from the next game hosted." : "It is kept on the host's PC for the people who look after the code."}`;
+          // The report is kept whether or not the host is still there to say so.
+          const said = await ask(session(), "/say", fetchImpl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) }).then(() => true, () => false);
+          return { report: name, said, next };
+        }),
     );
   }
   return server;
