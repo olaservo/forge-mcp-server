@@ -31,5 +31,6 @@ console.error(`forge-mcp-server on stdio; bridge at ${bridge.place}`);
 
 exitOn(() => {
   http?.close();
+  skills?.close();
   seat.stop();
 }, { stdin: true });

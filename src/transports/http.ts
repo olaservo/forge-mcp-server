@@ -3,18 +3,18 @@ import { type IncomingMessage, createServer as createHttpServer } from "node:htt
 import type { AddressInfo } from "node:net";
 import { hostHeaderValidation, toNodeHandler } from "@modelcontextprotocol/node";
 import { type AuthInfo, InMemoryServerEventBus, createMcpHandler } from "@modelcontextprotocol/server";
-import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
 import { STATUS_URI, createServer } from "../server.js";
 import type { Bridge } from "../bridge.js";
 import type { EventLog } from "../event-log.js";
 import { fileLog, stderrLog } from "../log.js";
 import { register, registryFile } from "../registry.js";
+import type { Skills } from "../skills.js";
 import { WebhookHub, retryDelays } from "../webhooks.js";
 
 export interface HttpOptions {
   bridge: Bridge;
   /** Undefined with `FORGE_SKILLS=0`. */
-  skills: SkillCatalog | undefined;
+  skills: Skills | undefined;
   events: EventLog;
   port: number;
   /** Bearer token every request must carry. Defaults to `FORGE_MCP_TOKEN`. Webhook delivery is offered only with one. */
@@ -101,6 +101,8 @@ export function listenHttp({ bridge, skills, events, port, ...opts }: HttpOption
   const tokenAuth = (given: string): AuthInfo => ({ token: given, clientId: `token:${digest(given).toString("hex").slice(0, 8)}`, scopes: [] });
   const bus = new InMemoryServerEventBus((e) => console.error(`[forge-mcp-server] ${e.message}`));
   const handler = createMcpHandler((ctx) => createServer({ bridge, skills, events, servesHttp: () => true, httpUrl: () => url, registryFile: ownFile, webhooks: ctx.authInfo ? webhooks() : undefined, principal: ctx.authInfo?.clientId, log: ctx.authInfo ? log : toFile }), { bus });
+  // A request's server is closed by the time a skill is added, so the handler tells the listen subscribers.
+  const unlisten = skills?.onListChanged(() => handler.notify.resourcesChanged());
   const nodeHandler = toNodeHandler({ fetch: async (request, options) => (await eventNameMismatch(request)) ?? handler.fetch(request, options) });
   const guard = hostHeaderValidation(allowedHosts);
 
@@ -172,6 +174,7 @@ export function listenHttp({ bridge, skills, events, port, ...opts }: HttpOption
     url: () => url,
     registryFile: ownFile,
     close: () => {
+      unlisten?.();
       unregister?.();
       http.close();
       void handler.close();

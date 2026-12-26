@@ -42,7 +42,7 @@ mcp:
 
 ## Skills
 
-fast-agent does not give the model a server's skills by itself. It lists the forge server as a skills registry and copies a skill into `.fast-agent/skills` in the seat folder on request, after checking the files against the server's digests. In the prompt, once per seat folder:
+fast-agent 0.11.5 lists a server's skills to the model, which reads one with `read_mcp_skill` when its description fits. Observed on 2026-12-25 in a launcher seat on DeepSeek V4.1 Flash, which read a personal skill that way. To keep a skill in the seat folder, fast-agent also lists the forge server as a skills registry and copies a skill into `.fast-agent/skills` in the seat folder on request, after checking the files against the server's digests. In the prompt, once per seat folder:
 
 ```
 /skills available --registry forge

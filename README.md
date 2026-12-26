@@ -32,7 +32,7 @@ Claude Code 2.1.332 on Windows starts `npx` as it is. An older version may need 
 
 ### Prerelease
 
-`@olaservo/forge-mcp-server@next` is the newest prerelease, 0.7.0-rc.22. Since 0.6.2 it has events run by the host (booster drafts, sealed, two-player drafts, tables for the matches after), a read-only copilot for a person's seat, and the Windows [launcher](docs/launcher.md). Its [releases](https://github.com/olaservo/forge-mcp-server/releases) say what each one added and what was run. It bundles bridge 0.1.12-rc.7 for Forge 2.0.17, which is a daily snapshot so far, and was built against 2.0.17-SNAPSHOT-12.24. Set `FORGE_HOME` to a folder with that version, and have every player run it. For Forge 2.0.16, set `FORGE_BRIDGE_JAR` to the 2.0.16 jar of the [bridge's prerelease](https://github.com/olaservo/forge-agent-bridge/releases/tag/v0.1.12-rc.7).
+`@olaservo/forge-mcp-server@next` is the newest prerelease, 0.7.0-rc.23. Since 0.6.2 it has events run by the host (booster drafts, sealed, two-player drafts, tables for the matches after), a read-only copilot for a person's seat, and the Windows [launcher](docs/launcher.md). Its [releases](https://github.com/olaservo/forge-mcp-server/releases) say what each one added and what was run. It bundles bridge 0.1.12-rc.7 for Forge 2.0.17, which is a daily snapshot so far, and was built against 2.0.17-SNAPSHOT-12.24. Set `FORGE_HOME` to a folder with that version, and have every player run it. For Forge 2.0.16, set `FORGE_BRIDGE_JAR` to the 2.0.16 jar of the [bridge's prerelease](https://github.com/olaservo/forge-agent-bridge/releases/tag/v0.1.12-rc.7).
 
 ## Hosting
 
@@ -43,7 +43,7 @@ Claude Code 2.1.332 on Windows starts `npx` as it is. An older version may need 
 ## More
 
 - [Hosting](docs/hosting.md): `forge_host`, events, two-player drafts and the copilot.
-- [Settings](docs/settings.md): `FORGE_HOME` and the other variables for Forge and the bridge.
+- [Settings](docs/settings.md): `FORGE_HOME` and the other variables for Forge and the bridge, and `FORGE_SKILLS_DIR` for skills of your own.
 - [Playing](docs/playing.md): what the game tools return, what is sent once, and the arguments that save calls.
 - [Decks](docs/decks.md): the deck tools, the folders they read, and the deck sites `forge_deck_save` can fetch from and `forge_deck_search` can search.
 - [Events](docs/events.md): `forge.your_move` and `forge.chat` over MCP Events, by poll or webhook, and the settings for both.
@@ -62,6 +62,8 @@ The HTTP endpoint has no authentication unless `FORGE_MCP_TOKEN` is set. It bind
 Whoever can call the tools can also read the deck files in Forge's folders and, through `forge_deck_save`, write `.dck` files into them and make the server fetch from the deck sites listed in [Decks](docs/decks.md#sites). `forge_deck_search` makes it send search requests to three of those sites. File names are stripped of path characters and deck ids are confined to their folder. `FORGE_DECKS_READONLY=1` removes both tools.
 
 Whoever can call the tools can also start a Forge host with `forge_host`. It listens on every network interface of the server's machine with no password, so anyone who can reach that port can take a seat in the lobby. `FORGE_HOSTING=0` removes it.
+
+With [`FORGE_SKILLS_DIR`](docs/settings.md#personal-skills) set, whoever can reach the server can read the files of the skills in that folder, and the agent reads them as guidance. Name a folder whose files you wrote or have read. The server follows no link out of it.
 
 ## License
 

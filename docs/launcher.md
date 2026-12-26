@@ -45,6 +45,42 @@ The page starts with who plays: one person against an agent, two people, two peo
 
 A seat is run by fast-agent, and two agents are always offered: Haiku (`anthropic.claude-haiku-5-5`) and DeepSeek (`hf.deepseek-ai/DeepSeek-V4.1-Flash-1214:morph`, through Hugging Face). A seat's fast-agent has its own folder under `seats`, and does not load the plugins a person has installed for their own fast-agent. `%USERPROFILE%\.forge-seat\agents.json` adds agents, each a lobby name and a fast-agent model from any provider it supports, and can name the copilot chat's model and where each key comes from. The launcher only reads the file. [launcher/agents.md](../launcher/agents.md) describes it for an agent such as Claude Code or Codex, and the page has a prompt to give one. `play.ps1 -Agents` lists the agents with where each key comes from and says what is wrong with the file. A key that no file names is asked for on the page the first time, or in the launcher window with `-Typed`, and kept encrypted for that Windows user.
 
+## Personal skills
+
+A seat gets the skills in the package from its server: `forge-player`, `forge-drafter` and the others. A folder of your own adds to them. Make `%USERPROFILE%\.forge-seat\skills`, and in it one folder for each skill, with a `SKILL.md` in it:
+
+```
+%USERPROFILE%\.forge-seat\skills\
+  our-cube\
+    SKILL.md
+    archetypes.md
+```
+
+`SKILL.md` starts with front matter that has a `name` and a `description`, and the rest is what the seat reads:
+
+```markdown
+---
+name: our-cube
+description: The archetypes of our house cube and the cards that are better in it than they look. Read before drafting this cube or building a deck from it.
+---
+
+# Our cube
+
+Blue-red is spells, not artifacts. archetypes.md has the other pairs.
+```
+
+`name` is the folder's name, in lowercase letters, digits and hyphens. The description decides when a seat reads the skill. The seat is shown each skill's name and description and reads the ones that fit what it is about to do, so say there what the skill is about and when to read it. fast-agent shows the first 240 characters. Other files in the folder are served with the skill, and `SKILL.md` can send the seat to them.
+
+When the folder has a skill, the launcher gives it to each seat's server as [`FORGE_SKILLS_DIR`](settings.md#personal-skills), says in its window which skills the seats get, and names them in the seat's opening task with the request to read each one whose description fits. The launcher does not make the folder. `play.ps1 -Agents` lists the skills it finds there and says why one is left out.
+
+- A folder named like a bundled skill, such as `forge-player`, is left out. A bundled skill cannot be replaced.
+- A skill whose `SKILL.md` is broken is left out, and the others are served.
+- A link or junction to a folder elsewhere is not followed. Copy the files in.
+
+Edits reach a running seat. The server watches the folder, and tells the seat when a skill is added or removed or a name or description changes. fast-agent then shows the model the new list on its next turn. A changed body is what the seat gets the next time it reads the skill. What it has already read stays in its conversation as it was. The helper and the copilot do not get these skills.
+
+Added on 2026-12-25. The server's part is covered by its tests, and the built server was run on stdio with a folder: a client was told of a new skill and listed it. `play.ps1 -Agents` was run on a folder with two skills, a broken one and one named `forge-player`. No seat has been started with a personal skill, in a game or with `-CheckOnly`, so no model has been seen to read one. What fast-agent does with the list is read from its source at 0.11.5.
+
 ## Settings
 
 `%USERPROFILE%\.forge-seat\launcher.json` keeps the last game and, optionally:

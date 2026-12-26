@@ -1,17 +1,16 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { McpServer, type ServerCapabilities } from "@modelcontextprotocol/server";
-import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
-import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import { Bridge } from "./bridge.js";
 import type { DeckLibrary } from "./decks/library.js";
 import type { SearchIo } from "./decks/search.js";
 import { EventLog } from "./event-log.js";
 import { registerEvents } from "./events.js";
-import type { ActivityLog } from "./log.js";
+import { type ActivityLog, fileLog, stderrLog } from "./log.js";
 import type { LobbyHost } from "./host.js";
 import type { GetText } from "./names.js";
 import { YOUR_MOVE } from "./seat-events.js";
+import { type Skills, loadSkillFolders } from "./skills.js";
 import { registerTools } from "./tools/index.js";
 import { seatStatus } from "./tools/lobby.js";
 import type { WebhookHub } from "./webhooks.js";
@@ -24,21 +23,27 @@ export const SERVER_INFO = { name: "forge-mcp-server", version };
 /** Resource that changes on every bridge revision; transports push `notifications/resources/updated` for it. */
 export const STATUS_URI = "forge://status";
 
-let skillsPromise: Promise<SkillCatalog> | undefined;
+let skillsPromise: Promise<Skills> | undefined;
 
 /**
  * Loads `skills/` next to `dist/` (or `src/`) once; every server instance shares the catalog.
+ * `FORGE_SKILLS_DIR` names a folder of personal skills that are served with them.
  * Undefined with `FORGE_SKILLS=0`, for a host that has the skills as local files.
  */
-export function skillCatalog(env: NodeJS.ProcessEnv = process.env): Promise<SkillCatalog | undefined> {
+export function skillCatalog(env: NodeJS.ProcessEnv = process.env): Promise<Skills | undefined> {
   if (env.FORGE_SKILLS === "0") return Promise.resolve(undefined);
-  skillsPromise ??= loadSkills(fileURLToPath(new URL("../skills", import.meta.url)), { prefix: "forge" });
+  const toFile = fileLog(env.FORGE_MCP_LOG);
+  const log = (line: string) => {
+    stderrLog(line);
+    toFile?.(line);
+  };
+  skillsPromise ??= loadSkillFolders({ bundled: fileURLToPath(new URL("../skills", import.meta.url)), personal: env.FORGE_SKILLS_DIR, log });
   return skillsPromise;
 }
 
 export interface CreateServerOptions {
   bridge?: Bridge;
-  skills?: SkillCatalog;
+  skills?: Skills;
   /** Shared across server instances so every request polls the same log. */
   events?: EventLog;
   /** Whether this process serves `/mcp` over HTTP, where a client can poll `events`. Default: it does not. */
@@ -66,6 +71,7 @@ export interface CreateServerOptions {
 export function createServer(opts: CreateServerOptions = {}): McpServer {
   const bridge = opts.bridge ?? new Bridge();
   const events = opts.events ?? new EventLog();
+  const personal = opts.skills?.personal() ?? [];
   const server = new McpServer(SERVER_INFO, {
     // subscribe: lets subscriptions/listen honour resourceSubscriptions for forge://status
     // extensions: MCP Events (SEP-3415), declared through extension negotiation
@@ -85,7 +91,8 @@ export function createServer(opts: CreateServerOptions = {}): McpServer {
       "mcp-events mod), end your turn after acting. forge_wait is refused for such a client, and the refusal says so. " +
       "A client with no event subscription calls forge_wait instead of polling, or subscribes to forge://status through subscriptions/listen. " +
       "To advise a person who plays a seat themselves, host with forge_host and `copilot`, and load forge-copilot. " +
-      "To report a problem with the server or its skills, load forge-feedback.",
+      "To report a problem with the server or its skills, load forge-feedback." +
+      (personal.length ? ` The owner of this machine added skills of their own: ${personal.join(", ")}. Read each one whose description fits what you are about to do.` : ""),
   });
 
   const eventsInfo = () => {
@@ -126,6 +133,6 @@ export function createServer(opts: CreateServerOptions = {}): McpServer {
     }),
   );
 
-  opts.skills?.attach(server);
+  opts.skills?.catalog.attach(server);
   return server;
 }
