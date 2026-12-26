@@ -178,6 +178,7 @@ function Ask-GamePage($last, [string]$forge) {
         forge = $pin.forge; server = $package.version; daily = $daily; canMove = [bool]$canMove; formats = $list; cubes = $cubes; game = $game
         agents = $offered; fastAgent = $pin.fastAgent.version; copilotModel = $copilotModel; copilotKeySet = (Test-Key $settings 'ANTHROPIC_API_KEY')
         helperModel = $helperModel; helperKey = (Get-KeyName $helperModel); helperKeySet = (Test-Key $settings (Get-KeyName $helperModel))
+        fixes = [bool]($fixMode -ne 'off' -and (Test-KnownHost $PinRoot)); fixModel = $fixModel; fixMode = $fixMode
         agentsFile = $agentsPath; agentsGuide = (Join-Path $PSScriptRoot 'agents.md'); problems = @($read.problems)
     }
     Start-Page (ConvertTo-Json -InputObject $info -Depth 5 -Compress)

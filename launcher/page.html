@@ -339,12 +339,13 @@ function update() {
     rows.push(["Copilot", c.copilot ? `for ${c.copilot}: ${c.copilotKind === "chat" ? `${info.copilotModel}, in the launcher window` : "Codex on this PC"}` : "none"]);
     // The helper runs when its key is on this PC already, or is the key the agent's seat asks for.
     const helps = c.helper && (!info.helperKey || info.helperKeySet || (w !== "people" && a.key === info.helperKey));
-    rows.push(["Helper", !c.helper ? "none" : helps ? `${info.helperModel} reads the lobby chat and this game's logs, and answers a line that starts with "help"` : `none: ${info.helperModel} needs ${info.helperKey}, which this PC does not have yet`]);
+    rows.push(["Helper", !c.helper ? "none" : helps ? `${info.helperModel} reads the lobby chat and this game's logs, and answers a line that starts with "help"${info.fixes ? `. A bug in our code goes to ${info.fixModel} on this PC to fix (${info.fixMode})` : ""}` : `none: ${info.helperModel} needs ${info.helperKey}, which this PC does not have yet`]);
     const paid = [];
     const chat = !!c.copilot && c.copilotKind === "chat";
     if (w !== "people") paid.push(cost(w === "six" ? `6 ${a.name} agents` : a.name));
     if (chat) paid.push("the copilot, per question, with ANTHROPIC_API_KEY");
     if (helps && info.helperKey) paid.push(`the helper, per question, with ${info.helperKey}`);
+    if (helps && info.fixes) paid.push("a fix, per bug the helper writes down");
     rows.push(["Paid", paid.length ? paid.join(", and ") + asked(w !== "people", chat) : "nothing"]);
     $("go").textContent = "Host this game";
   }
