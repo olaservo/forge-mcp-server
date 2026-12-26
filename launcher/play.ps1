@@ -71,7 +71,7 @@ function Read-Agents {
             (New-Object PSObject -Property @{ name = 'Haiku'; model = 'anthropic.claude-haiku-5-5'; note = 'Claude Haiku 5.5' }),
             (New-Object PSObject -Property @{ name = 'DeepSeek'; model = 'hf.deepseek-ai/DeepSeek-V4.1-Flash-1214:morph'; note = 'DeepSeek V4.1 Flash, through Hugging Face' })
         )
-        copilotModel = 'claude-haiku-5-5'; helperModel = 'hf.deepseek-ai/DeepSeek-V4.1-Flash-1214:morph'; fixModel = 'hf.zai-org/GLM-5.4:modal'; fixMode = 'merge'; keys = $null; problems = @()
+        copilotModel = 'claude-haiku-5-5'; helperModel = 'hf.deepseek-ai/DeepSeek-V4.1-Flash-1214:morph'; fixModel = 'hf.moonshotai/Kimi-K3.1-Pro:modal'; fixMode = 'merge'; keys = $null; problems = @()
     }
     if (-not (Test-Path -LiteralPath $agentsPath)) { return $found }
     try { $file = [IO.File]::ReadAllText($agentsPath) | ConvertFrom-Json } catch { $found.problems += "$agentsPath is not JSON: $($_.Exception.Message)"; return $found }
