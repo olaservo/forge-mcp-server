@@ -39,7 +39,7 @@ function port(lines: ChatLine[]) {
 const chat: ChatLine[] = [
   { n: 1, from: null, text: "Ada joined the lobby." },
   { n: 2, from: "Ada", text: "gl hf" },
-  { n: 3, from: "Ada", text: "Help, I was sent back to the lobby" },
+  { n: 3, from: "Ada", text: "help, I was sent back to the lobby" },
   { n: 4, from: "Helper", text: "help is on the way" },
   { n: 5, from: "Ben", text: "helpful, thanks" },
 ];
@@ -93,7 +93,7 @@ describe("the helper's server", () => {
     await follower.step();
     await follower.step();
     expect(asked).toEqual(["GET /helper/chat?after=0", "GET /helper/chat?after=5"]);
-    expect(got).toEqual([{ name: HELP, from: "Ada", text: "Help, I was sent back to the lobby", n: 3, at: undefined }]);
+    expect(got).toEqual([{ name: HELP, from: "Ada", text: "help, I was sent back to the lobby", n: 3, at: undefined }]);
   });
 
   it("starts at the first line again when another host has the port", async () => {
