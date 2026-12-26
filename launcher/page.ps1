@@ -15,9 +15,9 @@ function Start-Page([string]$infoJson) {
     $listener.Start()
     $script:web = [hashtable]::Synchronized(@{
         token = $token; url = "http://127.0.0.1:$port/$token/"; listener = $listener
-        html = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'page.html'))
+        html = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'page.html')); qr = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'qr.js'))
         info = $infoJson; phase = 'choose'; choice = $null; started = $started; stopped = $false; launcher = $PID
-        ask = $null; keyAnswer = $null
+        ask = $null; keyAnswer = $null; draft = $null
         tiles = (Read-Tiles); lastTile = (Join-Path $GameDir 'last-tile.txt')
         log = [Collections.ArrayList]::Synchronized((New-Object Collections.ArrayList))
     })
@@ -39,12 +39,14 @@ function Start-Page([string]$infoJson) {
                         $status = 200; $type = 'text/html; charset=utf-8'; $body = $web.html.Replace('__TILE__', $tile)
                     }
                     elseif ($what -match '^GET tile/([a-z]+)$' -and $web.tiles.ContainsKey($Matches[1])) { $status = 200; $type = 'image/png'; $bytes = $web.tiles[$Matches[1]] }
+                    elseif ($what -eq 'GET qr.js') { $status = 200; $type = 'text/javascript; charset=utf-8'; $body = $web.qr }
                     elseif ($what -eq 'GET state') {
                         $status = 200; $type = 'application/json; charset=utf-8'
                         $log = ConvertTo-Json -InputObject ([string[]]$web.log.ToArray()) -Compress
                         if (-not $log -or $log -notmatch '^\[') { $log = '[]' }
                         $ask = if ($web.ask) { $web.ask } else { 'null' }
-                        $body = '{"phase":"' + $web.phase + '","log":' + $log + ',"ask":' + $ask + ',"info":' + $web.info + '}'
+                        $draft = if ($web.draft) { $web.draft } else { 'null' }
+                        $body = '{"phase":"' + $web.phase + '","log":' + $log + ',"ask":' + $ask + ',"draft":' + $draft + ',"info":' + $web.info + '}'
                     }
                     elseif ($what -eq 'POST start' -and $web.phase -eq 'choose' -and $req.ContentLength64 -lt 4096) {
                         $web.choice = (New-Object IO.StreamReader $req.InputStream, ([Text.Encoding]::UTF8)).ReadToEnd()
@@ -105,6 +107,13 @@ function Read-Tiles {
 
 # Sets what the page shows as the launcher's step: choose, starting, key, ready, sent, moving, moved, ended or failed.
 function Set-PagePhase([string]$phase) { if ($web) { $web.phase = $phase } }
+
+# Gives the page the addresses of a draft's web page. It shows the first as a QR code for a phone or tablet, and the rest as text.
+function Set-PageDraft([string[]]$urls) {
+    if (-not $web) { return }
+    $json = ConvertTo-Json -InputObject $urls -Compress
+    if ($json -match '^\[') { $web.draft = $json }
+}
 
 # Ends the launcher's step when Stop was pressed on the page. The page's thread has stopped what was already started,
 # and this keeps the launcher from starting more.
@@ -178,6 +187,7 @@ function Ask-GamePage($last, [string]$forge) {
         forge = $pin.forge; server = $package.version; daily = $daily; canMove = [bool]$canMove; formats = $list; cubes = $cubes; game = $game
         agents = $offered; fastAgent = $pin.fastAgent.version; copilotModel = $copilotModel; copilotKeySet = (Test-Key $settings 'ANTHROPIC_API_KEY')
         helperModel = $helperModel; helperKey = (Get-KeyName $helperModel); helperKeySet = (Test-Key $settings (Get-KeyName $helperModel))
+        fixes = [bool]($fixMode -ne 'off' -and (Test-KnownHost $PinRoot)); fixModel = $fixModel; fixMode = $fixMode
         agentsFile = $agentsPath; agentsGuide = (Join-Path $PSScriptRoot 'agents.md'); problems = @($read.problems)
     }
     Start-Page (ConvertTo-Json -InputObject $info -Depth 5 -Compress)

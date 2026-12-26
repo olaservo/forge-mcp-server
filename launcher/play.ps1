@@ -6,7 +6,7 @@
 # -Agents lists the agents the launcher offers and where each one's key comes from, then stops. agents.md describes them.
 # It asks its questions on a page in the browser, which page.ps1 serves on this PC. -Typed asks them in this window.
 # -Page does nothing. An earlier launcher needed it for the page, and its bootstrap.ps1 and shortcut still pass it.
-param([string]$PinRoot, [string]$GameDir = 'C:\tools\forge-game', [int]$Port = 36743, [switch]$NoInstall, [switch]$CheckOnly, [switch]$Typed, [switch]$Page, [switch]$Agents, [string]$Agent)
+param([string]$PinRoot, [string]$GameDir = 'C:\tools\forge-game', [int]$Port = 36743, [switch]$NoInstall, [switch]$CheckOnly, [switch]$Typed, [switch]$Page, [switch]$Agents, [switch]$AddHost, [string]$Agent)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Import-Module (Join-Path $PSScriptRoot 'pin.psm1') -Force
@@ -16,6 +16,7 @@ $package = [IO.File]::ReadAllText((Join-Path $pkg 'package.json')) | ConvertFrom
 $settingsPath = Join-Path $env:USERPROFILE '.forge-seat\launcher.json'
 $copilotSession = Join-Path $env:USERPROFILE '.forge-seat\copilot.json'
 $helperSession = Join-Path $env:USERPROFILE '.forge-seat\helper.json'
+$reportsDir = Join-Path $GameDir 'reports'
 $agentsPath = Join-Path $env:USERPROFILE '.forge-seat\agents.json'
 $PACKS = 'glimpse', '1-2-1', 'pancake'
 $TABLES = 'rochester', 'double-rochester', 'grid', 'winston', 'winchester', 'solomon', 'backdraft', 'glide', 'twisted', 'shared-sealed'
@@ -70,7 +71,7 @@ function Read-Agents {
             (New-Object PSObject -Property @{ name = 'Haiku'; model = 'anthropic.claude-haiku-5-5'; note = 'Claude Haiku 5.5' }),
             (New-Object PSObject -Property @{ name = 'DeepSeek'; model = 'hf.deepseek-ai/DeepSeek-V4.1-Flash-1214:morph'; note = 'DeepSeek V4.1 Flash, through Hugging Face' })
         )
-        copilotModel = 'claude-haiku-5-5'; helperModel = 'hf.deepseek-ai/DeepSeek-V4.1-Flash-1214:morph'; keys = $null; problems = @()
+        copilotModel = 'claude-haiku-5-5'; helperModel = 'hf.deepseek-ai/DeepSeek-V4.1-Flash-1214:morph'; fixModel = 'hf.moonshotai/Kimi-K3.1-Pro:modal'; fixMode = 'merge'; keys = $null; problems = @()
     }
     if (-not (Test-Path -LiteralPath $agentsPath)) { return $found }
     try { $file = [IO.File]::ReadAllText($agentsPath) | ConvertFrom-Json } catch { $found.problems += "$agentsPath is not JSON: $($_.Exception.Message)"; return $found }
@@ -95,6 +96,15 @@ function Read-Agents {
         $m = ([string]$file.helper.model).Trim()
         if ($m -cmatch '^[a-z][a-z0-9-]*\.[^\s"]{1,150}$' -and $PROVIDERS -ccontains ($m -split '\.', 2)[0]) { $found.helperModel = $m }
         else { $found.problems += "agents.json: the helper's model is written as fast-agent writes it, provider.model, such as anthropic.claude-haiku-5-5. It is not '$m'." }
+    }
+    if ($file.helper -and $file.helper.fixModel) {
+        $m = ([string]$file.helper.fixModel).Trim()
+        if ($m -cmatch '^[a-z][a-z0-9-]*\.[^\s"]{1,150}$' -and $PROVIDERS -ccontains ($m -split '\.', 2)[0]) { $found.fixModel = $m }
+        else { $found.problems += "agents.json: the helper's fixModel is written as fast-agent writes it, provider.model. It is not '$m'." }
+    }
+    if ($file.helper -and $file.helper.fixMode) {
+        if ([string]$file.helper.fixMode -cin 'off', 'pr', 'merge', 'ship') { $found.fixMode = [string]$file.helper.fixMode }
+        else { $found.problems += "agents.json: the helper's fixMode is off, pr, merge or ship. It is not '$($file.helper.fixMode)'." }
     }
     if ($file.keys -is [Management.Automation.PSCustomObject]) {
         # What is not a full path to a file is left out and never shown: it may be a key.
@@ -227,6 +237,33 @@ function New-Game($last) {
     }
     if (@($roster | ForEach-Object { $_.name }) -notcontains $game.agent) { $game.agent = $roster[0].name }
     return $game
+}
+
+# This PC's network adapters by their hardware address, as AA-BB-CC-DD-EE-FF, without VPN tunnels and virtual switches.
+function Get-MacAddresses {
+    $found = @()
+    foreach ($nic in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+        if ($nic.NetworkInterfaceType -notin 'Ethernet', 'Wireless80211', 'GigabitEthernet') { continue }
+        if ($nic.Description -match 'Virtual|VPN|TAP|WireGuard|Hyper-V|VMware|Tailscale|ZeroTier|Bluetooth') { continue }
+        $bytes = $nic.GetPhysicalAddress().GetAddressBytes()
+        if ($bytes.Length -eq 6) { $found += (($bytes | ForEach-Object { $_.ToString('X2') }) -join '-') }
+    }
+    return @($found | Select-Object -Unique)
+}
+
+# hosts.json in the shared folder names the PCs whose helper may give a bug to a fixing agent: { "hosts": [ { "name": "PC", "mac": ["AA-BB-CC-DD-EE-FF"] } ] }.
+function Read-KnownHosts([string]$root) {
+    if (-not $root) { return @() }
+    $path = [IO.Path]::Combine($root, 'hosts.json')
+    if (-not (Test-Path -LiteralPath $path)) { return @() }
+    try { return @(([IO.File]::ReadAllText($path) | ConvertFrom-Json).hosts | Where-Object { $_ }) } catch { return @() }
+}
+
+# A PC is known by an adapter's hardware address. The name is for people.
+function Test-KnownHost([string]$root) {
+    $mine = @(Get-MacAddresses)
+    foreach ($h in (Read-KnownHosts $root)) { foreach ($m in @($h.mac)) { if ($mine -contains ([string]$m).ToUpper().Replace(':', '-')) { return $true } } }
+    return $false
 }
 
 # Home-network addresses: adapters with an IPv4 gateway, skipping VPN tunnels and virtual switches.
@@ -439,6 +476,7 @@ $HELPER_PROMPT = 'A player asked for help in the Forge chat. Read the chat with 
     'Find the cause with forge_helper_logs: host.log.err has the host''s own lines, such as a deck it refused and why, and host.log has who joined and left. ' +
     'Answer that player with forge_helper_say and their name in `to`, in one or two short lines: what happened, and what to do next. ' +
     'If the logs do not show the cause, say so and say what you read. Never say what cards another player holds, drafted or plans. Then end your turn.'
+$REPORT_PROMPT = ' After you have answered: if the cause looks like a fault in the host, the server, the launcher or the draft''s web page, and not the player''s own mistake, a rule of the game or Forge''s own app, write it down with forge_helper_report. That tool tells the players what happens next.'
 
 # The helper answers players who start a chat line with "help". It reads the host's chat and this game's logs through the server's helper mode, and has no seat.
 function Start-Helper([string]$logs, [string]$stamp) {
@@ -453,14 +491,14 @@ function Start-Helper([string]$logs, [string]$stamp) {
             client = [ordered]@{ max_consecutive_wakes = 0 }
             servers = [ordered]@{ forge = [ordered]@{
                 command = 'node'; args = @((Join-Path $pkg 'dist\index.js'), 'helper'); protocol_mode = 'modern'
-                env = [ordered]@{ FORGE_HELPER_SESSION = $helperSession; FORGE_HELPER_LOGS = (Join-Path $logs "$stamp-"); FORGE_MCP_LOG = "$base-activity.log" }
+                env = [ordered]@{ FORGE_HELPER_SESSION = $helperSession; FORGE_HELPER_LOGS = (Join-Path $logs "$stamp-"); FORGE_HELPER_REPORTS = $reportsDir; FORGE_HELPER_FIXES = $(if ($fixOn) { '1' } else { '0' }); FORGE_MCP_LOG = "$base-activity.log" }
                 events = @(, [ordered]@{ name = 'forge.help'; wake = $true })
             } }
         }
     }
     [IO.File]::WriteAllText((Join-Path $dir 'fastagent.config.yaml'), ($config | ConvertTo-Json -Depth 8))
     # Each question starts from an empty conversation, so a long evening costs no more per question than a short one.
-    $argv = @($eventLoop, '--config', (Join-Path $dir 'fastagent.config.yaml'), '--model', $helperModel, '--server', 'forge', '--fresh', '--wake-prompt', $HELPER_PROMPT, '--usage', "$base.usage.json")
+    $argv = @($eventLoop, '--config', (Join-Path $dir 'fastagent.config.yaml'), '--model', $helperModel, '--server', 'forge', '--fresh', '--wake-prompt', ($HELPER_PROMPT + $REPORT_PROMPT), '--usage', "$base.usage.json")
     # A check stops before the first wake-up, so the model is never called.
     if ($CheckOnly) { $argv += '--stop-on', 'kind=none', '--stop-count', '0' }
     return Start-Loop $dir $argv $base $helperKeyName $helperKey
@@ -499,12 +537,23 @@ $moved = $false
 try {
     $settings = Read-Settings
     $read = Read-Agents
-    $roster = @($read.agents); $copilotModel = $read.copilotModel; $helperModel = $read.helperModel; $agentKeys = $read.keys
+    $roster = @($read.agents); $copilotModel = $read.copilotModel; $helperModel = $read.helperModel; $fixModel = $read.fixModel; $fixMode = $read.fixMode; $agentKeys = $read.keys
     foreach ($problem in $read.problems) { Say $problem 'Yellow' }
+    if ($AddHost) {
+        if (-not $PinRoot -or -not (Test-Path -LiteralPath $PinRoot)) { throw 'Adding this PC to the known hosts needs the shared folder. Start "Forge game.cmd" in the shared folder with -AddHost.' }
+        $mine = @(Get-MacAddresses)
+        if (-not $mine.Count) { throw 'This PC has no network adapter with a hardware address.' }
+        $hosts = @(Read-KnownHosts $PinRoot | Where-Object { $_.name -ne $env:COMPUTERNAME }) + (New-Object PSObject -Property ([ordered]@{ name = $env:COMPUTERNAME; mac = $mine }))
+        [IO.File]::WriteAllText(([IO.Path]::Combine($PinRoot, 'hosts.json')), (ConvertTo-Json -InputObject ([ordered]@{ hosts = $hosts }) -Depth 4))
+        Say "$env:COMPUTERNAME is now a known host, by $($mine -join ' and '). Its helper may give a bug to a fixing agent."
+        return
+    }
     if ($Agents) {
         Say "Agents the launcher offers. Each takes a seat with fast-agent.$(if (Test-Path -LiteralPath $agentsPath) { " With the ones in ${agentsPath}:" } else { " There is no $agentsPath yet, so only the two that are built in:" })"
         foreach ($a in $roster) { Say ('  {0,-16} {1}   {2}' -f $a.name, $a.model, (Describe-Key $settings (Get-KeyName $a.model))) }
         Say "Copilot in the launcher window: $copilotModel   $(Describe-Key $settings 'ANTHROPIC_API_KEY')"
+        $known = Test-KnownHost $PinRoot
+        Say "This PC: $env:COMPUTERNAME, $(@(Get-MacAddresses) -join ' and '). $(if ($known) { "A known host: a bug the helper writes down goes to a fixing agent, $fixModel, mode $fixMode." } elseif ($PinRoot) { 'Not a known host, so nothing here fixes code. Start "Forge game.cmd" with -AddHost to make it one.' } else { 'The shared folder was not named, so the known hosts were not read.' })"
         Say "Helper in the chat: $helperModel   $(if (Test-Key $settings (Get-KeyName $helperModel)) { Describe-Key $settings (Get-KeyName $helperModel) } else { "$(Get-KeyName $helperModel) is not set yet. A game is hosted without a helper until it is." })"
         if ($read.problems.Count) { exit 1 }
         return
@@ -633,6 +682,17 @@ try {
         Say "No helper in the chat: $helperModel needs $helperKeyName, which this PC does not have yet." 'Yellow'
         $helperOn = $false
     }
+    # A known host's helper gives a bug it writes down to a fixing agent. What that needs is checked here, and said when it is missing.
+    $fixOn = $false
+    $fixKeyName = Get-KeyName $fixModel
+    if ($helperOn -and -not $CheckOnly -and $fixMode -ne 'off' -and (Test-KnownHost $PinRoot)) {
+        $missing = @('git.exe', 'gh.exe') | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) }
+        $ErrorActionPreference = 'Continue'
+        if (-not $missing) { & gh.exe auth status 2>&1 | Out-Null; if ($LASTEXITCODE) { $missing = @('a GitHub sign-in (gh auth login)') } }
+        $ErrorActionPreference = 'Stop'
+        if (-not $missing -and -not (Test-Key $settings $fixKeyName) -and $fixKeyName -ne $helperKeyName) { $missing = @("$fixKeyName for $fixModel") }
+        if ($missing) { Say "This PC is a known host, but nothing here fixes code: it lacks $($missing -join ' and ')." 'Yellow' } else { $fixOn = $true }
+    }
     if ($needsSeat -or $helperOn) {
         if (-not (Get-Command uv.exe -ErrorAction SilentlyContinue)) { throw 'An agent''s seat needs uv. Install it with: winget install astral-sh.uv' }
         $eventLoop = Get-EventLoop $pin $GameDir
@@ -745,10 +805,20 @@ try {
         Say 'The draft is on a web page. The lobby chat gives each player the address.'
         $ready = Select-String -LiteralPath $hostLog -Pattern '^MATCH_HOST_READY.* table=(\d+)' | Select-Object -First 1
         if ($ready) { Say "On a phone or tablet, open $(if ($lan.Count) { $lan[0] } else { '127.0.0.1' }):$($ready.Matches[0].Groups[1].Value) in the browser. It asks for the code at the end of the chat's address only when the host cannot tell whose seat it is." }
+        # The page shows that address as a QR code, when this PC has an address on the home network.
+        if ($ready -and $lan.Count) { Set-PageDraft @($lan | ForEach-Object { "http://${_}:$($ready.Matches[0].Groups[1].Value)/" }) }
     }
     if ($helperOn) {
         $helper = Start-Helper $logs $stamp
         Say "A helper reads the lobby chat, on $helperModel. A player who starts a chat line with `"help`" gets an answer from this game's logs."
+    }
+    if ($fixOn) {
+        $fixKey = if (-not $fixKeyName) { '' } elseif ($fixKeyName -eq $helperKeyName) { $helperKey } else { Get-Key $settings $fixKeyName 'The fixing agent' }
+        $fixArgs = "-NoProfile -ExecutionPolicy Bypass -File $(Quote (Join-Path $PSScriptRoot 'fixer.ps1')) -Reports $(Quote $reportsDir) -Work $(Quote (Join-Path $GameDir 'fix')) -Model $fixModel -FastAgent $($pin.fastAgent.version) -PinRoot $(Quote $PinRoot) -Mode $fixMode -Session $(Quote $helperSession)"
+        # The key is in the environment only while the fixer starts. It is not among the processes Stop ends: a fix under way is finished.
+        if ($fixKeyName -and $fixKey) { Set-Item "env:$fixKeyName" $fixKey }
+        try { [void](Start-Process powershell.exe $fixArgs -WindowStyle Hidden -PassThru) } finally { if ($fixKeyName) { Remove-Item "env:$fixKeyName" -ErrorAction SilentlyContinue } }
+        Say "This PC is a known host. A bug the helper writes down goes to a fixing agent, $fixModel, mode $fixMode, which keeps going after the game ends. Reports and its logs: $reportsDir"
     }
     Assert-NotStopped
     if ($game.openForge -and -not $CheckOnly) { Start-Process (Join-Path $forge 'forge.exe') -WorkingDirectory $forge }

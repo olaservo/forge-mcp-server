@@ -94,6 +94,12 @@
   #about dt { color: var(--dim); }
   #about dd { margin: 0; font-weight: 700; }
   .stop { margin: .2rem 0 0; }
+  /* A draft page's address as a QR code, next to what to do with it. The code is black on white on every frame, for a camera. */
+  #draft { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem 1.2rem; }
+  #draft > div:last-child { flex: 1 1 14rem; min-width: 0; }
+  #draft p { margin: 0 0 .4rem; }
+  #qr svg { display: block; max-width: 100%; height: auto; box-shadow: 0 0 0 2px #0008; }
+  #draftUrl { font-weight: 700; overflow-wrap: anywhere; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: 14px/1.45 ui-monospace, Consolas, monospace; color: var(--ink); }
   [hidden] { display: none !important; }
   @media (prefers-reduced-motion: reduce) { .pick, button { transition: none; transform: none !important; } }
@@ -188,12 +194,25 @@
   </div>
 </div></section>
 
+<section class="mtg" id="draftBox" hidden><div class="frame">
+  <header><h2>The draft page</h2></header>
+  <div class="box" id="draft">
+    <div id="qr"></div>
+    <div>
+      <p>Phone or tablet: join the lobby in Forge first, then scan this to open the draft page.</p>
+      <p id="draftUrl"></p>
+      <p class="note" id="draftOthers"></p>
+    </div>
+  </div>
+</div></section>
+
 <section class="mtg" id="logBox" hidden><div class="frame">
   <header><h2>From the launcher window</h2></header>
   <div class="box"><pre id="log"></pre></div>
 </div></section>
 </main>
 
+<script src="qr.js"></script>
 <script>
 // page.ps1 writes the frame's colour into the page. A copy opened without it picks one here.
 const TILES = ["white", "blue", "black", "red", "green", "artifact"];
@@ -339,12 +358,13 @@ function update() {
     rows.push(["Copilot", c.copilot ? `for ${c.copilot}: ${c.copilotKind === "chat" ? `${info.copilotModel}, in the launcher window` : "Codex on this PC"}` : "none"]);
     // The helper runs when its key is on this PC already, or is the key the agent's seat asks for.
     const helps = c.helper && (!info.helperKey || info.helperKeySet || (w !== "people" && a.key === info.helperKey));
-    rows.push(["Helper", !c.helper ? "none" : helps ? `${info.helperModel} reads the lobby chat and this game's logs, and answers a line that starts with "help"` : `none: ${info.helperModel} needs ${info.helperKey}, which this PC does not have yet`]);
+    rows.push(["Helper", !c.helper ? "none" : helps ? `${info.helperModel} reads the lobby chat and this game's logs, and answers a line that starts with "help"${info.fixes ? `. A bug in our code goes to ${info.fixModel} on this PC to fix (${info.fixMode})` : ""}` : `none: ${info.helperModel} needs ${info.helperKey}, which this PC does not have yet`]);
     const paid = [];
     const chat = !!c.copilot && c.copilotKind === "chat";
     if (w !== "people") paid.push(cost(w === "six" ? `6 ${a.name} agents` : a.name));
     if (chat) paid.push("the copilot, per question, with ANTHROPIC_API_KEY");
     if (helps && info.helperKey) paid.push(`the helper, per question, with ${info.helperKey}`);
+    if (helps && info.fixes) paid.push("a fix, per bug the helper writes down");
     rows.push(["Paid", paid.length ? paid.join(", and ") + asked(w !== "people", chat) : "nothing"]);
     $("go").textContent = "Host this game";
   }
@@ -373,7 +393,43 @@ $("copy").addEventListener("click", async () => {
   catch { $("copied").textContent = "Select the text and copy it."; }
 });
 
-function show(phase, log, ask) {
+// A hosted draft's web page: its address on the home network as a QR code, and under it as text with this PC's other addresses.
+// The code is drawn once for an address, with a quiet zone of 4 modules, and each module a whole number of pixels.
+let drawn = "";
+function showDraft(urls) {
+  $("draftBox").hidden = !urls;
+  const url = urls ? urls[0] : "";
+  if (url === drawn) return;
+  drawn = url;
+  $("qr").replaceChildren();
+  $("draftUrl").textContent = url;
+  $("draftOthers").textContent = urls && urls.length > 1 ? `If that does not open, this PC is also at ${urls.slice(1).join(" and ")}.` : "";
+  if (!url) return;
+  try {
+    const rows = qrMatrix(url);
+    const side = rows.length + 8;
+    const pixels = side * Math.ceil(200 / side);
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${side} ${side}`);
+    svg.setAttribute("width", pixels);
+    svg.setAttribute("height", pixels);
+    svg.setAttribute("shape-rendering", "crispEdges");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", `QR code of ${url}`);
+    const paper = document.createElementNS(NS, "rect");
+    paper.setAttribute("width", side);
+    paper.setAttribute("height", side);
+    paper.setAttribute("fill", "#fff");
+    const ink = document.createElementNS(NS, "path");
+    ink.setAttribute("fill", "#000");
+    ink.setAttribute("d", rows.map((row, y) => row.map((dark, x) => (dark ? `M${x + 4} ${y + 4}h1v1h-1z` : "")).join("")).join(""));
+    svg.append(paper, ink);
+    $("qr").append(svg);
+  } catch { /* the address is still there as text */ }
+}
+
+function show(phase, log, ask, draft) {
   $("choose").hidden = phase !== "choose";
   // A choice the launcher refused, next to the button that sent it.
   $("refused").hidden = !(phase === "choose" && log.length);
@@ -386,6 +442,8 @@ function show(phase, log, ask) {
     $("keyTitle").textContent = `${ask.who} needs ${ask.name}`;
     $("keyWhy").textContent = `Paste the key here. It is kept encrypted for this Windows user in ${ask.file}.`;
   }
+  // The code goes away when the game ends.
+  showDraft(phase === "ready" && draft && draft.length ? draft : null);
   $("logBox").hidden = !log.length;
   $("log").textContent = log.join("\n").trim();
 }
@@ -397,7 +455,7 @@ async function poll() {
     if (!info) { info = state.info; build(); }
     lastLog = state.log;
     lastPhase = state.phase;
-    show(state.phase, state.log, state.ask);
+    show(state.phase, state.log, state.ask, state.draft);
   } catch {
     // The launcher ends after a game or a move. What it said last stays.
     if (++misses >= 3) { show(["moved", "ended", "failed"].includes(lastPhase) ? lastPhase : "closed", lastLog); return; }
