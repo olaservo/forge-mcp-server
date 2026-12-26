@@ -16,3 +16,16 @@ Auto-join is off unless `FORGE_AUTO_JOIN` is set to the host's `host:port`, for 
 `FORGE_AVATAR` gives the seat a lobby picture when it joins, with no tool call: an avatar index, or `random` for one from Forge's sheet that no other slot in the lobby shows. `forge_connect` sets it, and a seat that auto-joins is given it when its slot shows. `forge_status` and the answer to `forge_connect` name it as `avatarSet`, which tells the agent it has no portrait to choose. With `FORGE_AUTO_JOIN_DECK` the bridge readies the seat as it joins, so the picture can come after the ready flag. The launcher sets `random` for its Haiku seats.
 
 `FORGE_SKILLS=0` stops the server serving its skills, for a client that has them as local files. `FORGE_HOSTING=0` and `FORGE_DECKS_READONLY=1` remove tools; see [Security](../README.md#security).
+
+## Personal skills
+
+`FORGE_SKILLS_DIR` names a folder of skills of your own, which the server serves with the ones in the package. Each folder in it with a `SKILL.md` is a skill, laid out like the folders in the package's `skills/`, and is served as `skill://forge/<name>/SKILL.md` with its other files. [The launcher](launcher.md#personal-skills) sets it for its seats and shows a `SKILL.md`.
+
+- A folder named like a bundled skill is left out, so `forge-player` and the others cannot be replaced.
+- A skill is left out when its `SKILL.md` has no `name` and `description` in its front matter, when `name` is not the folder's name, or when a file in it cannot be read. A `SKILL.md` deeper than a skill's own folder is not served.
+- A link or junction is not followed, so only files in the folder itself are served. The SDK's folder adapter does this, and it refuses a path with `..` in it.
+- The server writes one line for each skill it leaves out, on stderr and in `FORGE_MCP_LOG`, and serves the rest. A folder that is missing or cannot be read gets one line too.
+
+The server watches the folder. A moment after a file in it is added, changed or removed it reads the folder again, and when a skill came or went or a name or description changed it sends `notifications/resources/list_changed`: to its stdio client, and to `subscriptions/listen` subscribers over HTTP. While the folder is missing the server looks for it every five seconds. The clause about personal skills in the server's instructions names the ones present when the client connected.
+
+Added on 2026-12-25. `test/skills.test.ts` covers each of these against folders in a temp directory, with a stand-in for the file that cannot be read. It has been run on Windows only. No agent has been run with a personal skill.
