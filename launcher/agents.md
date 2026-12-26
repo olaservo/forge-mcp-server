@@ -12,6 +12,7 @@ One file: `%USERPROFILE%\.forge-seat\agents.json`. Create it if it is not there.
     { "name": "Sonnet", "model": "anthropic.claude-sonnet-5-6", "note": "Claude Sonnet 5.6" }
   ],
   "copilot": { "model": "claude-haiku-5-5" },
+  "helper": { "model": "hf.deepseek-ai/DeepSeek-V4.1-Flash-1214:morph" },
   "keys": {
     "OPENAI_API_KEY": { "env": "C:\\path\\to\\.env" }
   }
@@ -26,6 +27,7 @@ One file: `%USERPROFILE%\.forge-seat\agents.json`. Create it if it is not there.
   - `note`: optional, shown beside the name. A good place for the model's full name and its price.
 - Two agents are always offered: `Haiku`, on `anthropic.claude-haiku-5-5`, and `DeepSeek`, on `hf.deepseek-ai/DeepSeek-V4.1-Flash-1214:morph` through Hugging Face, which needs `HF_TOKEN`. An entry with either name replaces that one.
 - `copilot.model`: the model for the copilot chat in the launcher window. It calls the Anthropic API directly, so this is an Anthropic model id with no provider in front, such as `claude-haiku-5-5`. A Codex copilot uses whatever Codex is set to.
+- `helper.model`: the model of the helper that answers players in the lobby chat of a hosted game, written as an agent's model is. Without it the helper runs on `hf.deepseek-ai/DeepSeek-V4.1-Flash-1214:morph`. The launcher does not ask for the helper's key: with no key on this PC, a game is hosted without a helper.
 - `keys`: where a key comes from, by the environment variable fast-agent reads it from.
 
 ## Keys

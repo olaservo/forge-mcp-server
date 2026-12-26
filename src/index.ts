@@ -9,6 +9,9 @@ switch (transportName) {
   case "copilot-chat":
     await import("./copilot-chat-cli.js");
     break;
+  case "helper":
+    await import("./transports/helper.js");
+    break;
   case "stdio":
     await import("./transports/stdio.js");
     break;
@@ -17,6 +20,6 @@ switch (transportName) {
     await import("./transports/streamableHttp.js");
     break;
   default:
-    console.error(`Unknown transport: ${transportName}. Use stdio, streamableHttp, copilot or copilot-chat.`);
+    console.error(`Unknown transport: ${transportName}. Use stdio, streamableHttp, copilot, copilot-chat or helper.`);
     process.exit(1);
 }

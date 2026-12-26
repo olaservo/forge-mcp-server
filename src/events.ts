@@ -46,9 +46,9 @@ export interface WebhookAccess {
   principal?: string;
 }
 
-/** Throws unless the event exists and takes these arguments. Neither event type has any. */
-function checkEvent(name: string, args?: Record<string, unknown> | null): void {
-  if (!EVENT_TYPES.some((e) => e.name === name)) throw new ProtocolError(NOT_FOUND, "NotFound", { kind: "event" });
+/** Throws unless the event exists and takes these arguments. No event type has any. */
+function checkEvent(types: readonly { name: string }[], name: string, args?: Record<string, unknown> | null): void {
+  if (!types.some((e) => e.name === name)) throw new ProtocolError(NOT_FOUND, "NotFound", { kind: "event" });
   if (args && Object.keys(args).length > 0) throw new ProtocolError(INVALID_PARAMS, `${name} takes no arguments`);
 }
 
@@ -59,19 +59,26 @@ function webhookCaller(webhooks: WebhookAccess | undefined): { hub: WebhookHub; 
   return { hub: webhooks.hub, principal: webhooks.principal };
 }
 
-export function registerEvents(server: McpServer, log: EventLog, webhooks?: WebhookAccess, activity?: ActivityLog): void {
+/** `types` are the events of this server: a seat's by default. */
+export function registerEvents(
+  server: McpServer,
+  log: EventLog,
+  webhooks?: WebhookAccess,
+  activity?: ActivityLog,
+  types: readonly { name: string }[] = EVENT_TYPES,
+): void {
   const delivery = webhooks ? ["poll", "push", "webhook"] : ["poll", "push"];
   // A client that wants its webhook payloads encrypted checks `encryption` before it subscribes.
-  const events = EVENT_TYPES.map((e) => ({ ...e, delivery, ...(webhooks ? { encryption: [ENCRYPTION_SCHEME] } : {}) }));
+  const events = types.map((e) => ({ ...e, delivery, ...(webhooks ? { encryption: [ENCRYPTION_SCHEME] } : {}) }));
   server.server.setRequestHandler("events/list", { params: z.looseObject({}).optional() }, async () => ({ resultType: "complete", events }));
   server.server.setRequestHandler("events/poll", { params: PollParams }, async (params) => {
-    checkEvent(params.name, params.arguments);
+    checkEvent(types, params.name, params.arguments);
     const result = log.poll(params.name, params.cursor, params.maxEvents, params.maxAgeMs);
     if (result.events.length > 0) activity?.(`poll ${params.name} returned ${result.events.map((e) => e.eventId).join(" ")}`);
     return { resultType: "complete", ...result };
   });
   server.server.setRequestHandler("events/stream", { params: StreamParams }, async (params, ctx) => {
-    checkEvent(params.name, params.arguments);
+    checkEvent(types, params.name, params.arguments);
     const id = ctx.mcpReq.id;
     const meta = { [SUBSCRIPTION_ID]: id };
     const signal = ctx.mcpReq.signal;
@@ -128,7 +135,7 @@ export function registerEvents(server: McpServer, log: EventLog, webhooks?: Webh
   });
   server.server.setRequestHandler("events/subscribe", { params: SubscribeParams }, async (params) => {
     const { hub, principal } = webhookCaller(webhooks);
-    checkEvent(params.name, params.arguments);
+    checkEvent(types, params.name, params.arguments);
     return { resultType: "complete", ...(await hub.subscribe(principal, params)) };
   });
   server.server.setRequestHandler("events/unsubscribe", { params: SubscribeParams }, async (params) => {
