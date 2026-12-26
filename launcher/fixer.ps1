@@ -54,6 +54,7 @@ function Invoke-Fix($report) {
         "Report file: $($report.FullName)",
         "Work folder: $Work, with the clones $(@($REPOS | ForEach-Object { Join-Path $Work $_ }) -join ' and ')",
         "Base branch: $Base",
+        "Branch to create: fix/$($report.Name -replace '\.report\.md$', '')",
         "Mode: $Mode",
         "Pin folder: $(if ($PinRoot) { $PinRoot } else { 'not known on this PC, so do not ship' })",
         "Result file to write: $result",
@@ -84,8 +85,8 @@ function Invoke-Fix($report) {
 }
 
 New-Item -ItemType Directory -Force $Reports, $Work | Out-Null
-# One fixer for a PC: two would work in the same clones.
-$mutex = New-Object Threading.Mutex($false, 'Global\ForgeGameFixer')
+# One fixer for a work folder: two would work in the same clones.
+$mutex = New-Object Threading.Mutex($false, ('Global\ForgeGameFixer-' + ($Work.ToLower() -replace '[^a-z0-9]', '-')))
 $mine = $false
 try { $mine = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $mine = $true }
 if (-not $mine) { exit 0 }
