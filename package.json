@@ -1,6 +1,6 @@
 {
   "name": "@olaservo/forge-mcp-server",
-  "version": "0.7.0-rc.21",
+  "version": "0.7.0-rc.22",
   "description": "MCP server that lets an agent take a seat in a Forge (Card-Forge) network draft or match through a headless Forge client.",
   "type": "module",
   "main": "dist/index.js",
@@ -14,9 +14,9 @@
     "launcher"
   ],
   "forgeAgentBridge": {
-    "version": "0.1.12-rc.9",
+    "version": "0.1.12-rc.10",
     "forge": "2.0.17-SNAPSHOT",
-    "sha256": "b70a52f27137ae295857d488956eca97c26e5b9b03f9b58fbb22df133ee3f952"
+    "sha256": "f57cc08f1a50cd5aae3f69f2d612602499b1c8504083726aeb956bd524e0cd8c"
   },
   "keywords": [
     "mcp",
