@@ -4,7 +4,7 @@ An example, kept apart from the server in `src/`: the Windows scripts we use at 
 
 - `Forge game.cmd`, `bootstrap.ps1`: install the server version a pin file names and start its `play.ps1`.
 - `play.ps1`: asks what to play, then starts the host and the seats.
-- `page.ps1`, `page.html`: the page in the browser that asks what to play, served on this PC only. The frame's texture comes from PNG files in `launcher-tiles` in the pin folder, which are not part of this package.
+- `page.ps1`, `page.html`, `qr.js`: the page in the browser that asks what to play, served on this PC only. For a draft on a web page it shows that page's address as a QR code, which `qr.js` draws. The frame's texture comes from PNG files in `launcher-tiles` in the pin folder, which are not part of this package.
 - `move.ps1`: moves the pin to a newer Forge build.
 - `pin.psm1`: reads the pin and installs what it names.
 - `seat.py`: starts fast-agent for a seat.
