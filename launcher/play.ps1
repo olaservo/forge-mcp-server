@@ -18,6 +18,7 @@ $copilotSession = Join-Path $env:USERPROFILE '.forge-seat\copilot.json'
 $helperSession = Join-Path $env:USERPROFILE '.forge-seat\helper.json'
 $reportsDir = Join-Path $GameDir 'reports'
 $agentsPath = Join-Path $env:USERPROFILE '.forge-seat\agents.json'
+$skillsDir = Join-Path $env:USERPROFILE '.forge-seat\skills'
 $PACKS = 'glimpse', '1-2-1', 'pancake'
 $TABLES = 'rochester', 'double-rochester', 'grid', 'winston', 'winchester', 'solomon', 'backdraft', 'glide', 'twisted', 'shared-sealed'
 # The providers of fast-agent 0.10.82, as a model string names them, and google-vertex, which 0.11 adds.
@@ -223,6 +224,22 @@ function Describe-Key($settings, [string]$name) {
     }
     if ($source) { return "$name is kept encrypted in $($source.dpapi)" }
     return "$name is not set yet. The launcher asks for it the first time."
+}
+
+# The personal skills a seat gets from $skillsDir, and what the server says about the ones it leaves out.
+# This package's server reads the folder, so the names are the ones it serves. The launcher never makes the folder.
+function Read-PersonalSkills {
+    $found = @{ there = [bool](Test-Path -LiteralPath $skillsDir -PathType Container); names = @(); notes = @(); problem = '' }
+    if (-not $found.there) { return $found }
+    $module = 'file:///' + ((Join-Path $pkg 'dist\skills.js') -replace '\\', '/' -replace ' ', '%20')
+    $list = 'import(process.argv[1]).then(async m => { const s = await m.loadSkillFolders({ bundled: process.argv[2], personal: process.argv[3], log: l => console.error(l) }); s.personal().forEach(n => console.log(n)); s.close(); })'
+    $before = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $out = @(& node.exe -e $list $module (Join-Path $pkg 'skills') $skillsDir 2>&1); $code = $LASTEXITCODE } catch { $out = @(); $code = 1 }
+    $ErrorActionPreference = $before
+    if ($code) { $found.problem = "$skillsDir could not be read with this package's server, so the seats get no personal skills."; return $found }
+    $found.names = @($out | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] } | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ })
+    $found.notes = @($out | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ -like 'skills: *' } | ForEach-Object { $_.Substring(8) })
+    return $found
 }
 
 # A game with the last one's answers. One saved before agents.json names Haiku.
@@ -448,6 +465,9 @@ function Start-Seat([string]$name, [string]$task, [string[]]$extra, [string]$log
     $dir = Join-Path $GameDir "seats\$name"
     New-Item -ItemType Directory -Force $dir | Out-Null
     $base = Join-Path $logs "$stamp-$($name.ToLower() -replace '\W', '-')"
+    $serverEnv = [ordered]@{ FORGE_HOME = $forge; FORGE_HOSTING = '0'; FORGE_AVATAR = 'random'; FORGE_MCP_LOG = "$base-activity.log" }
+    # The server serves the personal skills with its own, and fast-agent lists both to the model.
+    if ($personalSkills.Count) { $serverEnv.FORGE_SKILLS_DIR = $skillsDir }
     $config = [ordered]@{
         default_model = $model
         logger = [ordered]@{ level = 'error'; type = 'console' }
@@ -455,7 +475,7 @@ function Start-Seat([string]$name, [string]$task, [string[]]$extra, [string]$log
             client = [ordered]@{ max_consecutive_wakes = 0 }
             servers = [ordered]@{ forge = [ordered]@{
                 command = 'node'; args = @((Join-Path $pkg 'dist\index.js')); protocol_mode = 'modern'
-                env = [ordered]@{ FORGE_HOME = $forge; FORGE_HOSTING = '0'; FORGE_AVATAR = 'random'; FORGE_MCP_LOG = "$base-activity.log" }
+                env = $serverEnv
                 events = @([ordered]@{ name = 'forge.your_move'; wake = $true }, [ordered]@{ name = 'forge.chat'; wake = $true })
             } }
         }
@@ -467,8 +487,9 @@ function Start-Seat([string]$name, [string]$task, [string[]]$extra, [string]$log
         '--skill', 'skill://forge/forge-drafter/SKILL.md',
         '--wake-prompt', 'Events arrived. Only the newest state matters. Act if it is your move, then end your turn.',
         '--usage', "$base.usage.json") + $extra
+    $mine = if ($personalSkills.Count) { " The owner of this PC added skills of their own to the forge server: $($personalSkills -join ', '). Before you draft or play, read each one whose description fits." } else { '' }
     # A check sends no opening prompt, so the model is never called.
-    if (-not $CheckOnly) { $argv += '--start', "$player`n`n$task The forge-player skill is above, so you do not need to load it.", '--export', "$base.jsonl" }
+    if (-not $CheckOnly) { $argv += '--start', "$player`n`n$task The forge-player skill is above, so you do not need to load it.$mine", '--export', "$base.jsonl" }
     return Start-Loop $dir $argv $base $keyName $seatKey
 }
 
@@ -555,6 +576,12 @@ try {
         $known = Test-KnownHost $PinRoot
         Say "This PC: $env:COMPUTERNAME, $(@(Get-MacAddresses) -join ' and '). $(if ($known) { "A known host: a bug the helper writes down goes to a fixing agent, $fixModel, mode $fixMode." } elseif ($PinRoot) { 'Not a known host, so nothing here fixes code. Start "Forge game.cmd" with -AddHost to make it one.' } else { 'The shared folder was not named, so the known hosts were not read.' })"
         Say "Helper in the chat: $helperModel   $(if (Test-Key $settings (Get-KeyName $helperModel)) { Describe-Key $settings (Get-KeyName $helperModel) } else { "$(Get-KeyName $helperModel) is not set yet. A game is hosted without a helper until it is." })"
+        $personal = Read-PersonalSkills
+        if (-not $personal.there) { Say "Personal skills for the seats: none. There is no $skillsDir folder." }
+        elseif ($personal.problem) { Say "Personal skills for the seats: $($personal.problem)" 'Yellow' }
+        elseif ($personal.names.Count) { Say "Personal skills for the seats, from ${skillsDir}: $($personal.names -join ', ')" }
+        else { Say "Personal skills for the seats: none in $skillsDir. A skill is a folder there with a SKILL.md in it." }
+        foreach ($note in $personal.notes) { Say "  $note" 'Yellow' }
         if ($read.problems.Count) { exit 1 }
         return
     }
@@ -704,6 +731,12 @@ try {
         $seatKey = if (-not $keyName) { '' } elseif ($CheckOnly) { 'not-used-in-a-check' } else { Get-Key $settings $keyName $seatName }
         Assert-NotStopped
         Say "$seatName plays on $model, with fast-agent $($pin.fastAgent.version)."
+        $personal = Read-PersonalSkills
+        $personalSkills = @($personal.names)
+        $leftOut = if ($personal.notes.Count) { ' Some were left out, and play.ps1 -Agents says why.' } else { '' }
+        if ($personalSkills.Count) { Say "Personal skills for $(if ($game.format -eq 'pod') { 'the seats' } else { $seatName }), from ${skillsDir}: $($personalSkills -join ', ').$leftOut" }
+        elseif ($personal.problem) { Say $personal.problem 'Yellow' }
+        elseif ($leftOut) { Say "No personal skills from $skillsDir.$leftOut" 'Yellow' }
     }
     if ($helperOn) {
         $helperKey = if (-not $helperKeyName) { '' } elseif ($CheckOnly) { 'not-used-in-a-check' } elseif ($needsSeat -and $helperKeyName -eq $keyName) { $seatKey } else { Get-Key $settings $helperKeyName 'The helper' }
