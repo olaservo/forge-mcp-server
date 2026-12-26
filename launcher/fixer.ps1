@@ -67,7 +67,7 @@ function Invoke-Fix($report) {
         $exe = 'powershell.exe'; $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$Fixer`" `"$task`" `"$result`""
     } else {
         $exe = 'uv.exe'
-        $arguments = "run --no-project --python 3.13 --with fast-agent-mcp==$FastAgent fast-agent go --instruction `"$(Join-Path $PSScriptRoot 'fixer.md')`" --model $Model --shell --prompt-file `"$task`" --results `"$stem.history.json`""
+        $arguments = "run --no-project --python 3.13 --with fast-agent-mcp==$FastAgent fast-agent go --instruction `"$(Join-Path $PSScriptRoot 'fixer.md')`" --model $Model --shell --prompt-file `"$task`" --results `"$stem.history.json`" --atif2-output `"$stem.fixer.atif.jsonl`""
     }
     # fast-agent loads the plugins of FAST_AGENT_HOME, or of the user's own .fast-agent folder. The fixer gets its own folder, which has none.
     $env:FAST_AGENT_HOME = Join-Path $Work '.fast-agent'; $env:PYTHONUTF8 = '1'

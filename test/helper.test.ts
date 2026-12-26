@@ -54,6 +54,8 @@ function logs(): string {
   );
   writeFileSync(join(dir, "2026-12-25_1851-deepseek-activity.log"), "2026-12-26T01:51:20.314Z [forge-mcp-server] stream forge.your_move events-stream-1 opened\n");
   writeFileSync(join(dir, "2026-12-25_1851-deepseek.jsonl"), '{"cards":["Bloodline Keeper"]}\n');
+  writeFileSync(join(dir, "2026-12-25_1851-deepseek.atif-e.jsonl"), '{"private":"draft picks"}\n');
+  writeFileSync(join(dir, "2026-12-25_1851-helper.atif.jsonl"), '{"private":"chat"}\n');
   writeFileSync(join(dir, "2026-12-25_1734-host.log"), "another game\n");
   return join(dir, "2026-12-25_1851-");
 }
@@ -132,7 +134,9 @@ describe("the helper's server", () => {
       "[18:01:44] turn ended",
       "[18:01:44] usage: input 5",
     ]);
-    expect((await call("forge_helper_logs", { name: "deepseek.jsonl" })).isError).toBe(true);
+    for (const name of ["deepseek.jsonl", "deepseek.atif-e.jsonl", "helper.atif.jsonl"]) {
+      expect((await call("forge_helper_logs", { name })).isError).toBe(true);
+    }
     expect((await call("forge_helper_logs", { name: "../2026-12-25_1734-host.log" })).isError).toBe(true);
   });
 

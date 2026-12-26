@@ -442,9 +442,13 @@ function Ask-Game($last, [string]$forge) {
 
 # Starts one seat with fast-agent, on $model. The prompt and arguments go through a JSON file, never the command line.
 # Starts fast-agent's event loop in $dir with these arguments and this key, and logs to $base.
-function Start-Loop([string]$dir, [object[]]$argv, [string]$base, [string]$key, [string]$value) {
+function Start-Loop([string]$dir, [object[]]$argv, [string]$base, [string]$key, [string]$value, [string]$stopFile) {
     [IO.File]::WriteAllText((Join-Path $dir 'argv.json'), (ConvertTo-Json -InputObject $argv -Depth 2))
     $uvArgs = "run --no-project --python 3.13 --with fast-agent-mcp==$($pin.fastAgent.version) python $(Quote (Join-Path $PSScriptRoot 'seat.py')) $(Quote (Join-Path $dir 'argv.json'))"
+    if (-not $CheckOnly) {
+        $uvArgs += ' ' + (Quote "$base.atif.jsonl")
+        if ($stopFile) { $uvArgs += ' ' + (Quote $stopFile) }
+    }
     # The key is in the environment only while the agent starts, so the host and Forge do not inherit it.
     if ($key -and $value) { Set-Item "env:$key" $value }
     # fast-agent loads the plugins of FAST_AGENT_HOME, or of the user's own .fast-agent folder. An agent gets its own folder, which has none.
@@ -500,7 +504,7 @@ $HELPER_PROMPT = 'A player asked for help in the Forge chat. Read the chat with 
 $REPORT_PROMPT = ' After you have answered: if the cause looks like a fault in the host, the server, the launcher or the draft''s web page, and not the player''s own mistake, a rule of the game or Forge''s own app, write it down with forge_helper_report. That tool tells the players what happens next.'
 
 # The helper answers players who start a chat line with "help". It reads the host's chat and this game's logs through the server's helper mode, and has no seat.
-function Start-Helper([string]$logs, [string]$stamp) {
+function Start-Helper([string]$logs, [string]$stamp, [string]$stopFile) {
     Assert-NotStopped
     $dir = Join-Path $GameDir 'seats\Helper'
     New-Item -ItemType Directory -Force $dir | Out-Null
@@ -522,7 +526,7 @@ function Start-Helper([string]$logs, [string]$stamp) {
     $argv = @($eventLoop, '--config', (Join-Path $dir 'fastagent.config.yaml'), '--model', $helperModel, '--server', 'forge', '--fresh', '--wake-prompt', ($HELPER_PROMPT + $REPORT_PROMPT), '--usage', "$base.usage.json")
     # A check stops before the first wake-up, so the model is never called.
     if ($CheckOnly) { $argv += '--stop-on', 'kind=none', '--stop-count', '0' }
-    return Start-Loop $dir $argv $base $helperKeyName $helperKey
+    return Start-Loop $dir $argv $base $helperKeyName $helperKey $stopFile
 }
 
 # Waits for $proc to end. With the copilot chat it runs in this window meanwhile, and closing it ends the game.
@@ -554,6 +558,8 @@ function Say-SeatProblem($seat, [string]$log) {
 }
 
 $exitCode = 0
+$helper = $null
+$helperStop = $null
 $moved = $false
 try {
     $settings = Read-Settings
@@ -693,7 +699,8 @@ try {
 
     $logs = if ($settings.logs) { $settings.logs } else { Join-Path $GameDir 'logs' }
     New-Item -ItemType Directory -Force $logs | Out-Null
-    $stamp = Get-Date -Format 'yyyy-MM-dd_HHmm'
+    # ATIF creates new files exclusively. A quick restart needs a new prefix.
+    $stamp = Get-Date -Format 'yyyy-MM-dd_HHmmssfff'
     $needsSeat = $game.mode -eq 'join' -or $game.format -eq 'pod' -or $game.agentPlays
     $chatCopilot = $game.mode -eq 'host' -and $game.copilot -and $game.copilotKind -eq 'chat'
     $seatName = $game.agent
@@ -842,7 +849,8 @@ try {
         if ($ready -and $lan.Count) { Set-PageDraft @($lan | ForEach-Object { "http://${_}:$($ready.Matches[0].Groups[1].Value)/" }) }
     }
     if ($helperOn) {
-        $helper = Start-Helper $logs $stamp
+        $helperStop = Join-Path $logs "$stamp-helper.stop"
+        $helper = Start-Helper $logs $stamp $helperStop
         Say "A helper reads the lobby chat, on $helperModel. A player who starts a chat line with `"help`" gets an answer from this game's logs."
     }
     if ($fixOn) {
@@ -922,6 +930,12 @@ try {
     if ($keyName) { Remove-Item "env:$keyName" -ErrorAction SilentlyContinue }
     $env:FORGE_COPILOT_SESSION = $null
     $env:FORGE_COPILOT_MODEL = $null
+    # Give the helper a bounded chance to close its trace before the process tree goes away.
+    if ($helper -and -not $CheckOnly -and -not $helper.HasExited) {
+        New-Item -ItemType File -Path $helperStop -ErrorAction Continue | Out-Null
+        if (-not $helper.WaitForExit(5000)) { Write-Warning 'Helper still running. Its live event journal is in the game logs.' }
+    }
     foreach ($p in $started) { if (-not $p.HasExited) { & taskkill.exe /T /F /PID $p.Id 2>&1 | Out-Null } }
+    if ($helperStop) { Remove-Item -LiteralPath $helperStop -ErrorAction SilentlyContinue }
 }
 exit $exitCode

@@ -41,6 +41,16 @@ The page starts with who plays: one person against an agent, two people, two peo
 
 `Forge game.cmd -CheckOnly` hosts on port 36753 and starts an agent's seat that loads its skill and subscribes to the events but sends no prompt, so no model is called. `-Agent <name>` checks that agent's seat. The check does not show whether the model's name is right.
 
+## Saving and reading traces
+
+With fast-agent 0.11.5, every playing seat and the chat helper write a private ATIF v2 event journal (`<stamp>-<name>.atif-e.jsonl`) in the game's logs. Fast-agent flushes events as they happen. The helper keeps one journal across questions even though it clears its conversation each time. The fixer writes `<report>.fixer.atif-e.jsonl` beside its report in the reports folder.
+
+On an orderly exit, look for the matching `.atif.jsonl` trajectory. A seat still writes its original Codex `.jsonl` and usage file. The fixer still writes `.history.json`. The launcher gives the helper up to five seconds to finish at shutdown. If a process is killed, use the complete lines in its `.atif-e.jsonl` journal. An interrupted recording may lack the last action, the final result or the usage total. An event journal by itself does not mean a game finished. A launcher check makes no model calls and creates no trace.
+
+These are raw files. They can include private cards, chat, prompts, local paths and tool output, including shell output for a fix. The helper's log reader excludes JSONL files. Keep these folders private and review and clean copies before sharing. The launcher does not upload traces.
+
+To verify the capture with no paid model, build the server and run `scripts/check-launcher-traces.py` on Windows using the command in its header. It takes the installed `event_loop.py` from the version in the pin.
+
 ## Agents
 
 A seat is run by fast-agent, and two agents are always offered: Haiku (`anthropic.claude-haiku-5-5`) and DeepSeek (`hf.deepseek-ai/DeepSeek-V4.1-Flash-1214:morph`, through Hugging Face). A seat's fast-agent has its own folder under `seats`, and does not load the plugins a person has installed for their own fast-agent. `%USERPROFILE%\.forge-seat\agents.json` adds agents, each a lobby name and a fast-agent model from any provider it supports, and can name the copilot chat's model and where each key comes from. The launcher only reads the file. [launcher/agents.md](../launcher/agents.md) describes it for an agent such as Claude Code or Codex, and the page has a prompt to give one. `play.ps1 -Agents` lists the agents with where each key comes from and says what is wrong with the file. A key that no file names is asked for on the page the first time, or in the launcher window with `-Typed`, and kept encrypted for that Windows user.
