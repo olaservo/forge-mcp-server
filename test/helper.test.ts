@@ -1,0 +1,143 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
+import { describe, expect, it } from "vitest";
+import { EventLog } from "../src/event-log.js";
+import { ChatFollower, HELP, type ChatLine, createHelperServer, isHelpLine, logFiles, readHelperSession, readLog } from "../src/helper.js";
+
+type Json = Record<string, unknown>;
+
+const access = { url: "http://127.0.0.1:41235/helper", token: "b".repeat(64) };
+
+/** A helper port with these chat lines. It keeps what it is asked to say. */
+function port(lines: ChatLine[]) {
+  const said: Json[] = [];
+  const asked: string[] = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    if (new Headers(init?.headers).get("authorization") !== `Bearer ${access.token}`) return new Response("{}", { status: 401 });
+    const url = new URL(String(input));
+    asked.push(`${init?.method ?? "GET"} ${url.pathname}${url.search}`);
+    if (url.pathname === "/helper/chat") {
+      const after = Number(url.searchParams.get("after") ?? 0);
+      return Response.json({ last: lines.length, lines: lines.filter((l) => l.n > after) });
+    }
+    if (url.pathname === "/helper/lobby") return Response.json({ forge: "2.0.17-SNAPSHOT-12.25", bridge: "0.1.12", slots: [{ slot: 0, type: "REMOTE", name: "Ada", ready: false }] });
+    if (url.pathname === "/helper/say") {
+      const body = JSON.parse(String(init?.body)) as Json;
+      if (body.to === "Cy") return Response.json({ error: "No player named Cy is in the lobby." }, { status: 404 });
+      said.push(body);
+      return Response.json({ said: body.text });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  return { fetchImpl, said, asked };
+}
+
+const chat: ChatLine[] = [
+  { n: 1, from: null, text: "Ada joined the lobby." },
+  { n: 2, from: "Ada", text: "gl hf" },
+  { n: 3, from: "Ada", text: "Help, I was sent back to the lobby" },
+  { n: 4, from: "Helper", text: "help is on the way" },
+  { n: 5, from: "Ben", text: "helpful, thanks" },
+];
+
+function logs(): string {
+  const dir = mkdtempSync(join(tmpdir(), "helper-logs-"));
+  writeFileSync(join(dir, "2026-12-25_1851-host.log"), "17:55 Client connected\n18:00 Draft complete\n");
+  writeFileSync(join(dir, "2026-12-25_1851-host.log.err"), "[match-host] Ada's deck is not legal here: should have at least 40 cards. Choose another deck.\n");
+  writeFileSync(
+    join(dir, "2026-12-25_1851-deepseek.log"),
+    '[18:01:35] event forge.your_move {"kind": "deck", "pool": ["Bloodline Keeper"]}\n[18:01:44] turn ended: Deck built.\n**Creatures:** Bloodline Keeper\n[18:01:44] usage: input 5\n',
+  );
+  writeFileSync(join(dir, "2026-12-25_1851-deepseek.jsonl"), '{"cards":["Bloodline Keeper"]}\n');
+  writeFileSync(join(dir, "2026-12-25_1734-host.log"), "another game\n");
+  return join(dir, "2026-12-25_1851-");
+}
+
+async function client(lines: ChatLine[] = chat) {
+  const p = port(lines);
+  const events = new EventLog();
+  const server = createHelperServer({ session: () => access, fetch: p.fetchImpl, logs: logs(), events, follow: false });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverSide);
+  const c = new Client({ name: "test", version: "0.0.0" }, { versionNegotiation: { mode: "auto" } });
+  await c.connect(clientSide);
+  const call = async (name: string, args: Json = {}): Promise<Json> => {
+    const r = await c.callTool({ name, arguments: args });
+    return { ...(r.structuredContent as Json), isError: r.isError === true, text: (r.content as { text: string }[])[0]?.text };
+  };
+  return { c, call, events, ...p };
+}
+
+describe("the helper's server", () => {
+  it("has tools for the chat, the lobby and the logs, and none that plays a seat", async () => {
+    const { c } = await client();
+    const { tools } = await c.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual(["forge_helper_chat", "forge_helper_lobby", "forge_helper_logs", "forge_helper_say"]);
+    expect(await c.callTool({ name: "forge_game_act", arguments: {} }).then((r) => r.isError, () => true)).toBe(true);
+  });
+
+  it("wakes on a player's line that begins with help, and on no other", async () => {
+    expect(chat.filter(isHelpLine).map((l) => l.n)).toEqual([3]);
+    expect(isHelpLine({ n: 9, from: "Ada", to: "Ben", text: "help" })).toBe(false);
+    const { events, fetchImpl, asked } = await client();
+    const got: Json[] = [];
+    events.onEmit((e) => got.push({ name: e.name, ...e.data }));
+    const follower = new ChatFollower(() => access, events, fetchImpl);
+    await follower.step();
+    await follower.step();
+    expect(asked).toEqual(["GET /helper/chat?after=0", "GET /helper/chat?after=5"]);
+    expect(got).toEqual([{ name: HELP, from: "Ada", text: "Help, I was sent back to the lobby", n: 3, at: undefined }]);
+  });
+
+  it("starts at the first line again when another host has the port", async () => {
+    const events = new EventLog();
+    const { fetchImpl, asked } = port(chat);
+    let token = access.token;
+    const other: typeof fetch = (input, init) => fetchImpl(input, { ...init, headers: { Authorization: `Bearer ${access.token}` } });
+    const follower = new ChatFollower(() => ({ url: access.url, token }), events, other);
+    await follower.step();
+    token = "c".repeat(64);
+    await follower.step();
+    expect(asked).toEqual(["GET /helper/chat?after=0", "GET /helper/chat?after=0"]);
+  });
+
+  it("reads the chat, says a line to one player or to all, and gives the host's refusal", async () => {
+    const { call, said } = await client();
+    expect(((await call("forge_helper_chat", { last: 2 })).lines as ChatLine[]).map((l) => l.n)).toEqual([4, 5]);
+    expect(await call("forge_helper_say", { text: "Your deck has 38 cards.", to: "Ada" })).toMatchObject({ said: "Your deck has 38 cards.", isError: false });
+    await call("forge_helper_say", { text: "Back in a minute." });
+    expect(said).toEqual([{ text: "Your deck has 38 cards.", to: "Ada" }, { text: "Back in a minute." }]);
+    expect(await call("forge_helper_say", { text: "Hello", to: "Cy" })).toMatchObject({ isError: true, text: "No player named Cy is in the lobby." });
+    expect((await call("forge_helper_lobby")).slots).toHaveLength(1);
+  });
+
+  it("reads this game's logs, without a seat's cards and without another game's files", async () => {
+    const { call } = await client();
+    const files = ((await call("forge_helper_logs")).files as { name: string }[]).map((f) => f.name);
+    expect(files).toEqual(["deepseek.log", "host.log", "host.log.err"]);
+    expect((await call("forge_helper_logs", { name: "host.log.err", find: "not legal" })).lines).toEqual([
+      "[match-host] Ada's deck is not legal here: should have at least 40 cards. Choose another deck.",
+    ]);
+    expect((await call("forge_helper_logs", { name: "host.log", tail: 1 })).lines).toEqual(["18:00 Draft complete"]);
+    expect((await call("forge_helper_logs", { name: "deepseek.log" })).lines).toEqual([
+      "[18:01:35] event forge.your_move kind=deck",
+      "[18:01:44] turn ended",
+      "[18:01:44] usage: input 5",
+    ]);
+    expect((await call("forge_helper_logs", { name: "deepseek.jsonl" })).isError).toBe(true);
+    expect((await call("forge_helper_logs", { name: "../2026-12-25_1734-host.log" })).isError).toBe(true);
+  });
+
+  it("lists and reads files by the game's prefix", () => {
+    const prefix = logs();
+    expect(logFiles(prefix).map((f) => f.name)).toEqual(["deepseek.log", "host.log", "host.log.err"]);
+    expect(() => readLog(prefix, "nothing.log", 10)).toThrow(/No file named nothing.log/);
+  });
+
+  it("says how to start a host when there is no session file", () => {
+    expect(() => readHelperSession(join(tmpdir(), "no-such-helper.json"))).toThrow(/--helper-session/);
+  });
+});
