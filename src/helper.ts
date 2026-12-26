@@ -152,7 +152,8 @@ export function readLog(prefix: string, name: string, tail: number, find?: strin
   let lines = readFileSync(join(dirname(prefix), basename(prefix) + name), "utf8").split(/\r?\n/);
   if (!name.startsWith("host")) {
     lines = lines
-      .filter((l) => l.startsWith("["))
+      // A seat's log stamps a line [hh:mm:ss] and a server's activity log stamps it with a date. The model's own text has no stamp.
+      .filter((l) => /^(\[|\d{4}-\d\d-\d\dT)/.test(l))
       .map((l) => l.replace(/(\] turn ended):.*$/, "$1").replace(/(\] event \S+) \{"kind": "([^"]*)".*$/, "$1 kind=$2"));
   }
   if (find) {

@@ -52,6 +52,7 @@ function logs(): string {
     join(dir, "2026-12-25_1851-deepseek.log"),
     '[18:01:35] event forge.your_move {"kind": "deck", "pool": ["Bloodline Keeper"]}\n[18:01:44] turn ended: Deck built.\n**Creatures:** Bloodline Keeper\n[18:01:44] usage: input 5\n',
   );
+  writeFileSync(join(dir, "2026-12-25_1851-deepseek-activity.log"), "2026-12-26T01:51:20.314Z [forge-mcp-server] stream forge.your_move events-stream-1 opened\n");
   writeFileSync(join(dir, "2026-12-25_1851-deepseek.jsonl"), '{"cards":["Bloodline Keeper"]}\n');
   writeFileSync(join(dir, "2026-12-25_1734-host.log"), "another game\n");
   return join(dir, "2026-12-25_1851-");
@@ -121,7 +122,7 @@ describe("the helper's server", () => {
   it("reads this game's logs, without a seat's cards and without another game's files", async () => {
     const { call } = await client();
     const files = ((await call("forge_helper_logs")).files as { name: string }[]).map((f) => f.name);
-    expect(files).toEqual(["deepseek.log", "host.log", "host.log.err"]);
+    expect(files).toEqual(["deepseek-activity.log", "deepseek.log", "host.log", "host.log.err"]);
     expect((await call("forge_helper_logs", { name: "host.log.err", find: "not legal" })).lines).toEqual([
       "[match-host] Ada's deck is not legal here: should have at least 40 cards. Choose another deck.",
     ]);
@@ -137,7 +138,8 @@ describe("the helper's server", () => {
 
   it("lists and reads files by the game's prefix", () => {
     const prefix = logs();
-    expect(logFiles(prefix).map((f) => f.name)).toEqual(["deepseek.log", "host.log", "host.log.err"]);
+    expect(logFiles(prefix).map((f) => f.name)).toEqual(["deepseek-activity.log", "deepseek.log", "host.log", "host.log.err"]);
+    expect(readLog(prefix, "deepseek-activity.log", 10).lines).toEqual(["2026-12-26T01:51:20.314Z [forge-mcp-server] stream forge.your_move events-stream-1 opened"]);
     expect(() => readLog(prefix, "nothing.log", 10)).toThrow(/No file named nothing.log/);
   });
 
