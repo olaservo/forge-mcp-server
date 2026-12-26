@@ -83,7 +83,7 @@ async function ask<T>(access: HelperAccess, path: string, fetchImpl: typeof fetc
 }
 
 /** A player's line that asks the helper: it begins with "help". The helper's own lines and the host's do not. */
-export const isHelpLine = (line: ChatLine): boolean => line.from != null && line.from !== HELPER_NAME && line.to == null && /^help\b/.test(line.text);
+export const isHelpLine = (line: ChatLine): boolean => line.from != null && line.from !== HELPER_NAME && line.to == null && /^help\b/i.test(line.text);
 
 /** Follows one host's chat. `step` reads the lines after the last one seen, waiting for one, and emits an event for each that asks. */
 export class ChatFollower {
