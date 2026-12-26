@@ -805,6 +805,8 @@ try {
         Say 'The draft is on a web page. The lobby chat gives each player the address.'
         $ready = Select-String -LiteralPath $hostLog -Pattern '^MATCH_HOST_READY.* table=(\d+)' | Select-Object -First 1
         if ($ready) { Say "On a phone or tablet, open $(if ($lan.Count) { $lan[0] } else { '127.0.0.1' }):$($ready.Matches[0].Groups[1].Value) in the browser. It asks for the code at the end of the chat's address only when the host cannot tell whose seat it is." }
+        # The page shows that address as a QR code, when this PC has an address on the home network.
+        if ($ready -and $lan.Count) { Set-PageDraft @($lan | ForEach-Object { "http://${_}:$($ready.Matches[0].Groups[1].Value)/" }) }
     }
     if ($helperOn) {
         $helper = Start-Helper $logs $stamp

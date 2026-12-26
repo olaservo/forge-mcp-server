@@ -65,6 +65,7 @@
     "@types/node": "^24.19.2",
     "@types/pngjs": "^6.0.5",
     "eslint": "^10.15.0",
+    "jsqr": "^1.4.0",
     "standardwebhooks": "^1.1.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
