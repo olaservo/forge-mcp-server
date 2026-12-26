@@ -46,7 +46,10 @@ function Invoke-Fix($report) {
     Note "taking $($report.Name): $title"
     foreach ($repo in $REPOS) {
         if (-not (Test-Path -LiteralPath (Join-Path $Work "$repo\.git"))) {
+            # gh writes its progress to stderr, which would end this script under 'Stop'.
+            $ErrorActionPreference = 'Continue'
             & gh.exe repo clone "$OWNER/$repo" (Join-Path $Work $repo) 2>&1 | ForEach-Object { Note "clone $repo`: $_" }
+            $ErrorActionPreference = 'Stop'
             if (-not (Test-Path -LiteralPath (Join-Path $Work "$repo\.git"))) { Say-InChat "A fix for `"$title`" could not start: the code could not be fetched on the host PC."; return }
         }
     }
