@@ -39,7 +39,7 @@ function port(lines: ChatLine[]) {
 const chat: ChatLine[] = [
   { n: 1, from: null, text: "Ada joined the lobby." },
   { n: 2, from: "Ada", text: "gl hf" },
-  { n: 3, from: "Ada", text: "help, I was sent back to the lobby" },
+  { n: 3, from: "Ada", text: "Help, I was sent back to the lobby" },
   { n: 4, from: "Helper", text: "help is on the way" },
   { n: 5, from: "Ben", text: "helpful, thanks" },
 ];
@@ -93,7 +93,20 @@ describe("the helper's server", () => {
     await follower.step();
     await follower.step();
     expect(asked).toEqual(["GET /helper/chat?after=0", "GET /helper/chat?after=5"]);
-    expect(got).toEqual([{ name: HELP, from: "Ada", text: "help, I was sent back to the lobby", n: 3, at: undefined }]);
+    expect(got).toEqual([{ name: HELP, from: "Ada", text: "Help, I was sent back to the lobby", n: 3, at: undefined }]);
+  });
+
+  it("hears help in capitals or after spaces, and not a word that merely starts with help", () => {
+    const asks = (text: string, from: string | null = "Ada", to?: string) => isHelpLine({ n: 1, from, to, text });
+    expect(asks("Help my draft page is blank")).toBe(true);
+    expect(asks("HELP!")).toBe(true);
+    expect(asks("  help me")).toBe(true);
+    expect(asks("help, I was sent back to the lobby")).toBe(true);
+    expect(asks("helpful, thanks")).toBe(false);
+    expect(asks("can you help me?")).toBe(false);
+    expect(asks("help is on the way", "Helper")).toBe(false);
+    expect(asks("help", "Ada", "Ben")).toBe(false);
+    expect(asks("Ada joined the lobby.", null)).toBe(false);
   });
 
   it("starts at the first line again when another host has the port", async () => {
