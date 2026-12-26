@@ -28,4 +28,4 @@ Auto-join is off unless `FORGE_AUTO_JOIN` is set to the host's `host:port`, for 
 
 The server watches the folder. A moment after a file in it is added, changed or removed it reads the folder again, and when a skill came or went or a name or description changed it sends `notifications/resources/list_changed`: to its stdio client, and to `subscriptions/listen` subscribers over HTTP. While the folder is missing the server looks for it every five seconds. The clause about personal skills in the server's instructions names the ones present when the client connected.
 
-Added on 2026-12-25. `test/skills.test.ts` covers each of these against folders in a temp directory, with a stand-in for the file that cannot be read. It has been run on Windows only. No agent has been run with a personal skill.
+Added on 2026-12-25. `test/skills.test.ts` covers each of these against folders in a temp directory, with a stand-in for the file that cannot be read. It has been run on Windows only. One agent has been run with a personal skill: a launcher seat on DeepSeek V4.1 Flash read it with `read_mcp_skill` and did what it said.
