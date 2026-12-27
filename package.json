@@ -16,7 +16,7 @@
   "forgeAgentBridge": {
     "version": "0.1.12-rc.12",
     "forge": "2.0.17-SNAPSHOT",
-    "sha256": "ab9fd2b8afa61a31846374526ee82ffb878e07a63b21426335fdbc3687ac4519"
+    "sha256": "938aaa5454983b6cf3e136a634ea63345d2a06b250e81c60718c483a4ee8bbb3"
   },
   "keywords": [
     "mcp",
