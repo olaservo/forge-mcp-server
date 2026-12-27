@@ -49,4 +49,14 @@ $game = Ask-Game $join $scratch
 Check ($game.format -eq 'winston' -and $game.cube -eq 'Alpha' -and !$answers.Count) 'switch back to draft'
 $seat = Start-Seat 'Tester' 'draft' @() $scratch 'test' $scratch
 Check ($seat -contains 'skill://forge/forge-drafter/SKILL.md') 'draft skill'
+$logLines = @($ast.FindAll({ param($node) $node -is [Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Say' -and $node.Extent.Text.Contains('Logs: ') }, $true))
+Check ($logLines.Count -eq 3) 'find log path messages'
+$logMessages = @()
+function Say($text, $color) { $script:logMessages += $text }
+$logs = 'C:/traces/launcher'; $stamp = '2026-12-25_2154'; $seatLog = 'tester'; $seatName = 'Tester'
+foreach ($line in $logLines) { . ([scriptblock]::Create($line.Extent.Text)) }
+$shownLogs = @($logMessages | ForEach-Object { if ($_ -match 'Logs: ([^\r\n]+)') { $Matches[1] } })
+Check ($shownLogs.Count -eq 3) 'capture log path messages'
+Check (@($shownLogs | Where-Object { $_ -match '/' }).Count -eq 0) 'log paths use Windows separators'
+Check ($shownLogs -contains 'C:\traces\launcher\2026-12-25_2154-tester.*' -and $shownLogs -contains 'C:\traces\launcher\2026-12-25_2154-*') 'log path patterns'
 Write-Host 'Constructed, remote seats and draft checks passed.'
