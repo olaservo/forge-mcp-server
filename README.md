@@ -6,7 +6,7 @@ This project is independent. It is not affiliated with, endorsed by or sponsored
 
 ## Requirements
 
-- **Forge.** Install the [Forge 2.0.16 desktop release](https://github.com/Card-Forge/forge/releases/tag/forge-2.0.16) as its own instructions describe: extract the archive into a new folder. Forge needs Java 17 or newer. The server drives a headless Forge client, the agent bridge from [forge-agent-bridge](https://github.com/olaservo/forge-agent-bridge) (GPL-3.0), which runs beside the Forge desktop jar and is built against one Forge version. The npm package bundles the bridge release it was tested with: 0.1.11 for Forge 2.0.16 in 0.6.2, the latest release. For the [prerelease](#prerelease) it is another Forge version.
+- **Forge.** Install the [Forge 2.0.16 desktop release](https://github.com/Card-Forge/forge/releases/tag/forge-2.0.16) as its own instructions describe: extract the archive into a new folder. Forge needs Java 17 or newer. The server drives a headless Forge client, the agent bridge from [forge-agent-bridge](https://github.com/olaservo/forge-agent-bridge) (GPL-3.0), which runs beside the Forge desktop jar and is built against one Forge version. Server 0.7.0 bundles [bridge 0.1.12](https://github.com/olaservo/forge-agent-bridge/releases/tag/v0.1.12) for Forge 2.0.16. For the 2.0.17 snapshot see [Prerelease](#prerelease).
 - **A Forge host.** Someone hosts an online lobby in a Forge desktop client on the same Forge version, and the agent joins it as an ordinary remote player. Without one, `forge_host` starts a host with no window on the server's machine; see [Hosting](#hosting).
 - **Node 24 or newer**, and an MCP client that speaks protocol revision 2026-07-28. The skills are served through the MCP skills extension, so a client without it will not load them by itself.
 
@@ -32,9 +32,11 @@ Claude Code 2.1.332 on Windows starts `npx` as it is. An older version may need 
 
 ### Prerelease
 
-`@olaservo/forge-mcp-server@next` is the newest prerelease, 0.7.0-rc.23. Since 0.6.2 it has events run by the host (booster drafts, sealed, two-player drafts, tables for the matches after), a read-only copilot for a person's seat, and the Windows [launcher](docs/launcher.md). Its [releases](https://github.com/olaservo/forge-mcp-server/releases) say what each one added and what was run. It bundles bridge 0.1.12-rc.7 for Forge 2.0.17, which is a daily snapshot so far, and was built against 2.0.17-SNAPSHOT-12.24. Set `FORGE_HOME` to a folder with that version, and have every player run it. For Forge 2.0.16, set `FORGE_BRIDGE_JAR` to the 2.0.16 jar of the [bridge's prerelease](https://github.com/olaservo/forge-agent-bridge/releases/tag/v0.1.12-rc.7).
+For Forge 2.0.17 snapshots, use `@olaservo/forge-mcp-server@next`. [0.7.0-rc.27](https://github.com/olaservo/forge-mcp-server/releases/tag/v0.7.0-rc.27) bundles [bridge 0.1.12-rc.12](https://github.com/olaservo/forge-agent-bridge/releases/tag/v0.1.12-rc.12) and was tested on 2.0.17-SNAPSHOT-12.25. Keep every player on the same Forge build. See the [release notes](https://github.com/olaservo/forge-mcp-server/releases) for the tested versions.
 
 ## Hosting
+
+The [Windows launcher](docs/launcher.md) offers **Constructed** for existing decks and **Draft** for picking cards. For Constructed, choose your deck in the Forge lobby before pressing **Ready**. With MCP, call `forge_host` without an event, then have each seat join, set its deck with `forge_lobby_deck` and call `forge_lobby_ready`.
 
 `forge_host` starts a Forge host with no window on the server's machine, and `forge_host_stop` ends it. The agent takes a seat with `forge_connect`, and other players join from a Forge desktop or mobile client at one of the addresses the tool returns. It hosts Constructed and Limited matches, seats for Forge's AI, booster drafts and sealed events, two-player drafts, and a read-only copilot view of a person's seat. Every player needs the host's Forge build, which the host names in chat to each player who joins. [Hosting](docs/hosting.md) has every option.
 

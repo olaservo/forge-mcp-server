@@ -2,7 +2,7 @@
 
 ## From a clone
 
-A clone bundles the same bridge as the prerelease:
+The `forgeAgentBridge` entry in `package.json` selects the bridge and Forge version for this checkout.
 
 ```
 npm install
