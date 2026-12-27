@@ -2,7 +2,7 @@
 
 This is an example of one way to run the server, the setup we use at home. The server and its tools do not depend on it, and its choices are ours: Windows, seats run by fast-agent on Haiku or DeepSeek unless another model is set up, Codex or the server's chat as the copilot, and one shared folder that pins the versions. Copy it or change it for another setup.
 
-A Windows launcher in `launcher/` that hosts a Forge draft on a PC, or sends an agent's seat to one hosted on another PC. Every PC that uses it plays on the Forge build and server version one `pin.json` names, in a folder they all reach, such as a share on the home network. Windows PowerShell 5.1, Java 17 or newer and Node 24 or newer. A Haiku seat also needs [uv](https://docs.astral.sh/uv/) and an Anthropic API key.
+A Windows launcher in `launcher/` that hosts a Forge Constructed game or draft on a PC, or sends an agent's seat to one hosted on another PC. Every PC that uses it plays on the Forge build and server version one `pin.json` names, in a folder they all reach, such as a share on the home network. Windows PowerShell 5.1, Java 17 or newer and Node 24 or newer. An agent seat also needs [uv](https://docs.astral.sh/uv/) and its provider credentials.
 
 ## The pin
 
@@ -26,8 +26,11 @@ The first time on a PC, double-click `Forge game.cmd` in the pin folder. `bootst
 
 It asks what to play on a page that opens in the browser, with the last game's choices filled in:
 
+- Host Constructed with existing decks. Choose **You against an agent** or **Two people**, then **Constructed**. Each person selects a legal deck in the Forge lobby before pressing Ready. For an agent, choose a saved deck or a precon on this PC, or let it choose a precon. The list shows main decks of at least 60 cards. Forge checks legality in the lobby. The host runs one game with no draft or cube.
 - Host a draft here: one of the two-player drafts, a booster draft in a pod of 8 with Forge drafting the empty seats, or a booster draft for two people and six agents followed by matches of two at tables. Then the cube, whether an agent plays and which one, the lobby name of a player who wants a copilot, and whether Forge opens on the PC. Each agent's seat joins with a lobby picture no other slot shows. A draft on the web page gives a player whose Forge lost the connection ten minutes to open it again when the draft ends, since a phone drops Forge while its browser is in front.
-- Send an agent to a game hosted on another PC, at an address and port.
+- Send an agent to a game hosted on another PC, at an address and port. Select Constructed when the host expects existing decks.
+
+With `-Typed`, choose 1 to host and select Constructed at the end of the format list. For an agent, press Enter to accept its current deck setting, type part of a name to search, or enter 0 to let the agent choose. To send an agent to another host, choose 2 for a draft or 4 for Constructed.
 
 A copilot is Codex on the hosting PC with `forge-mcp-server copilot`, or a chat in the launcher window with `forge-mcp-server copilot-chat`, which asks Haiku once per question, or the model in `FORGE_COPILOT_MODEL`. Both read `%USERPROFILE%\.forge-seat\copilot.json`, which the host writes, and both run on the hosting PC.
 

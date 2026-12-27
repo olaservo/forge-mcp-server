@@ -18,5 +18,6 @@ try {
     $env:USERPROFILE = $scratch
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $launcher 'play.ps1') -Agents
     $code = $LASTEXITCODE
+    if (-not $code) { & (Join-Path $PSScriptRoot 'check-launcher-games.ps1') $launcher $scratch }
 } finally { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
 exit $code

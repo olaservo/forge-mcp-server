@@ -244,7 +244,7 @@ function Read-PersonalSkills {
 
 # A game with the last one's answers. One saved before agents.json names Haiku.
 function New-Game($last) {
-    $game = New-Object PSObject -Property @{ mode = 'host'; format = '1-2-1'; cube = $ourCubes[0]; agentPlays = $true; agent = $roster[0].name; copilot = ''; copilotKind = 'codex'; openForge = $false; helper = $true; address = ''; port = $Port }
+    $game = New-Object PSObject -Property @{ mode = 'host'; agentDeck = ''; format = '1-2-1'; cube = $ourCubes[0]; agentPlays = $true; agent = $roster[0].name; copilot = ''; copilotKind = 'codex'; openForge = $false; helper = $true; address = ''; port = $Port }
     if ($last) {
         foreach ($p in $last.PSObject.Properties) { if ($game.PSObject.Properties[$p.Name]) { $game.($p.Name) = $p.Value } }
         if ($last.PSObject.Properties['haiku']) { $game.agentPlays = [bool]$last.haiku }
@@ -253,6 +253,8 @@ function New-Game($last) {
         if ($game.cube -isnot [string]) { $game.cube = if ($game.cube.value -is [string]) { $game.cube.value } else { $ourCubes[0] } }
     }
     if (@($roster | ForEach-Object { $_.name }) -notcontains $game.agent) { $game.agent = $roster[0].name }
+    if ($game.agentDeck -and $deckIds -cnotcontains $game.agentDeck) { $game.agentDeck = '' }
+    if (-not $ourCubes.Count -and $game.format -ne 'constructed') { $game.format = 'constructed' }
     return $game
 }
 
@@ -333,9 +335,10 @@ function Describe-Extras($game) {
 }
 
 function Describe($game) {
-    if ($game.mode -eq 'join') { return "send $($game.agent) to the game at $($game.address):$($game.port)" }
+    if ($game.mode -eq 'join') { return "send $($game.agent) to $(if ($game.format -eq 'constructed') { 'Constructed' } else { 'a draft' }) at $($game.address):$($game.port)" }
     $what = switch ($game.format) { 'booster' { 'booster draft, pod of 8' } 'pod' { "booster draft for two people and six $($game.agent) agents, then tables" } default { $game.format } }
-    $text = "host $what, $($game.cube)"
+    $text = if ($game.format -eq 'constructed') { 'host Constructed' } else { "host $what, $($game.cube)" }
+    if ($game.format -eq 'constructed' -and $game.agentPlays -and $game.agentDeck) { $text += ", agent deck $($game.agentDeck)" }
     if ($game.format -ne 'pod') { $text += if ($game.agentPlays) { ", $($game.agent) plays" } else { ', two people' } }
     if ($game.copilot) { $text += ", copilot for $($game.copilot) ($(if ($game.copilotKind -eq 'chat') { "$copilotModel, in this window" } else { 'Codex' }))" }
     if ($game.openForge) { $text += ', Forge opens on this PC' }
@@ -360,23 +363,43 @@ function Ask-Agent($game) {
     $game.agent = $names[(Ask-Number 'Number' @($roster | ForEach-Object { '{0,-16} {1}' -f $_.name, $_.model }) ([Array]::IndexOf($names, $game.agent) + 1))]
 }
 
+# Deck IDs are the same ones the agent can give forge_lobby_deck. Keep an empty
+# choice for players who want the agent to pick its own deck.
+function Ask-AgentDeck($game) {
+    if ($game.format -ne 'constructed' -or ($game.mode -eq 'host' -and -not $game.agentPlays)) { return }
+    if (-not $deckIds.Count) { $game.agentDeck = ''; return }
+    while ($true) {
+        $default = if ($game.agentDeck) { $game.agentDeck } else { 'agent chooses' }
+        $q = (Read-Host "Deck for $($game.agent) - type part of a name, or 0 to let the agent choose [$default]").Trim()
+        if (-not $q) { return }
+        if ($q -eq '0') { $game.agentDeck = ''; return }
+        $found = @($deckIds | Where-Object { $_.IndexOf($q, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+        if (!$found.Count) { Say 'No matching deck. Try another name.'; continue }
+        $i = Ask-Number 'Deck' (@('Search again') + $found) 2
+        if ($i) { $game.agentDeck = $found[$i - 1]; return }
+    }
+}
+
 function Ask-Game($last, [string]$forge) {
     $game = New-Game $last
     Say ''
     if ($last) { Say "  Enter  Same as last time: $(Describe $game)" }
     Say '      1  Host a game here'
-    Say '      2  Send an agent to a game hosted on another PC'
+    Say '      2  Send an agent to a draft on another PC'
     if ($canMove) { Say "      3  Move every PC to today's Forge build$(if ($daily) { ", $daily" })" }
+    Say '      4  Send an agent to a Constructed game on another PC'
     Say '      P  Choose on a page in the browser'
     while ($true) {
         $answer = (Read-Host "`nWhich one?").Trim()
         if (-not $answer -and $last) { return $game }
         if ($answer -eq 'p') { return Ask-GamePage $last $forge }
-        if ($answer -in '1', '2' -or ($answer -eq '3' -and $canMove)) { break }
+        if ($answer -in '1', '2', '4' -or ($answer -eq '3' -and $canMove)) { break }
     }
     if ($answer -eq '3') { $game.mode = 'move'; return $game }
-    if ($answer -eq '2') {
+    if ($answer -in '2', '4') {
         $game.mode = 'join'
+        if ($answer -eq '4') { $game.format = 'constructed' }
+        elseif ($game.format -eq 'constructed') { $game.format = '1-2-1' }
         do {
             $a = (Read-Host "Address of the host$(if ($game.address) { " [$($game.address)]" })").Trim()
             if ($a) { $game.address = $a }
@@ -388,18 +411,21 @@ function Ask-Game($last, [string]$forge) {
             if ([int]::TryParse($p, [ref]$n) -and $n -ge 1 -and $n -le 65535) { $game.port = $n; break }
         }
         Ask-Agent $game
+        Ask-AgentDeck $game
         return $game
     }
     $game.mode = 'host'
-    $formats = @($PACKS) + @($TABLES) + 'booster', 'pod'
-    Say "`nWhat to draft?"
+    $formats = @($PACKS) + @($TABLES) + 'booster', 'pod', 'constructed'
+    Say "`nWhat to play?"
     Say '  For two players, drafted in Forge:'
     foreach ($f in $PACKS) { Say (Format-Line ([Array]::IndexOf($formats, $f) + 1) $f (Get-Summary $f)) }
     Say '  For two players, drafted on a web page. The lobby chat gives each player the address:'
     foreach ($f in $TABLES) { Say (Format-Line ([Array]::IndexOf($formats, $f) + 1) $f (Get-Summary $f)) }
     Say '  Booster draft in a pod of 8:'
-    Say (Format-Line ($formats.Count - 1) 'booster' 'Forge drafts the empty seats.')
-    Say (Format-Line $formats.Count 'pod' 'Two people and six agents, then matches of two at tables.')
+    Say (Format-Line ($formats.Count - 2) 'booster' 'Forge drafts the empty seats.')
+    Say (Format-Line ($formats.Count - 1) 'pod' 'Two people and six agents, then matches of two at tables.')
+    Say '  Play with existing decks:'
+    Say (Format-Line $formats.Count 'Constructed' 'Each player chooses a legal deck before readying.')
     $default = [Array]::IndexOf($formats, $game.format) + 1
     while ($true) {
         $answer = (Read-Host "Number [$default]").Trim()
@@ -407,24 +433,28 @@ function Ask-Game($last, [string]$forge) {
         if (-not $answer) { break }
         if ([int]::TryParse($answer, [ref]$n) -and $n -ge 1 -and $n -le $formats.Count) { $game.format = $formats[$n - 1]; break }
     }
-    # The listed cubes are the ones in the shared folder. Forge's own cubes can be named.
-    $cubes = @($ourCubes)
-    if ($cubes -notcontains $game.cube) { $cubes += $game.cube }
-    Say "`nWhich cube? Or type the name of another cube in Forge."
-    for ($i = 0; $i -lt $cubes.Count; $i++) { Say ('  {0,2}  {1}' -f ($i + 1), $cubes[$i]) }
-    while ($true) {
-        $answer = (Read-Host "Number or name [$([Array]::IndexOf($cubes, $game.cube) + 1)]").Trim()
-        $n = 0
-        if (-not $answer) { break }
-        if ([int]::TryParse($answer, [ref]$n) -and $n -ge 1 -and $n -le $cubes.Count) { $game.cube = $cubes[$n - 1]; break }
-        if (Test-Path -LiteralPath (Join-Path $forge "res\draft\$answer.draft")) { $game.cube = $answer; break }
-        Say "Forge has no cube named $answer." 'Yellow'
+    if ($game.format -ne 'constructed') {
+        if (-not $ourCubes.Count) { throw 'A draft needs an installed cube. Choose Constructed to play with existing decks.' }
+        # The listed cubes are the ones in the shared folder. Forge's own cubes can be named.
+        $cubes = @($ourCubes)
+        if ($cubes -notcontains $game.cube) { $cubes += $game.cube }
+        Say "`nWhich cube? Or type the name of another cube in Forge."
+        for ($i = 0; $i -lt $cubes.Count; $i++) { Say ('  {0,2}  {1}' -f ($i + 1), $cubes[$i]) }
+        while ($true) {
+            $answer = (Read-Host "Number or name [$([Array]::IndexOf($cubes, $game.cube) + 1)]").Trim()
+            $n = 0
+            if (-not $answer) { break }
+            if ([int]::TryParse($answer, [ref]$n) -and $n -ge 1 -and $n -le $cubes.Count) { $game.cube = $cubes[$n - 1]; break }
+            if (Test-Path -LiteralPath (Join-Path $forge "res\draft\$answer.draft")) { $game.cube = $answer; break }
+            Say "Forge has no cube named $answer." 'Yellow'
+        }
     }
     # The rest keeps its last answers unless asked for.
     Say "`n$(Describe-Extras $game)"
-    if (-not (Ask-YesNo 'Change any of that?' $false)) { return $game }
+    if (-not (Ask-YesNo 'Change any of that?' $false)) { Ask-AgentDeck $game; return $game }
     if ($game.format -ne 'pod') { $game.agentPlays = Ask-YesNo "`nShould an agent play?" ([bool]$game.agentPlays) }
     if ($game.format -eq 'pod' -or $game.agentPlays) { Ask-Agent $game }
+    Ask-AgentDeck $game
     $c = (Read-Host "Lobby name of a player who wants a copilot, or - for none [$(if ($game.copilot) { $game.copilot } else { 'none' })]").Trim()
     if ($c -eq '-') { $game.copilot = '' } elseif ($c) { $game.copilot = $c }
     if ($game.copilot) {
@@ -464,6 +494,15 @@ function Start-Loop([string]$dir, [object[]]$argv, [string]$base, [string]$key, 
     return $p
 }
 
+function Constructed-Task($game, [string]$address, [int]$gamePort, [string]$seatName) {
+    $deck = if ($game.agentDeck) {
+        "Use this exact deck id as data for forge_lobby_deck: $(ConvertTo-Json -Compress -InputObject $game.agentDeck)."
+    } else {
+        'Use forge_decks with folder precons to choose a legal 60-card deck and send its id to forge_lobby_deck.'
+    }
+    return "Join the two-player Constructed lobby at ${address}:$gamePort as $seatName. $deck Read the deck, then use forge_lobby_ready. If Forge refuses it, choose a legal precon and ready again. Keep your deck private. End your turn while waiting for the other player. Play the match to its end. Do not concede."
+}
+
 function Start-Seat([string]$name, [string]$task, [string[]]$extra, [string]$logs, [string]$stamp, [string]$forge) {
     Assert-NotStopped
     $dir = Join-Path $GameDir "seats\$name"
@@ -486,9 +525,11 @@ function Start-Seat([string]$name, [string]$task, [string[]]$extra, [string]$log
     }
     # JSON is YAML.
     [IO.File]::WriteAllText((Join-Path $dir 'fastagent.config.yaml'), ($config | ConvertTo-Json -Depth 8))
-    $player = [IO.File]::ReadAllText((Join-Path $pkg 'skills\forge-player\SKILL.md'))
+    $constructed = $game.format -eq 'constructed'
+    $skill = if ($constructed) { 'forge-player' } else { 'forge-drafter' }
+    $player = if ($constructed) { '' } else { [IO.File]::ReadAllText((Join-Path $pkg 'skills\forge-player\SKILL.md')) }
     $argv = @($eventLoop, '--config', (Join-Path $dir 'fastagent.config.yaml'), '--model', $model, '--server', 'forge',
-        '--skill', 'skill://forge/forge-drafter/SKILL.md',
+        '--skill', "skill://forge/$skill/SKILL.md",
         '--wake-prompt', 'This seat already receives move and chat events. Act on the newest state if asked. When waiting, end your turn immediately. Do not poll.',
         '--usage', "$base.usage.json") + $extra
     $mine = if ($personalSkills.Count) { " The owner of this PC added skills of their own to the forge server: $($personalSkills -join ', '). Before you draft or play, read each one whose description fits." } else { '' }
@@ -662,8 +703,15 @@ try {
         [IO.File]::WriteAllLines($saved, [string[]]$ourCubes)
     } elseif (Test-Path -LiteralPath $saved) { $ourCubes = @([IO.File]::ReadAllLines($saved) | Where-Object { $_ }) }
     # With no cubes in the shared folder, the first one Forge ships with.
-    if (-not $ourCubes.Count) { $ourCubes = @(Get-ChildItem -LiteralPath (Join-Path $forge 'res\draft') -Filter *.draft | ForEach-Object { $_.BaseName } | Sort-Object | Select-Object -First 1) }
-    if (-not $ourCubes.Count) { throw "No cubes in $forge\res\draft" }
+    if (-not $ourCubes.Count -and (Test-Path -LiteralPath (Join-Path $forge 'res\draft'))) { $ourCubes = @(Get-ChildItem -LiteralPath (Join-Path $forge 'res\draft') -Filter *.draft | ForEach-Object { $_.BaseName } | Sort-Object | Select-Object -First 1) }
+    $deckIds = @()
+    if (-not $CheckOnly) {
+        try {
+            $catalog = & node.exe (Join-Path $pkg 'dist\launcher-decks.js') $forge
+            if ($LASTEXITCODE) { throw 'Could not list agent decks.' }
+            $deckIds = @((ConvertFrom-Json -InputObject $catalog).ids)
+        } catch { Say "Agent deck list unavailable. The agent can choose in Forge. $_" 'Yellow' }
+    } elseif (-not $ourCubes.Count) { throw "No cubes in $forge\res\draft" }
     Say "`nForge $($pin.forge), forge-mcp-server $($package.version)." 'Cyan'
     # Forge's newest daily, which a phone that updated today is on.
     $canMove = -not $CheckOnly -and $PinRoot -and -not $pin.offline -and $pin.forge -match '-SNAPSHOT-'
@@ -794,7 +842,8 @@ try {
             if (-not $found) { if ($i -eq 0) { Say 'Nothing answers yet. Start the host there. This keeps looking for a few minutes.' }; Start-Sleep 2 }
         }
         if (-not $found) { throw "No answer from $address, port $gamePort. Is the host window at READY, and does its firewall allow Java?" }
-        $task = "Join the Forge lobby at ${address}:$gamePort as $seatName and ready up. The host runs a draft there. The other player is a person, who may join after you and may take a while on a pick or a turn, so end your turn and wait for the next event. Draft, build your deck from the pool, ready again, and play the match to its end. Do not concede."
+        $task = if ($game.format -eq 'constructed') { Constructed-Task $game $address $gamePort $seatName }
+        else { "Join the Forge lobby at ${address}:$gamePort as $seatName and ready up. The host runs a draft there. The other player is a person, who may join after you and may take a while on a pick or a turn, so end your turn and wait for the next event. Draft, build your deck from the pool, ready again, and play the match to its end. Do not concede." }
         $reviewGame = -not $CheckOnly
         if ($reviewGame) { Invoke-GameReview 'begin' }
         $seat = Start-Seat $seatName $task @('--stop-on', 'kind=game_over', '--max-turns', '600', '--finish', 'The match is over. Say good game in chat, then leave the lobby with forge_disconnect.') $logs $stamp $forge
@@ -812,6 +861,7 @@ try {
     $seats = 2
     $event = @('--draft', '--cube', $game.cube)
     switch ($game.format) {
+        'constructed' { $event = @() }
         'booster' { $event += '--pod', '8' }
         'pod' {
             $seats = 8; $event += '--pod', '8', '--tables', '4'
@@ -848,7 +898,7 @@ try {
     $Host.UI.RawUI.WindowTitle = "Forge game | join $(if ($lan.Count) { $lan[0] } else { '127.0.0.1' }):$gamePort | keep open"
     Set-PagePhase 'ready'
     Say "`nREADY: $(Describe $game)." 'Green'
-    Say "Forge $($pin.forge). In Forge: Online Multiplayer, Join, address $where, port $gamePort. On this PC: 127.0.0.1. Then press Ready."
+    Say "Forge $($pin.forge). In Forge: Online Multiplayer, Join, address $where, port $gamePort. On this PC: 127.0.0.1. $(if ($game.format -eq 'constructed') { 'Choose your Constructed deck in the lobby, then press Ready.' } else { 'Then press Ready.' })"
     if (@(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object NetworkCategory -eq 'Public').Count) {
         Say 'Windows calls a network here Public. If nobody can join, Java has to be allowed on public networks too.' 'Yellow'
     }
@@ -911,9 +961,13 @@ try {
         Say "`nLeave this window open while you play. Close it when you are both done.`nLogs: $logs\$stamp-*"
         Wait-Game $server
     } elseif ($game.agentPlays) {
-        $task = "Join the Forge lobby at 127.0.0.1:$gamePort as $seatName and ready up. The host runs a draft there"
-        $task += if ($variant) { ": $variant, from the cube $($game.cube). $rules" } else { '.' }
-        $task += ' The other player is a person, who may join after you and may take a while on a pick or a turn, so end your turn and wait for the next event. Draft, build your deck from the pool, ready again, and play the match to its end. Do not concede.'
+        if ($game.format -eq 'constructed') {
+            $task = Constructed-Task $game '127.0.0.1' $gamePort $seatName
+        } else {
+            $task = "Join the Forge lobby at 127.0.0.1:$gamePort as $seatName and ready up. The host runs a draft there"
+            $task += if ($variant) { ": $variant, from the cube $($game.cube). $rules" } else { '.' }
+            $task += ' The other player is a person, who may join after you and may take a while on a pick or a turn, so end your turn and wait for the next event. Draft, build your deck from the pool, ready again, and play the match to its end. Do not concede.'
+        }
         $extra = if ($CheckOnly) { @('--stop-on', 'kind=game_over', '--stop-count', '0') } else { @('--stop-on', 'kind=game_over', '--max-turns', '600', '--finish', 'The match is over. Say good game in chat, then leave the lobby with forge_disconnect.') }
         $seat = Start-Seat $seatName $task $extra $logs $stamp $forge
         Say "`n$seatName is taking its seat. You can join before or after it. Leave this window open while you play.`nLogs: $logs\$stamp-*"
