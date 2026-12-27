@@ -23,5 +23,9 @@ export function fileLog(path = process.env.FORGE_MCP_LOG): ActivityLog | undefin
 /** Logs each event as it is emitted, with the kind of ask for a `forge.your_move`. */
 export function logEmitted(events: EventLog, log: ActivityLog | undefined): void {
   if (!log) return;
-  events.onEmit((event) => log(`event ${event.name} ${event.eventId}${typeof event.data.kind === "string" ? ` kind=${event.data.kind}` : ""}`));
+  events.onEmit((event) => {
+    const kind = typeof event.data.kind === "string" ? " kind=" + event.data.kind : "";
+    const turn = Number.isSafeInteger(event.data.turn) ? " turn=" + event.data.turn : "";
+    log("event " + event.name + " " + event.eventId + kind + turn);
+  });
 }

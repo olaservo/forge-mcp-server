@@ -17,7 +17,7 @@ function Start-Page([string]$infoJson) {
         token = $token; url = "http://127.0.0.1:$port/$token/"; listener = $listener
         html = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'page.html')); qr = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'qr.js'))
         info = $infoJson; phase = 'choose'; choice = $null; started = $started; stopped = $false; launcher = $PID
-        ask = $null; keyAnswer = $null; draft = $null
+        ask = $null; keyAnswer = $null; draft = $null; review = '[]'
         tiles = (Read-Tiles); lastTile = (Join-Path $GameDir 'last-tile.txt')
         log = [Collections.ArrayList]::Synchronized((New-Object Collections.ArrayList))
     })
@@ -46,7 +46,7 @@ function Start-Page([string]$infoJson) {
                         if (-not $log -or $log -notmatch '^\[') { $log = '[]' }
                         $ask = if ($web.ask) { $web.ask } else { 'null' }
                         $draft = if ($web.draft) { $web.draft } else { 'null' }
-                        $body = '{"phase":"' + $web.phase + '","log":' + $log + ',"ask":' + $ask + ',"draft":' + $draft + ',"info":' + $web.info + '}'
+                        $body = '{"phase":"' + $web.phase + '","log":' + $log + ',"ask":' + $ask + ',"draft":' + $draft + ',"review":' + $web.review + ',"info":' + $web.info + '}'
                     }
                     elseif ($what -eq 'POST start' -and $web.phase -eq 'choose' -and $req.ContentLength64 -lt 4096) {
                         $web.choice = (New-Object IO.StreamReader $req.InputStream, ([Text.Encoding]::UTF8)).ReadToEnd()

@@ -101,6 +101,8 @@
   #qr svg { display: block; max-width: 100%; height: auto; box-shadow: 0 0 0 2px #0008; }
   #draftUrl { font-weight: 700; overflow-wrap: anywhere; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: 14px/1.45 ui-monospace, Consolas, monospace; color: var(--ink); }
+  #review { margin: 0; padding-left: 1.25rem; overflow-wrap: anywhere; }
+  #review li + li { margin-top: .45rem; }
   [hidden] { display: none !important; }
   @media (prefers-reduced-motion: reduce) { .pick, button { transition: none; transform: none !important; } }
 </style>
@@ -204,6 +206,11 @@
       <p class="note" id="draftOthers"></p>
     </div>
   </div>
+</div></section>
+
+<section class="mtg" id="reviewBox" hidden aria-live="polite"><div class="frame">
+  <header><h2>Post-game review</h2></header>
+  <div class="box"><ul id="review"></ul></div>
 </div></section>
 
 <section class="mtg" id="logBox" hidden><div class="frame">
@@ -448,6 +455,16 @@ function show(phase, log, ask, draft) {
   $("log").textContent = log.join("\n").trim();
 }
 
+function showReview(lines) {
+  if (!lines?.length || !$("reviewBox").hidden) return;
+  for (const line of lines) {
+    const item = document.createElement("li");
+    item.textContent = line;
+    $("review").append(item);
+  }
+  $("reviewBox").hidden = false;
+}
+
 async function poll() {
   try {
     const state = await (await fetch("state", { cache: "no-store" })).json();
@@ -455,6 +472,7 @@ async function poll() {
     if (!info) { info = state.info; build(); }
     lastLog = state.log;
     lastPhase = state.phase;
+    showReview(state.review);
     show(state.phase, state.log, state.ask, state.draft);
   } catch {
     // The launcher ends after a game or a move. What it said last stays.

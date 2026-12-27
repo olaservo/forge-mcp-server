@@ -103,3 +103,65 @@ it("recovers abandoned launches, skips living ones and replaces an earlier parti
   await runReview("finish", dir, [third]);
   expect((await readdir(folder)).sort()).toEqual([stamp + ".md", second + ".md", third + ".md"]);
 });
+
+it("times a human opponent on the host even when only one player runs an agent", async () => {
+  const input = (ms: number, slot: number, turn: number, kind = "prompt") =>
+    "MATCH_INPUT at=" + (1700000000000 + ms) + " slot=" + slot + " turn=" + turn + " kind=" + kind;
+  await save("host.log", [
+    input(0, 0, 12), input(23000, 0, 12, "decision"), input(48000, 0, 13),
+    input(52571, 1, 13), input(53000, 1, 13),
+    "10:20:15 [INFO ] NetworkGameEventListener: [GAME EVENT] Game outcome: PRIVATE",
+    input(60000, 0, 13, "end"), input(60001, 1, 13, "end"),
+  ].join("\n"));
+  await save("deepseek-activity.log", "2026-12-25T20:00:00Z [forge-mcp-server] seat slot=0");
+  const { markdown, waits } = await review(dir, [stamp]);
+  expect(waits).toHaveLength(2);
+  expect(markdown).toContain("Slot 1 waited up to 52.57 s until the next prompt (3 prompts for DeepSeek starting on turn 12)");
+  expect(markdown).toContain("DeepSeek waited up to 7.43 s until game over (2 prompts for Slot 1 starting on turn 13)");
+  expect(markdown).not.toContain("PRIVATE");
+  const page = await runReview("finish", dir, [stamp]);
+  expect(page).toEqual(expect.arrayContaining(waits));
+});
+
+it("never joins across a disconnect, a clock reversal or a missing last prompt", async () => {
+  await save("host.log", [
+    "10:20:00 [INFO] NetworkGameEventListener: [GAME EVENT] Turn 8 began",
+    "MATCH_INPUT at=1700000000000 slot=0 turn=8 kind=prompt",
+    "10:20:01 [INFO] FServerManager$DeregisterClientHandler: [Disconnect] Client disconnected: index=1, username=PRIVATE",
+    "MATCH_INPUT at=1700000040000 slot=0 turn=8 kind=prompt",
+    "10:21:15 [INFO] FServerManager$RegisterClientHandler: [Reconnect] Channel swapped for PRIVATE (slot 1)",
+    "MATCH_INPUT at=1700000080000 slot=1 turn=8 kind=prompt",
+    "MATCH_INPUT at=1700000079000 slot=0 turn=8 kind=prompt",
+    "MATCH_INPUT at=1700000084000 slot=1 turn=9 kind=prompt",
+  ].join("\n"));
+  const { waits, markdown } = await review(dir, [stamp]);
+  expect(waits).toHaveLength(1);
+  expect(waits[0]).toContain("Slot 1 waited up to 5.00 s");
+  expect(markdown).toContain("Unfinished or interrupted waits excluded: 3");
+});
+
+it("can time a prior paired game, never a single activity log or unrelated outcomes", async () => {
+  const line = (sec: number, kind: string, turn: number) =>
+    "2026-12-25T20:00:" + String(sec).padStart(2, "0") + "Z [forge-mcp-server] event forge.your_move s-" + sec + " kind=" + kind + " turn=" + turn;
+  await save("a-activity.log", [
+    line(0, "priority", 0), line(4, "priority", 7), line(7, "decision", 7), line(28, "priority", 8), line(29, "game_over", 8),
+  ].join("\n"));
+  const other = async (end: number) => writeFile(join(dir, second + "-b-activity.log"), [
+    line(1, "decision", 0), line(25, "decision", 8), line(end, "game_over", 8),
+  ].join("\n"));
+  await other(29);
+  expect((await review(dir, [stamp])).waits).toEqual([]);
+  const { waits, markdown } = await review(dir, [stamp, second]);
+  expect(waits.join(" ")).toContain("b waited up to 21.00 s until the next prompt (2 prompts for a starting on turn 7)");
+  expect(markdown).toContain("Median 11.00 s across 2 completed waits");
+  expect(markdown).toContain("Estimated from the paired");
+  await other(58);
+  expect((await review(dir, [stamp, second])).waits).toEqual([]);
+});
+
+it("names the rejected wait without reproducing untrusted tool names", async () => {
+  await save("a.atif-e.jsonl", rows([...action("1", "wait", "PRIVATE", true), ...action("2", "PRIVATE", "PRIVATE", true)]));
+  const { markdown } = await review(dir, [stamp]);
+  expect(markdown).toContain("failed Forge calls: 2. forge_wait (1)");
+  expect(markdown).not.toContain("PRIVATE");
+});

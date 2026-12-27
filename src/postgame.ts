@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { hostInput, opponentWaits, pairedInputs, type Handoff, type SeatActivity, type TurnStart } from "./opponent-waits.js";
 
 type Data = Record<string, unknown>;
 const object = (v: unknown): v is Data => !!v && typeof v === "object" && !Array.isArray(v);
@@ -32,11 +33,15 @@ interface Drop {
 
 async function hostLog(path: string) {
   const drops: Drop[] = [];
+  const inputs: Handoff[] = [];
+  const turns: TurnStart[] = [];
   const away = new Map<number, { name: string; drop: Drop }>();
   let turn = 0;
   let outcomes = 0;
   let ended = false;
   for await (const line of lines(path)) {
+    const input = hostInput(line);
+    if (input && ("end" in input || away.size === 0)) inputs.push(input);
     const log = /^(\d\d:\d\d:\d\d) \[INFO *\] ([\w$]+): (.*)$/.exec(line);
     if (!log) continue;
     const [, at, source, text] = log;
@@ -44,6 +49,7 @@ async function hostLog(path: string) {
       const start = /^\[GAME EVENT\] Turn (\d+) began/.exec(text);
       if (start) {
         turn = Number(start[1]);
+        turns.push({ at, turn });
         ended = false;
       }
       if (text.startsWith("[GAME EVENT] Game outcome:")) {
@@ -59,6 +65,7 @@ async function hostLog(path: string) {
       if (lost) {
         const slot = Number(lost[1]);
         const drop: Drop = { slot, at, phase: turn ? "match" : "lobby" };
+        if (slot <= 1 && turn) inputs.push({ reset: true });
         away.set(slot, { drop, name: lost[2] });
         drops.push(drop);
       }
@@ -78,7 +85,7 @@ async function hostLog(path: string) {
       }
     }
   }
-  return { turn, outcomes, ended, drops };
+  return { turn, outcomes, ended, drops, inputs, turns };
 }
 
 const matchTool = new Map([
@@ -97,12 +104,15 @@ function stats(samples: Sample[]) {
 }
 
 async function timing(path: string) {
-  const events: { time: number; at: string; kind: string }[] = [];
+  const events: SeatActivity["events"] = [];
+  const slots = new Set<number>();
   const calls: { start: number; name: string; duration: number }[] = [];
   for await (const line of lines(path)) {
-    const event = /^(\S+) \[forge-mcp-server\] event forge\.your_move \S+ kind=(\w+)/.exec(line);
+    const assigned = /^\S+ \[forge-mcp-server\] seat slot=(\d+)$/.exec(line);
+    if (assigned) slots.add(Number(assigned[1]));
+    const event = /^(\S+) \[forge-mcp-server\] event forge\.your_move \S+ kind=(\w+)(?: turn=(\d+))?/.exec(line);
     if (event && Number.isFinite(Date.parse(event[1]))) {
-      events.push({ time: Date.parse(event[1]), at: event[1], kind: event[2] });
+      events.push({ time: Date.parse(event[1]), kind: event[2], turn: event[3] === undefined ? undefined : Number(event[3]) });
     }
     const tool = /^\S+ \[forge-mcp-server\] tool forge_(\w+) started (\S+) took (\d+) ms/.exec(line);
     if (tool && Number.isFinite(Date.parse(tool[2]))) {
@@ -130,7 +140,7 @@ async function timing(path: string) {
     }
     if (!matched) unmatched++;
   }
-  return { byKind, unmatched, outcome: events.some(e => e.kind === "game_over") };
+  return { events, slot: slots.size === 1 ? [...slots][0] : undefined, byKind, unmatched, outcome: events.some(e => e.kind === "game_over") };
 }
 
 interface Trace {
@@ -140,13 +150,14 @@ interface Trace {
   replies: number;
   skipped: number;
   pending: number;
+  failures: Map<string, number>;
   repeats: Map<string, number>;
 }
 
 // Use identifiers only for pairing. No free text, tool arguments or arbitrary field names go into the report.
 async function trace(path: string, native: boolean): Promise<Trace> {
   const calls = new Map<string, string>();
-  const result: Trace = { calls: 0, errors: 0, reports: 0, replies: 0, skipped: 0, pending: 0, repeats: new Map() };
+  const result: Trace = { calls: 0, errors: 0, reports: 0, replies: 0, skipped: 0, pending: 0, failures: new Map(), repeats: new Map() };
   function start(id: unknown, name: unknown) {
     if (typeof id !== "string" || typeof name !== "string") return;
     const tool = name.split("__").at(-1) ?? "";
@@ -160,8 +171,13 @@ async function trace(path: string, native: boolean): Promise<Trace> {
     if (!tool) return;
     calls.delete(id);
     const answer = parsed(data);
-    if (failed || (object(answer) && (answer.isError === true || !!answer.error))) result.errors++;
-    else if (tool === "forge_helper_report") result.reports++;
+    if (failed || (object(answer) && (answer.isError === true || !!answer.error))) {
+      result.errors++;
+      // Never copy untrusted tool names into a report.
+      if (["forge_wait", "forge_game_act", "forge_game_decide", "forge_draft_move", "forge_draft_pick", "forge_draft_deck"].includes(tool)) {
+        result.failures.set(tool, (result.failures.get(tool) ?? 0) + 1);
+      }
+    } else if (tool === "forge_helper_report") result.reports++;
     else if (tool === "forge_helper_say") result.replies++;
     if (tool !== "forge_game_act" || !object(answer) || answer.unchanged !== true) return;
     if (typeof answer.turn !== "number" || !Number.isSafeInteger(answer.turn)) return;
@@ -211,11 +227,14 @@ export async function review(dir: string, stamps: string[]) {
   let outcomes = 0;
   let seatFinished = false;
   let hasHost = false;
+  const hosts: Awaited<ReturnType<typeof hostLog>>[] = [];
+  const seatsForTiming: SeatActivity[] = [];
   for (const stamp of new Set(stamps)) {
     const host = stamp + "-host.log";
     if (files.has(host)) {
       hasHost = true;
       const h = await hostLog(join(dir, host));
+      hosts.push(h);
       outcomes += h.outcomes;
       details.push("## Host " + stamp, "", "Game outcomes recorded: " + h.outcomes + ". Last turn observed: " + (h.turn || "unknown") + ".");
       if (h.drops.length) {
@@ -258,6 +277,7 @@ export async function review(dir: string, stamps: string[]) {
       if (files.has(activity) && !helper) {
         const t = await timing(join(dir, activity));
         if (t.outcome) seatFinished = true;
+        seatsForTiming.push({ label: seat, slot: t.slot, events: t.events });
         for (const [kind, label] of [["draft_pick", "Pack pick"], ["draft_move", "Draft"], ["deck", "Deck submission"], ["priority", "Priority"], ["decision", "Decision"]]) {
           const s = stats(t.byKind.get(kind) ?? []);
           if (!s) continue;
@@ -284,7 +304,10 @@ export async function review(dir: string, stamps: string[]) {
         const e = evidence;
         details.push("- Forge calls from " + source + ": " + e.calls + ".");
         if (helper) details.push("- Helper replies: " + e.replies + ". Problem reports: " + e.reports + ".");
-        if (e.errors) flags.push(seat + " · Rejected or failed Forge calls: " + e.errors + ".");
+        if (e.errors) {
+          const breakdown = [...e.failures].map(([name, n]) => name + " (" + n + ")").join(", ");
+          flags.push(seat + " · Rejected or failed Forge calls: " + e.errors + "." + (breakdown ? " " + breakdown + "." : ""));
+        }
         for (const [at, count] of e.repeats) {
           if (count >= 3) flags.push(seat + " · " + count + " actions returned unchanged on " + at + ". Inspect repeated choices.");
         }
@@ -294,12 +317,25 @@ export async function review(dir: string, stamps: string[]) {
       details.push("");
     }
   }
+  const host = hosts.length === 1 ? hosts[0] : undefined;
+  const useHost = host?.inputs.some(input => "slot" in input);
+  const labels = [0, 1].map(slot => {
+    const atSlot = seatsForTiming.filter(seat => seat.slot === slot);
+    if (atSlot.length !== 1) return "Slot " + slot;
+    const name = atSlot[0].label;
+    return name === "glm-flash" ? "GLM Flash" : name === "deepseek" ? "DeepSeek" : name;
+  });
+  const paired = hosts.length > 1 || host?.drops.some(d => d.phase === "match") ? [] : seatsForTiming;
+  const waits = useHost && host
+    ? opponentWaits(host.inputs, labels, "host")
+    : opponentWaits(pairedInputs(paired, host?.turns ?? []), paired.map(s => s.label), "paired");
+  details.unshift(...waits.lines);
   const status = outcomes || seatFinished ? "Game outcome recorded" : "Incomplete · no game outcome recorded";
   if (!hasHost) details.unshift("No host log here. Check the host PC for disconnects.", "");
   const observations = flags.length ? flags.map(f => "- " + f) : ["No automatic flags in the available records."];
   const markdown = ["# Forge game review", "", status, "", "## What to check", "", ...observations, "", ...details,
-    "Wait times run from a move event to the first matching tool start. They include delivery and other work. They do not measure a whole turn.",
+    "Single-action waits run from a move event to the first matching tool start. They include delivery and other work. They do not measure a whole turn.",
     "Host times use the host clock. Activity timestamps use UTC. Disconnects after an outcome are excluded until play resumes.",
     "Repeated actions and long waits are review signals. They do not prove a bug. Older transcripts identify only some tool errors.", ""].join("\n");
-  return { markdown, status, flags };
+  return { markdown, status, flags, waits: waits.summary };
 }

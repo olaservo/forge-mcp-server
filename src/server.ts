@@ -86,10 +86,13 @@ export function createServer(opts: CreateServerOptions = {}): McpServer {
       "drafts and plays. Start with forge_status, then forge_connect. With no host to join, forge_host starts one on this machine. Before playing, read the forge-player skill, " +
       (opts.skills ? "which is the MCP resource skill://forge/forge-player/SKILL.md on this server, " : "") +
       "and forge-drafter before drafting. forge_decks lists the decks the seat can bring to a lobby; load forge-deck " +
-      "before choosing one or importing a new one. While the seat has nothing to do, wait in one of two ways. " +
+      "before choosing one or importing a new one. " +
+      (process.env.FORGE_EVENT_SEAT === "1"
+        ? "This launcher seat receives move and chat events. When waiting, end your turn immediately. Do not poll. "
+        : "While the seat has nothing to do, wait in one of two ways. " +
       "If your client starts a turn for you when forge.your_move fires (an MCP Events client, or Claude Code with the " +
       "mcp-events mod), end your turn after acting. forge_wait is refused for such a client, and the refusal says so. " +
-      "A client with no event subscription calls forge_wait instead of polling, or subscribes to forge://status through subscriptions/listen. " +
+      "A client with no event subscription calls forge_wait instead of polling, or subscribes to forge://status through subscriptions/listen. ") +
       "To advise a person who plays a seat themselves, host with forge_host and `copilot`, and load forge-copilot. " +
       "To report a problem with the server or its skills, load forge-feedback." +
       (personal.length ? ` The owner of this machine added skills of their own: ${personal.join(", ")}. Read each one whose description fits what you are about to do.` : ""),

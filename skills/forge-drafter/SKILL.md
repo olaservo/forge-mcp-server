@@ -29,7 +29,7 @@ With no tables, only the two players who play stay in the lobby and ready. Do no
 
 A `forge.your_move` event starts a turn each time the seat is asked something: `lobby` when you are not ready, `draft_pick` for a pack, `draft_move` for a turn at a draft table, `deck` when the pool arrives. If events wake your seat, act on the event and end your turn. `forge_wait` is refused for such a seat, and the refusal says to end the turn.
 
-A client with no events calls `forge_wait` where this guide says to end the turn. It returns the status when the seat is asked something. Pass it the `revision` of your last status as `since`, or the `revision` of a pick answered `waiting: true`: with no `since` it returns at once. Then read the pack with `forge_draft_pack`, the table with `forge_draft_table`, or the pool with `forge_draft_pool`. If you do not know whether events wake you, call `forge_wait` once after you ready: it either waits or is refused.
+A client with no events calls `forge_wait` where this guide says to end the turn. It returns the status when the seat is asked something. Pass it the `revision` of your last status as `since`, or the `revision` of a pick answered `waiting: true`: with no `since` it returns at once. Then read the pack with `forge_draft_pack`, the table with `forge_draft_table`, or the pool with `forge_draft_pool`. The Forge launcher subscribes for you. End your turn when waiting. Only use `forge_wait` when you know your client has no event subscription.
 
 ## Pick loop
 
