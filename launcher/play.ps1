@@ -848,7 +848,7 @@ try {
         if ($reviewGame) { Invoke-GameReview 'begin' }
         $seat = Start-Seat $seatName $task @('--stop-on', 'kind=game_over', '--max-turns', '600', '--finish', 'The match is over. Say good game in chat, then leave the lobby with forge_disconnect.') $logs $stamp $forge
         Set-PagePhase 'sent'
-        Say "`n$seatName is taking its seat. Leave this window open until the match is over. Close it to take $seatName out.`nLogs: $logs\$stamp-$seatLog.*"
+        Say "`n$seatName is taking its seat. Leave this window open until the match is over. Close it to take $seatName out.`nLogs: $(Join-Path $logs "$stamp-$seatLog.*")"
         $seat.WaitForExit()
         Say-SeatProblem $seat (Join-Path $logs "$stamp-$seatLog.log")
         Say "`n$seatName has left."
@@ -958,7 +958,7 @@ try {
             [void](Start-Seat "$seatName $n" $task $extra $logs $stamp $forge)
             Start-Sleep 3
         }
-        Say "`nLeave this window open while you play. Close it when you are both done.`nLogs: $logs\$stamp-*"
+        Say "`nLeave this window open while you play. Close it when you are both done.`nLogs: $(Join-Path $logs "$stamp-*")"
         Wait-Game $server
     } elseif ($game.agentPlays) {
         if ($game.format -eq 'constructed') {
@@ -970,7 +970,7 @@ try {
         }
         $extra = if ($CheckOnly) { @('--stop-on', 'kind=game_over', '--stop-count', '0') } else { @('--stop-on', 'kind=game_over', '--max-turns', '600', '--finish', 'The match is over. Say good game in chat, then leave the lobby with forge_disconnect.') }
         $seat = Start-Seat $seatName $task $extra $logs $stamp $forge
-        Say "`n$seatName is taking its seat. You can join before or after it. Leave this window open while you play.`nLogs: $logs\$stamp-*"
+        Say "`n$seatName is taking its seat. You can join before or after it. Leave this window open while you play.`nLogs: $(Join-Path $logs "$stamp-*")"
         if ($CheckOnly) { $seat.WaitForExit() } else { Wait-Game $seat }
         if ($CheckOnly) {
             $out = Get-Content -LiteralPath (Join-Path $logs "$stamp-$seatLog.log") -Raw -ErrorAction SilentlyContinue
