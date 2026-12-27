@@ -6,19 +6,19 @@ A Windows launcher in `launcher/` that hosts a Forge Constructed game or draft o
 
 ## The pin
 
-`pin.json` names the Forge build with the sha256 of its installer and Android app, the forge-mcp-server version and the bridge jar it bundles, and the fast-agent version and the commit of its `examples/mcp/events/event_loop.py`, which a seat runs. Next to it are a folder per Forge build with the files from its GitHub release, `res/` with cubes and drafts to copy into Forge, and the launcher's `Forge game.cmd`, `bootstrap.ps1` and `pin.psm1`.
+`pin.json` names the Forge build with the sha256 of its installer and, when available, the Android app, the forge-mcp-server version and the bridge jar it bundles, and the fast-agent version and the commit of its `examples/mcp/events/event_loop.py`, which a seat runs. Next to it are a folder per Forge build with the files from its GitHub release, `res/` with cubes and drafts to copy into Forge, and the launcher's `Forge game.cmd`, `bootstrap.ps1` and `pin.psm1`.
 
-`move.ps1` changes the pin:
+The example below creates a Forge 2.0.16 pin for desktop players. That release has no Android installer. If your group plays on a snapshot with phones or tablets, keep that group on its matching snapshot and use a separate folder for 2.0.16.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File launcher\move.ps1 -PinRoot \\server\share\forge -Server 0.7.0-rc.5
+powershell -ExecutionPolicy Bypass -File launcher\move.ps1 -PinRoot \\server\share\forge -Release forge-2.0.16 -Server 0.7.0
 ```
 
 `-FastAgent <version>` changes the fast-agent version the seats run, and the pin keeps the one it has without it. The launcher's third choice, "Move every PC to today's Forge build", runs it with `-Server auto`: npm's `latest`, or its `next`, whichever bundles a bridge for the build. When the pin is behind Forge's daily, the launcher says so at start. Forge on Android offers each daily as an update in the app, so move the pin and press Update Now on the phone on the same day.
 
-The `Forge daily` workflow in this repo hosts a scripted draft on each new daily with the bundled bridge jar and plays three turns. Before a move to the newest daily, `move.ps1` says whether that run passed, and asks before going on when it did not.
+The `Forge daily` workflow on `main` hosts a scripted draft on each new daily with the snapshot bridge and plays three turns. Before a move to the newest daily, `move.ps1` says whether that run passed, and asks before going on when it did not.
 
-It takes the newest daily snapshot by default, a release with `-Release forge-2.0.17`, or a build already in the folder with `-Build`. It checks each download against the sha256 GitHub publishes, checks that the server's bridge is built for that Forge, installs both on the PC it runs on, and writes `pin.json` last. Forge's network play fails when a class it sends differs between builds, so every player should be on the pinned build.
+`move.ps1` takes the newest daily snapshot by default, a release with `-Release forge-2.0.16`, or a build already in the folder with `-Build`. It checks each download against the sha256 GitHub publishes, checks that the server's bridge is built for that Forge, installs both on the PC it runs on, and writes `pin.json` last. Forge's network play fails when a class it sends differs between builds, so every player should be on the pinned build.
 
 ## Starting it
 
@@ -58,7 +58,7 @@ To regenerate a report from the installed package or a built checkout, run `node
 
 On a two-player host, the launcher's page shows each player's longest wait and how many prompts went to the other player in that stretch. The saved review adds the median, number of complete stretches, start time and starting turn. A wait starts at the first prompt or blocking dialog for one seat and ends at the first prompt for the other seat or the game result. A change of turn or a temporary waiting message does not end it. A dropped connection breaks the measurement. An unfinished last wait is excluded.
 
-The [host](https://github.com/olaservo/forge-agent-bridge/blob/v0.1.12-rc.12/docs/hosting.md#two-player-prompt-timing) timestamps sends for both seats, including a human using the tablet. Opening choices before turn one are excluded. Game processing is included. A redisplay may count as another prompt. The host cannot measure when a phone actually shows a prompt. The host log uses slot numbers and carries no card or prompt text in these timing lines.
+The [host](https://github.com/olaservo/forge-agent-bridge/blob/v0.1.12/docs/hosting.md#two-player-prompt-timing) timestamps sends for both seats, including a human using the tablet. Opening choices before turn one are excluded. Game processing is included. A redisplay may count as another prompt. The host cannot measure when a phone actually shows a prompt. The host log uses slot numbers and carries no card or prompt text in these timing lines.
 
 A joining seat can only see its own activity. Read the host's report for the full picture. For older games with two agent activity logs, use the two timestamps in the command above. The estimate uses both move streams, including priority and decision events, and requires one result per seat within five seconds of the other. Older timestamps without an explicit turn use the local host clock to label turns when available. A single old log cannot recover a human's prompt times.
 
