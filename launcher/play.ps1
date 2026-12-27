@@ -557,6 +557,18 @@ function Say-SeatProblem($seat, [string]$log) {
     }
 }
 
+# Each game gets a private review. Diagnostics must never prevent play or change the game's exit status.
+function Invoke-GameReview([string]$mode) {
+    $ErrorActionPreference = 'Continue'
+    try {
+        $params = @((Join-Path $pkg 'dist\postgame-cli.js'), $mode, $logs, $stamp)
+        if ($mode -eq 'begin') { $params += [string]$PID }
+        & node.exe @params 2>$null | ForEach-Object { Say ([string]$_) }
+        if ($LASTEXITCODE) { Say "Game review $mode failed. The logs are still in $logs." 'Yellow' }
+    } catch { Say "Game review $mode failed. The logs are still in $logs." 'Yellow' }
+}
+
+$reviewGame = $false
 $exitCode = 0
 $helper = $null
 $helperStop = $null
@@ -776,6 +788,8 @@ try {
         }
         if (-not $found) { throw "No answer from $address, port $gamePort. Is the host window at READY, and does its firewall allow Java?" }
         $task = "Join the Forge lobby at ${address}:$gamePort as $seatName and ready up. The host runs a draft there. The other player is a person, who may join after you and may take a while on a pick or a turn, so end your turn and wait for the next event. Draft, build your deck from the pool, ready again, and play the match to its end. Do not concede."
+        $reviewGame = -not $CheckOnly
+        if ($reviewGame) { Invoke-GameReview 'begin' }
         $seat = Start-Seat $seatName $task @('--stop-on', 'kind=game_over', '--max-turns', '600', '--finish', 'The match is over. Say good game in chat, then leave the lobby with forge_disconnect.') $logs $stamp $forge
         Set-PagePhase 'sent'
         Say "`n$seatName is taking its seat. Leave this window open until the match is over. Close it to take $seatName out.`nLogs: $logs\$stamp-$seatLog.*"
@@ -808,6 +822,8 @@ try {
     if ($helperOn) { $hostArgs += '--helper-session', $helperSession }
     $hostArgs += '--exit-with-parent'
     $hostLog = Join-Path $logs "$stamp-host.log"
+    $reviewGame = -not $CheckOnly
+    if ($reviewGame) { Invoke-GameReview 'begin' }
     $server = Start-Process $java (($hostArgs | ForEach-Object { Quote $_ }) -join ' ') -WorkingDirectory $forge -NoNewWindow -PassThru -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err"
     [void]$server.Handle
     [void]$started.Add($server)
@@ -922,8 +938,6 @@ try {
     Say "`n$($_.Exception.Message)" 'Yellow'
     $exitCode = 1
 } finally {
-    Set-PagePhase $(if ($exitCode -and -not ($web -and $web.stopped)) { 'failed' } elseif ($moved) { 'moved' } else { 'ended' })
-    Stop-Page
     # taskkill writes to stderr for a process that has just ended, which would end this block under 'Stop'.
     $ErrorActionPreference = 'Continue'
     $env:ANTHROPIC_API_KEY = $null
@@ -937,5 +951,8 @@ try {
     }
     foreach ($p in $started) { if (-not $p.HasExited) { & taskkill.exe /T /F /PID $p.Id 2>&1 | Out-Null } }
     if ($helperStop) { Remove-Item -LiteralPath $helperStop -ErrorAction SilentlyContinue }
+    if ($reviewGame) { Invoke-GameReview 'finish' }
+    Set-PagePhase $(if ($exitCode -and -not ($web -and $web.stopped)) { 'failed' } elseif ($moved) { 'moved' } else { 'ended' })
+    Stop-Page
 }
 exit $exitCode
