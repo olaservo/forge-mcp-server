@@ -41,6 +41,16 @@ The page starts with who plays: one person against an agent, two people, two peo
 
 `Forge game.cmd -CheckOnly` hosts on port 36753 and starts an agent's seat that loads its skill and subscribes to the events but sends no prompt, so no model is called. `-Agent <name>` checks that agent's seat. The check does not show whether the model's name is right.
 
+## After a game
+
+The launcher prints a short summary and saves `reviews/<stamp>.md` under the configured logs folder, including for a joining seat. If the launcher is killed, the next game on that PC checks for unfinished reviews and reads the last complete records. Checks and agent listings skip reviews. Keep reviews private. Everything runs locally, with no model calls, uploads, bug filings or changes to game settings.
+
+- The host log shows lobby, draft and match drops and returns with the same slot and name. Normal exits after an outcome are ignored. A return confirms the connection only. It does not prove the player received the pool or identify the cause of a drop. Only the host sees these events.
+- Activity logs measure time from a move notification to the first matching tool start before the next notification. The summary separates this wait from execution time and counts unmatched notifications. The watch thresholds are 10 seconds for play or picks and 60 seconds for deck submission.
+- The live ATIF journal supplies tool failures, repeated unchanged actions on a turn and helper report counts. Older games can use the seat transcript or its recovered copy. Three unchanged results are worth checking, especially during combat. They can also be legal play. A missing outcome or interrupted trace limits the evidence. The fixer runs separately and can finish after the game.
+
+To regenerate a report from the installed package or a built checkout, run `node dist/postgame-cli.js review "<logs folder>" <stamp>`. If the host and joining seat started separately and share a logs folder, append the other timestamp for a combined report. The launcher keeps separate games separate by default.
+
 ## Saving and reading traces
 
 With fast-agent 0.11.5, every playing seat and the chat helper write a private ATIF v2 event journal (`<stamp>-<name>.atif-e.jsonl`) in the game's logs. Fast-agent flushes events as they happen. The helper keeps one journal across questions even though it clears its conversation each time. The fixer writes `<report>.fixer.atif-e.jsonl` beside its report in the reports folder.
