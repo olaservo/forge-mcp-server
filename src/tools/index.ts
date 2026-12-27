@@ -53,5 +53,6 @@ export function registerTools(server: McpServer, { bridge, log, decks = sharedLi
   registerChatTool(tool, bridge);
   registerDraftTools(tool, bridge);
   registerGameTools(tool, bridge);
-  registerWaitTool(tool, bridge, isStreaming);
+  // This dedicated launcher process always subscribes. Ordinary servers may serve polling and streaming clients.
+  if (process.env.FORGE_EVENT_SEAT !== "1") registerWaitTool(tool, bridge, isStreaming);
 }

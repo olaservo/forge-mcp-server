@@ -32,7 +32,7 @@ export async function runReview(mode: string, logs: string, stamps: string[], pi
       await rm(tmp, { force: true });
     }
     if (close) await rm(marker(ids[0]), { force: true });
-    messages.push(result.status + ". Review saved to " + report, ...result.flags.slice(0, 3));
+    messages.push(result.status + ". Review saved to " + report, ...result.waits, ...result.flags.slice(0, 3));
   }
 
   if (mode === "begin") {

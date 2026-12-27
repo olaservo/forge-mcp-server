@@ -61,6 +61,7 @@ export function createSeat(log?: ActivityLog, bridge = new Bridge()) {
     // A seat the bridge took by itself was joined by no forge_connect, so its picture is set when its slot first shows.
     const mySlot = status.lobby?.mySlot ?? -1;
     const sits = status.lobby?.slots?.some((s, i) => (s.index ?? i) === mySlot) ?? false;
+    if (sits && !seated && Number.isSafeInteger(mySlot)) log?.("seat slot=" + mySlot);
     if (sits && !seated && process.env.FORGE_AUTO_JOIN) void avatarOnJoin(bridge).catch(() => undefined);
     seated = sits;
     // A burn named with the pick before it is made by that call, and the call's answer has what comes next.

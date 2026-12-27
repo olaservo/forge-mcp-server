@@ -20,6 +20,27 @@ const status = {
 };
 
 describe("forge-mcp-server", () => {
+  it("omits only forge_wait for the launcher's event seats and keeps it for polling clients", async () => {
+    const { bridge } = fakeBridge({});
+    async function names() {
+      const client = await connect(bridge);
+      try {
+        return (await client.listTools()).tools.map(tool => tool.name).sort();
+      } finally {
+        await client.close();
+      }
+    }
+    try {
+      vi.stubEnv("FORGE_EVENT_SEAT", undefined);
+      const regular = await names();
+      expect(regular).toContain("forge_wait");
+      vi.stubEnv("FORGE_EVENT_SEAT", "1");
+      expect(await names()).toEqual(regular.filter(name => name !== "forge_wait"));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("lists the forge tools, each with an output schema, and the skills", async () => {
     const { bridge } = fakeBridge({});
     const client = await connect(bridge);

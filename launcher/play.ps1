@@ -469,7 +469,7 @@ function Start-Seat([string]$name, [string]$task, [string[]]$extra, [string]$log
     $dir = Join-Path $GameDir "seats\$name"
     New-Item -ItemType Directory -Force $dir | Out-Null
     $base = Join-Path $logs "$stamp-$($name.ToLower() -replace '\W', '-')"
-    $serverEnv = [ordered]@{ FORGE_HOME = $forge; FORGE_HOSTING = '0'; FORGE_AVATAR = 'random'; FORGE_MCP_LOG = "$base-activity.log" }
+    $serverEnv = [ordered]@{ FORGE_HOME = $forge; FORGE_HOSTING = '0'; FORGE_EVENT_SEAT = '1'; FORGE_AVATAR = 'random'; FORGE_MCP_LOG = "$base-activity.log" }
     # The server serves the personal skills with its own, and fast-agent lists both to the model.
     if ($personalSkills.Count) { $serverEnv.FORGE_SKILLS_DIR = $skillsDir }
     $config = [ordered]@{
@@ -489,11 +489,11 @@ function Start-Seat([string]$name, [string]$task, [string[]]$extra, [string]$log
     $player = [IO.File]::ReadAllText((Join-Path $pkg 'skills\forge-player\SKILL.md'))
     $argv = @($eventLoop, '--config', (Join-Path $dir 'fastagent.config.yaml'), '--model', $model, '--server', 'forge',
         '--skill', 'skill://forge/forge-drafter/SKILL.md',
-        '--wake-prompt', 'Events arrived. Only the newest state matters. Act if it is your move, then end your turn.',
+        '--wake-prompt', 'This seat already receives move and chat events. Act on the newest state if asked. When waiting, end your turn immediately. Do not poll.',
         '--usage', "$base.usage.json") + $extra
     $mine = if ($personalSkills.Count) { " The owner of this PC added skills of their own to the forge server: $($personalSkills -join ', '). Before you draft or play, read each one whose description fits." } else { '' }
     # A check sends no opening prompt, so the model is never called.
-    if (-not $CheckOnly) { $argv += '--start', "$player`n`n$task The forge-player skill is above, so you do not need to load it.$mine", '--export', "$base.jsonl" }
+    if (-not $CheckOnly) { $argv += '--start', "$player`n`n$task This seat is already subscribed to forge.your_move and forge.chat. When waiting, end your turn immediately. Never probe or poll for changes. The forge-player skill is above, so you do not need to load it.$mine", '--export', "$base.jsonl" }
     return Start-Loop $dir $argv $base $keyName $seatKey
 }
 
@@ -563,7 +563,14 @@ function Invoke-GameReview([string]$mode) {
     try {
         $params = @((Join-Path $pkg 'dist\postgame-cli.js'), $mode, $logs, $stamp)
         if ($mode -eq 'begin') { $params += [string]$PID }
-        & node.exe @params 2>$null | ForEach-Object { Say ([string]$_) }
+        $lines = @(& node.exe @params 2>$null)
+        if ($web -and $mode -eq 'finish' -and $lines.Count -gt 1 -and -not $LASTEXITCODE) {
+            # Keep the path in the log. The current game's summary gets a separate panel above it.
+            Say $lines[0]
+            $summary = [string[]]$lines[1..($lines.Count - 1)]
+            $web.review = ConvertTo-Json -InputObject $summary -Compress
+            $summary | ForEach-Object { Write-Host $_ }
+        } else { $lines | ForEach-Object { Say ([string]$_) } }
         if ($LASTEXITCODE) { Say "Game review $mode failed. The logs are still in $logs." 'Yellow' }
     } catch { Say "Game review $mode failed. The logs are still in $logs." 'Yellow' }
 }
@@ -816,7 +823,7 @@ try {
             if ($TABLES -contains $variant) { $event += '--grace', '600' }
         }
     }
-    $hostArgs = @('-Djava.awt.headless=true', '-Dfile.encoding=UTF-8', '-Dio.netty.tryReflectionSetAccessible=true', '-Xmx2048m',
+    $hostArgs = @('-Djava.awt.headless=true', '-Dforge.agent.promptTiming=true', '-Dfile.encoding=UTF-8', '-Dio.netty.tryReflectionSetAccessible=true', '-Xmx2048m',
         '-cp', "$bridgeJar;$forgeJar", 'forge.agent.MatchHost', '--port', "$gamePort", '--seats', "$seats", '--games', '1') + $event
     if ($game.copilot) { $hostArgs += '--copilot', $game.copilot, '--copilot-session', $copilotSession }
     if ($helperOn) { $hostArgs += '--helper-session', $helperSession }

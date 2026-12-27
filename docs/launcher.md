@@ -51,6 +51,16 @@ The launcher prints a short summary and saves `reviews/<stamp>.md` under the con
 
 To regenerate a report from the installed package or a built checkout, run `node dist/postgame-cli.js review "<logs folder>" <stamp>`. If the host and joining seat started separately and share a logs folder, append the other timestamp for a combined report. The launcher keeps separate games separate by default.
 
+### Opponent waits
+
+On a two-player host, the launcher's page shows each player's longest wait and how many prompts went to the other player in that stretch. The saved review adds the median, number of complete stretches, start time and starting turn. A wait starts at the first prompt or blocking dialog for one seat and ends at the first prompt for the other seat or the game result. A change of turn or a temporary waiting message does not end it. A dropped connection breaks the measurement. An unfinished last wait is excluded.
+
+The [host](https://github.com/olaservo/forge-agent-bridge/blob/v0.1.12-rc.12/docs/hosting.md#two-player-prompt-timing) timestamps sends for both seats, including a human using the tablet. Opening choices before turn one are excluded. Game processing is included. A redisplay may count as another prompt. The host cannot measure when a phone actually shows a prompt. The host log uses slot numbers and carries no card or prompt text in these timing lines.
+
+A joining seat can only see its own activity. Read the host's report for the full picture. For older games with two agent activity logs, use the two timestamps in the command above. The estimate uses both move streams, including priority and decision events, and requires one result per seat within five seconds of the other. Older timestamps without an explicit turn use the local host clock to label turns when available. A single old log cannot recover a human's prompt times.
+
+The launcher subscribes playing seats to move and chat events and sets `FORGE_EVENT_SEAT=1` on their dedicated MCP server. These seats end their agent turn while waiting. Polling clients still have `forge_wait` by default. The existing rejection for active move streams still applies on a regular server.
+
 ## Saving and reading traces
 
 With fast-agent 0.11.5, every playing seat and the chat helper write a private ATIF v2 event journal (`<stamp>-<name>.atif-e.jsonl`) in the game's logs. Fast-agent flushes events as they happen. The helper keeps one journal across questions even though it clears its conversation each time. The fixer writes `<report>.fixer.atif-e.jsonl` beside its report in the reports folder.
