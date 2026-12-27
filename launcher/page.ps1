@@ -146,20 +146,31 @@ function Read-PageChoice([string]$json, $game, [string[]]$formats, [string]$forg
     $game.mode = [string]$c.mode
     if ($c.mode -in 'move', 'quit') { return $game }
     $names = @($roster | ForEach-Object { $_.name })
+    $constructed = $c.format -eq 'constructed'
+    if ($constructed -and ($c.mode -eq 'join' -or $c.agentPlays)) {
+        $id = [string]$c.agentDeck
+        if ($id -and $deckIds -cnotcontains $id) { return 'Choose an agent deck from this PC.' }
+        $game.agentDeck = $id
+    }
     if ($c.mode -eq 'join') {
         if ($names -notcontains [string]$c.agent) { return 'Choose which agent plays.' }
         $address = ([string]$c.address).Trim(); $n = 0
         if ($address -notmatch '^[\w.:\-]{1,253}$') { return 'Type the address of the host.' }
         if (-not ([int]::TryParse([string]$c.port, [ref]$n) -and $n -ge 1 -and $n -le 65535)) { return 'The port is a number from 1 to 65535.' }
         $game.address = $address; $game.port = $n; $game.agent = [string]$c.agent
+        if ($constructed) { $game.format = 'constructed' }
+        elseif ($game.format -eq 'constructed') { $game.format = '1-2-1' }
         return $game
     }
-    if ($formats -notcontains [string]$c.format) { return 'Choose what to draft.' }
-    $cube = ([string]$c.cube).Trim()
-    if ($cube -notmatch '^[^\\/:*?"<>|\x00-\x1f]{1,120}$' -or -not (Test-Path -LiteralPath (Join-Path $forge "res\draft\$cube.draft"))) { return "Forge has no cube named $cube." }
+    if ($formats -notcontains [string]$c.format) { return 'Choose what to play.' }
+    if (-not $constructed) {
+        $cube = ([string]$c.cube).Trim()
+        if ($cube -notmatch '^[^\\/:*?"<>|\x00-\x1f]{1,120}$' -or -not (Test-Path -LiteralPath (Join-Path $forge "res\draft\$cube.draft"))) { return "Forge has no cube named $cube." }
+        $game.cube = $cube
+    }
     $copilot = ([string]$c.copilot).Trim()
     if ($copilot -match '[\x00-\x1f]' -or $copilot.Length -gt 40) { return 'The copilot''s player name is too long.' }
-    $game.format = [string]$c.format; $game.cube = $cube
+    $game.format = [string]$c.format
     if ($game.format -ne 'pod') { $game.agentPlays = [bool]$c.agentPlays }
     if ($game.format -eq 'pod' -or $game.agentPlays) {
         if ($names -notcontains [string]$c.agent) { return 'Choose which agent plays.' }
@@ -174,17 +185,17 @@ function Read-PageChoice([string]$json, $game, [string[]]$formats, [string]$forg
 
 function Ask-GamePage($last, [string]$forge) {
     $game = New-Game $last
-    $formats = @($PACKS) + @($TABLES) + 'booster', 'pod'
+    $formats = @($PACKS) + @($TABLES) + 'booster', 'pod', 'constructed'
     $list = @()
     foreach ($f in $PACKS) { $list += @{ id = $f; kind = 'forge'; summary = (Get-Summary $f) } }
     foreach ($f in $TABLES) { $list += @{ id = $f; kind = 'web'; summary = (Get-Summary $f) } }
     $list += @{ id = 'booster'; kind = 'booster'; summary = 'Packs of 15 passed around a pod of 8.' }
     $cubes = @($ourCubes)
-    if ($cubes -notcontains $game.cube) { $cubes += $game.cube }
+    if ($game.cube -and $cubes -notcontains $game.cube) { $cubes += $game.cube }
     # Each agent with where its key comes from, and what to give an agent on this PC to change them.
     $offered = @($roster | ForEach-Object { @{ name = $_.name; model = $_.model; note = $_.note; key = (Get-KeyName $_.model); keySet = (Test-Key $settings (Get-KeyName $_.model)) } })
     $info = @{
-        forge = $pin.forge; server = $package.version; daily = $daily; canMove = [bool]$canMove; formats = $list; cubes = $cubes; game = $game
+        forge = $pin.forge; server = $package.version; daily = $daily; canMove = [bool]$canMove; formats = $list; cubes = $cubes; deckIds = @($deckIds); game = $game
         agents = $offered; fastAgent = $pin.fastAgent.version; copilotModel = $copilotModel; copilotKeySet = (Test-Key $settings 'ANTHROPIC_API_KEY')
         helperModel = $helperModel; helperKey = (Get-KeyName $helperModel); helperKeySet = (Test-Key $settings (Get-KeyName $helperModel))
         fixes = [bool]($fixMode -ne 'off' -and (Test-KnownHost $PinRoot)); fixModel = $fixModel; fixMode = $fixMode

@@ -1,6 +1,6 @@
 # launcher
 
-An example, kept apart from the server in `src/`: the Windows scripts we use at home to host a Forge draft or send an agent's seat to one. Nothing in the server needs them. [docs/launcher.md](../docs/launcher.md) says how they work.
+An example, kept apart from the server in `src/`: the Windows scripts we use at home to host a Constructed game or draft in Forge or send an agent's seat to one. Nothing in the server needs them. [docs/launcher.md](../docs/launcher.md) says how they work.
 
 - `Forge game.cmd`, `bootstrap.ps1`: install the server version a pin file names and start its `play.ps1`.
 - `play.ps1`: asks what to play, then starts the host and the seats.

@@ -131,10 +131,21 @@
     </div>
   </div></section>
 
+  <section class="mtg" id="modeStep"><div class="frame">
+    <header><h2>What to play?</h2><span class="cost"></span></header>
+    <div class="box">
+      <label><input type="radio" name="play" value="draft" checked> Draft <span class="summary">Build a deck from the cards you pick.</span></label>
+      <label><input type="radio" name="play" value="constructed" id="constructed"> Constructed <span class="summary">Bring an existing deck. Choose it in the Forge lobby before you ready up.</span></label>
+    </div>
+  </div></section>
+
   <section class="mtg" id="agentStep"><div class="frame">
     <header><h2>Which agent?</h2><span class="cost"></span></header>
     <div class="box">
       <div id="agents"></div>
+      <label id="agentDeckRow" class="row" hidden>Agent’s deck
+        <select id="agentDeck"><option value="">Let the agent choose a precon</option></select>
+      </label>
       <div id="problems" class="warn"></div>
       <details>
         <summary>Add or change agents</summary>
@@ -296,6 +307,8 @@ function build() {
   $("prompt").textContent = `Set up the agents for the Forge Bridge Launcher on this PC. Read ${info.agentsGuide} first and follow it. I want these models to play: `;
   $("chatKind").textContent = `${info.copilotModel} in the launcher window, paid per question`;
   for (const c of info.cubes) $("cube").append(new Option(c, c, false, c === game.cube));
+  document.querySelector(game.format === "constructed" ? "#constructed" : "input[name=play][value=draft]").checked = true;
+  for (const id of info.deckIds ?? []) $("agentDeck").append(new Option(id, id, false, id === game.agentDeck));
   $("openForge").checked = !!game.openForge;
   $("helper").checked = game.helper !== false;
   $("copilot").value = game.copilot || "";
@@ -309,9 +322,12 @@ function build() {
 // What the launcher is sent, from the answers on the page.
 function choice() {
   const w = who();
-  if (w === "away") return { mode: "join", address: $("address").value.trim(), port: $("port").value, agent: agent().name };
+  const constructed = w !== "six" && $("constructed").checked;
+  const format = constructed ? "constructed" : w === "six" ? "pod" : formatId();
+  const agentDeck = constructed && w !== "people" ? $("agentDeck").value : "";
+  if (w === "away") return { mode: "join", address: $("address").value.trim(), port: $("port").value, agent: agent().name, format, agentDeck };
   return {
-    mode: "host", format: w === "six" ? "pod" : formatId(), cube: cube(), agentPlays: w !== "people", agent: agent().name,
+    mode: "host", format, agentDeck, cube: constructed ? "" : cube(), agentPlays: w !== "people", agent: agent().name,
     openForge: $("openForge").checked, helper: $("helper").checked, copilot: $("copilot").value.trim(), copilotKind: $("copilotKind").value,
   };
 }
@@ -319,8 +335,11 @@ function choice() {
 function update() {
   const w = who();
   const away = w === "away";
-  $("formatStep").hidden = away || w === "six";
-  $("cubeStep").hidden = away;
+  const constructed = w !== "six" && $("constructed").checked;
+  $("modeStep").hidden = w === "six";
+  $("agentDeckRow").hidden = !constructed || w === "people";
+  $("formatStep").hidden = constructed || away || w === "six";
+  $("cubeStep").hidden = constructed || away;
   $("extraStep").hidden = away;
   $("awayStep").hidden = !away;
   $("agentStep").hidden = w === "people";
@@ -340,6 +359,10 @@ function update() {
     return keys.size ? `. This page asks for ${[...keys].join(" and ")} when the game starts` : "";
   };
   const rows = [];
+  if (constructed) {
+    rows.push(["Format", "Constructed"]);
+    if (w !== "people") rows.push(["Agent deck", c.agentDeck || "Agent chooses a precon"]);
+  }
   if (away) {
     rows.push(["Players", `${a.name} from this PC, against whoever is in that game`]);
     rows.push(["Agent", runs]);
@@ -355,12 +378,16 @@ function update() {
     } else {
       const seats = w === "agent" ? `1 person and ${a.name}` : "2 people, no agents";
       rows.push(["Players", f?.kind === "booster" ? `${seats}. Forge drafts the 6 other seats` : seats]);
-      rows.push(["Draft", f ? `${f.id}. ${f.summary}` : "choose one above"]);
-      rows.push(["Drafted", f?.kind === "web" ? "on a web page. The lobby chat gives each player their address" : "in Forge"]);
-      rows.push(["Then", "one match between the two seats, in Forge"]);
+      if (constructed) {
+        rows.push(["Decks", "Choose your deck in the Forge lobby, then press Ready."]);
+      } else {
+        rows.push(["Draft", f ? `${f.id}. ${f.summary}` : "choose one above"]);
+        rows.push(["Drafted", f?.kind === "web" ? "on a web page. The lobby chat gives each player their address" : "in Forge"]);
+        rows.push(["Then", "one match between the two seats, in Forge"]);
+      }
     }
     if (w !== "people") rows.push(["Agent", runs]);
-    rows.push(["Cube", c.cube]);
+    if (!constructed) rows.push(["Cube", c.cube]);
     rows.push(["Hosted", c.openForge ? "on this PC, and Forge opens here to play" : "on this PC. People join from Forge on a phone, a tablet or a PC"]);
     rows.push(["Copilot", c.copilot ? `for ${c.copilot}: ${c.copilotKind === "chat" ? `${info.copilotModel}, in the launcher window` : "Codex on this PC"}` : "none"]);
     // The helper runs when its key is on this PC already, or is the key the agent's seat asks for.
