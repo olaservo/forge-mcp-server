@@ -107,6 +107,20 @@ describe("forge_game_act", () => {
     await client.close();
   });
 
+  it("reports a no-op that advanced the prompt without caching the old click", async () => {
+    const game = { ...fixture("combatSignals-GET_game_plannedBlock.json"), promptCount: 42 };
+    const { bridge, calls } = fakeBridge({
+      "POST /game/act": { ...summary, promptCount: 42, unchanged: true }, "GET /game": game, "GET /game/log": { log: [] },
+    });
+    const client = await connect(bridge);
+    for (const at of [41, 42]) {
+      const result = await client.callTool({ name: "forge_game_act", arguments: { action: "selectCard", id: 4, at } });
+      expect(result.structuredContent).toMatchObject({ blockAttempt: { sent: true, attackerId: 67 } });
+    }
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(2);
+    await client.close();
+  });
+
   it("does not suppress clicks after blockers are final or during a priority prompt", async () => {
     const game = fixture("combatSignals-GET_game_blocked.json");
     const { bridge, calls } = fakeBridge({

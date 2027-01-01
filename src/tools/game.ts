@@ -193,11 +193,11 @@ export function registerGameTools(tool: RegisterTool, bridge: Bridge): void {
         const game = await bridge.get<Game>("/game");
         const view = await memory.view(bridge, game, { commit: true, stale: answer.stale === true, unchanged: answer.unchanged === true });
         if (action === "selectCard" && id !== undefined && answer.unchanged === true && !answer.stale &&
-            answer.promptCount === game.promptCount && (at === undefined || game.promptCount === at)) {
+            answer.promptCount === game.promptCount) {
           const detail = blockAttempt(game, id, true);
           if (detail) {
             view.blockAttempt = detail;
-            if (plainClick && typeof game.gamesOpened === "number") ignoredBlocks.set(bridge, { id, at, snapshot: JSON.stringify(game) });
+            if (plainClick && game.promptCount === at && typeof game.gamesOpened === "number") ignoredBlocks.set(bridge, { id, at, snapshot: JSON.stringify(game) });
           }
         }
         return view;
