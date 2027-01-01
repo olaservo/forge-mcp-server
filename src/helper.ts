@@ -1,10 +1,11 @@
 import { createHmac, randomUUID } from "node:crypto";
-import { linkSync, mkdirSync, unlinkSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, unlinkSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { McpServer, type ServerCapabilities } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { EventLog } from "./event-log.js";
+import { REQUEST } from "./seat-events.js";
 import { registerEvents } from "./events.js";
 import type { ActivityLog } from "./log.js";
 import { SERVER_INFO } from "./server.js";
@@ -80,11 +81,10 @@ async function ask<T>(access: HelperAccess, path: string, fetchImpl: typeof fetc
     signal: AbortSignal.timeout(40_000),
   });
   const body = (await res.json().catch(() => ({}))) as { error?: string };
-  if (!res.ok) throw new Error(body.error ?? `The host's helper port answered ${res.status}.`);
+  if (!res.ok) throw Object.assign(new Error(body.error ?? `The host's helper port answered ${res.status}.`), { status: res.status });
   return body as T;
 }
 
-const REQUEST = /^\s*(?:help\s+)?request\s*:\s*/i;
 const PROJECTS = new Map([
   ["launcher", "forge-mcp-server (launcher)"],
   ["server", "forge-mcp-server"],
@@ -105,7 +105,9 @@ function recordRequest(reports: string | undefined, access: HelperAccess, line: 
   if (!project || !idea || idea.length > 1000) return USAGE;
 
   // Chat can be replayed after a helper restart. A new host starts again at line one.
-  const id = createHmac("sha256", access.token).update(`request:${line.n}`).digest("hex").slice(0, 24);
+  const key = (value: string) => createHmac("sha256", access.token).update(value).digest("hex");
+  const sender = key(`player:${line.from}`).slice(0, 12);
+  const id = key(`request:${line.n}`).slice(0, 24);
   const dir = join(reports, "requests");
   const data = {
     project, status: "pending", review: "A host owner must review this suggestion. Chat cannot approve changes.",
@@ -113,17 +115,20 @@ function recordRequest(reports: string | undefined, access: HelperAccess, line: 
   };
   try {
     mkdirSync(dir, { recursive: true });
+    const name = `${area}-${sender}-${id}.request.json`;
+    const final = join(dir, name);
+    if (existsSync(final)) return;
+    const records = readdirSync(dir).filter((file) => file.endsWith(".request.json"));
+    if (records.length >= 500 || records.filter((file) => file.includes(`-${sender}-`)).length >= 10) {
+      return "The request limit has been reached. Ask the host to review the requests folder.";
+    }
     const temp = join(dir, randomUUID() + ".tmp");
     try {
       writeFileSync(temp, JSON.stringify(data, null, 2) + "\n", { flag: "wx", mode: 0o600 });
-      try {
-        linkSync(temp, join(dir, `${area}-${id}.request.json`));
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "EEXIST") return;
-        throw error;
-      }
+      // One follower per host. Publish only completed files, including on volumes without hard links.
+      renameSync(temp, final);
     } finally {
-      try { unlinkSync(temp); } catch { /* A failed write may have left no file. */ }
+      if (existsSync(temp)) unlinkSync(temp);
     }
   } catch {
     return "I could not save that request. Ask the host to check the reports folder.";
@@ -146,7 +151,28 @@ export class ChatFollower {
     private readonly reports = process.env.FORGE_HELPER_REPORTS,
   ) {}
 
-  async step(): Promise<void> {
+  private readonly sending = new Set<Promise<void>>();
+
+  private receipt(access: HelperAccess, to: string, text: string): void {
+    // Slow or disconnected recipients must not block polling or create an unbounded queue.
+    if (this.sending.size >= 16) return;
+    const send = async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          await ask(access, "/say", this.fetchImpl, {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to, text }),
+          });
+          return;
+        } catch (error) {
+          if ((error as { status?: number }).status === 404 || access.token !== this.token) return;
+        }
+      }
+    };
+    const job: Promise<void> = send().finally(() => { this.sending.delete(job); });
+    this.sending.add(job);
+  }
+
+  async step(waitForReceipts = true): Promise<void> {
     const access = this.session();
     // A new host numbers its chat from 1 again.
     if (access.token !== this.token) {
@@ -154,18 +180,15 @@ export class ChatFollower {
       this.after = 0;
     }
     const { last, lines } = await ask<{ last: number; lines: ChatLine[] }>(access, `/chat?after=${this.after}`, this.fetchImpl);
-    const receipts: Promise<unknown>[] = [];
     for (const line of lines) {
       if (line.from && line.from !== HELPER_NAME && line.to == null && REQUEST.test(line.text)) {
         const text = recordRequest(this.reports, access, line);
         // A disconnected player cannot receive the receipt. Keep the file and process later lines.
-        if (text) receipts.push(ask(access, "/say", this.fetchImpl, {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to: line.from, text }),
-        }).catch(() => undefined));
+        if (text) this.receipt(access, line.from, text);
       } else if (isHelpLine(line)) this.events.emit(HELP, { from: line.from, text: line.text, n: line.n, at: line.at });
     }
     this.after = last;
-    await Promise.all(receipts);
+    if (waitForReceipts) await Promise.all(this.sending);
   }
 
   /** Steps until stopped. With no host, or one that does not answer, it tries again every two seconds. */
@@ -174,7 +197,7 @@ export class ChatFollower {
     void (async () => {
       while (!stopped) {
         try {
-          await this.step();
+          await this.step(false);
         } catch {
           await new Promise((done) => setTimeout(done, 2000));
         }

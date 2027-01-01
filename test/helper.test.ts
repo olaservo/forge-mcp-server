@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { ChatTracker } from "../src/seat-events.js";
 import { EventLog } from "../src/event-log.js";
 import { ChatFollower, HELP, type ChatLine, createHelperServer, isHelpLine, logFiles, readHelperSession, readLog } from "../src/helper.js";
 
@@ -181,7 +182,7 @@ describe("the helper's server", () => {
     expect(readdirSync(dir)).toEqual(["requests"]);
     const subdir = join(dir, "requests");
     const names = readdirSync(subdir);
-    expect(names).toEqual([expect.stringMatching(/^launcher-[a-f0-9]{24}\.request\.json$/)]);
+    expect(names).toEqual([expect.stringMatching(/^launcher-[a-f0-9]{12}-[a-f0-9]{24}\.request\.json$/)]);
     const raw = readFileSync(join(subdir, names[0]), "utf8");
     expect(raw).not.toContain(access.token);
     expect(JSON.parse(raw)).toEqual({
@@ -209,12 +210,34 @@ describe("the helper's server", () => {
     expect(readdirSync(join(dir, "requests"))).toEqual([expect.stringMatching(/^home-/)]);
   });
 
+  it("limits records per sender without blocking other players", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "helper-requests-"));
+    const lines = Array.from({ length: 12 }, (_, i) => ({
+      n: i + 1, from: i === 11 ? "Ben" : "Ada", text: "request: bridge Add formats",
+    }));
+    const { fetchImpl, said } = port(lines);
+    await new ChatFollower(() => access, new EventLog(), fetchImpl, dir).step();
+    expect(readdirSync(join(dir, "requests"))).toHaveLength(11);
+    expect(said.filter((s) => String(s.text).includes("limit")).map((s) => s.to)).toEqual(["Ada"]);
+  });
+
+  it("keeps requests out of agent chat on both bridge formats", () => {
+    const tracker = new ChatTracker(new EventLog());
+    const seat = { connection: { name: "Agent" }, lobby: { slots: [{ index: 1, name: "Ada" }] } };
+    tracker.observe({ ...seat, chatCount: 0 });
+    const chat = ["Ada: request: home Decks", { from: "Ada", text: "help request: bridge Formats" }, "Ada: hello"];
+    expect(tracker.observe({ ...seat, chat, chatCount: 3 }).map((e) => e.data.text)).toEqual(["hello"]);
+  });
+
   it("says when storage is disabled or unavailable and never forwards a command to help", async () => {
     const { fetchImpl, said } = port([{ n: 1, from: "Ada", text: "request: bridge New format" }]);
     const events = new EventLog();
     const blocked = logs() + "host.log";
-    await new ChatFollower(() => access, events, fetchImpl).step();
+    const wakes: unknown[] = [];
+    events.onEmit((event) => wakes.push(event));
+    await new ChatFollower(() => access, events, fetchImpl, "").step();
     await new ChatFollower(() => access, events, fetchImpl, blocked).step();
+    expect(wakes).toEqual([]);
     expect(said[0].text).toContain("off on this host");
     expect(said[1].text).toContain("could not save");
   });
