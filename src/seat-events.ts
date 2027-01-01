@@ -107,7 +107,7 @@ export function pendingMove(status: SeatStatus, awaited?: number): Move | undefi
 }
 
 /** The `promptCount` the seat was last seen waiting at, as of this status. `awaited` is the one from the status before, which stands while the count stays there. */
-function awaitedAfter(status: SeatStatus, awaited: number | undefined): number | undefined {
+export function awaitedAfter(status: SeatStatus, awaited: number | undefined): number | undefined {
   const game = status.game;
   if (game?.inGame && game.waiting) return game.promptCount ?? undefined;
   return game?.promptCount === awaited ? awaited : undefined;

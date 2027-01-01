@@ -30,6 +30,23 @@ const summary = {
 const game = { ...summary, players: [{ id: 0, name: "Me", life: 20, isMe: true, mana: {}, battlefield: [], graveyard: [], hand: [] }], stack: [] };
 
 describe("prompt guards", () => {
+  it("distinguishes a real Waiting prompt from the gap after a wait", async () => {
+    const current = { ...game, priorityPrompt: false, prompt: "Waiting for the stack", waiting: false };
+    const { bridge, calls } = fakeBridge({ "GET /game": current, "POST /game/act": summary });
+    const client = await connect(bridge);
+    const ok = async () => client.callTool({ name: "forge_game_act", arguments: { action: "ok", at: 12 } });
+    expect((await ok()).isError).toBeFalsy();
+    current.prompt = " ";
+    expect((await ok()).structuredContent).toMatchObject({ stale: true });
+    current.waiting = true;
+    current.prompt = "Opponent acting";
+    await ok();
+    current.waiting = false;
+    expect((await ok()).structuredContent).toMatchObject({ stale: true });
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+    await client.close();
+  });
+
   it.each(["ok", "endTurn"])("skips %s while waiting, even with the old prompt count", async (action) => {
     const { bridge, calls } = fakeBridge({ "GET /game": { ...game, waiting: true } });
     const client = await connect(bridge);

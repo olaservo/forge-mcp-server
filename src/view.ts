@@ -1,3 +1,4 @@
+import { awaitedAfter, pendingMove, type SeatStatus } from "./seat-events.js";
 import type { Bridge } from "./bridge.js";
 import { compactGame, DEFAULTS } from "./game-state.js";
 
@@ -70,6 +71,17 @@ export class SeatMemory {
 
   private told = fresh();
   private lastToolCount?: number;
+  private waitedAt?: number;
+
+  observeStatus(status: SeatStatus): void {
+    this.waitedAt = awaitedAfter(status, this.waitedAt);
+  }
+
+  canPass(game: Json): boolean {
+    const status = { game } as SeatStatus;
+    this.observeStatus(status);
+    return pendingMove(status, this.waitedAt)?.data.kind === "priority";
+  }
 
   forgetBoard(): void {
     if (!this.compactEvents) return;
@@ -186,8 +198,9 @@ export class SeatMemory {
    * A tool result adds it by itself the first time it returns the seat's main phase in a turn. `stale` and
    * `unchanged` are what the bridge said of the action, which the game read after it does not hold.
    */
-  async view(bridge: Bridge, game: Json, opts: { commit: boolean; board?: boolean; stale?: boolean; unchanged?: boolean; refresh?: boolean }): Promise<Json> {
+  async view(bridge: Bridge, game: Json, opts: { commit: boolean; board?: boolean; stale?: boolean; unchanged?: boolean }): Promise<Json> {
     const told = this.start(game);
+    if (opts.commit) this.observeStatus({ game } as SeatStatus);
     const baseline = this.told;
     const players = list(game.players);
     const me = players.find((p) => p.isMe === true);
@@ -261,7 +274,7 @@ export class SeatMemory {
         battlefield: list(p.battlefield),
       }));
       const key = this.compactEvents ? JSON.stringify([turn, board]) : undefined;
-      if (!opts.commit && !opts.refresh && key !== undefined && key === told.boardKey) {
+      if (!opts.commit && key !== undefined && key === told.boardKey) {
         view.boardUnchanged = true;
         if (game.pendingDecision == null && typeof game.promptCount === "number" && told.toolSnapshot === JSON.stringify(game)) {
           // Keep the wake and the ask. A client missing the matching tool result can read the state.
@@ -291,12 +304,12 @@ export class SeatMemory {
     }
     if (opts.commit) {
       this.commit(told, game);
-    } else if (this.compactEvents && !opts.refresh && baseline !== this.told) {
-      // A tool delivered a new baseline during the asynchronous log read. Send a full board.
-      return this.view(bridge, game, { ...opts, refresh: true });
+    } else if (this.compactEvents && baseline !== this.told) {
+      // Shaping an older snapshot must not rewind or populate the new game's memory.
+      return new SeatMemory(false).view(bridge, game, opts);
     } else if (typeof game.promptCount === "number") {
       if (this.compactEvents && (game.promptCount === this.lastToolCount || game.pendingDecision != null)) {
-        this.forgetBoard();
+        if (view.board) this.forgetBoard();
         return view;
       }
       this.peeks.set(game.promptCount, told);

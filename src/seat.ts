@@ -59,6 +59,7 @@ export function createSeat(log?: ActivityLog, bridge = new Bridge()) {
   const memory = memoryFor(bridge);
   let seated = false;
   const observe = async (status: SeatStatus) => {
+    memory.observeStatus(status);
     // A seat the bridge took by itself was joined by no forge_connect, so its picture is set when its slot first shows.
     const mySlot = status.lobby?.mySlot ?? -1;
     const sits = status.lobby?.slots?.some((s, i) => (s.index ?? i) === mySlot) ?? false;
