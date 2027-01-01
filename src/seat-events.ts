@@ -5,6 +5,7 @@ import { burns, stepsOf } from "./two-player.js";
 
 export const YOUR_MOVE = "forge.your_move";
 export const CHAT = "forge.chat";
+export const REQUEST = /^\s*(?:help\s+)?request\s*:\s*/i;
 
 /** The bridge's `/status` payload. */
 export type SeatStatus = z.infer<typeof Status>;
@@ -211,8 +212,8 @@ export class ChatTracker {
         const others = new Set((status.lobby?.slots ?? []).map((s) => s.name).filter((n) => n && !me.has(n)));
         const at = line.indexOf(": ");
         const from = at > 0 ? line.slice(0, at) : "";
-        if (others.has(from)) emitted.push(this.log.emit(CHAT, { from, text: line.slice(at + 2), revision: status.revision }));
-      } else if (line.from) {
+        if (others.has(from) && !REQUEST.test(line.slice(at + 2))) emitted.push(this.log.emit(CHAT, { from, text: line.slice(at + 2), revision: status.revision }));
+      } else if (line.from && !REQUEST.test(line.text ?? "")) {
         emitted.push(this.log.emit(CHAT, { from: line.from, text: line.text ?? "", revision: status.revision }));
       }
     }

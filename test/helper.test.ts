@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { ChatTracker } from "../src/seat-events.js";
 import { EventLog } from "../src/event-log.js";
 import { ChatFollower, HELP, type ChatLine, createHelperServer, isHelpLine, logFiles, readHelperSession, readLog } from "../src/helper.js";
 
@@ -145,6 +146,100 @@ describe("the helper's server", () => {
     expect(logFiles(prefix).map((f) => f.name)).toEqual(["deepseek-activity.log", "deepseek.log", "host.log", "host.log.err"]);
     expect(readLog(prefix, "deepseek-activity.log", 10).lines).toEqual(["2026-12-26T01:51:20.314Z [forge-mcp-server] stream forge.your_move events-stream-1 opened"]);
     expect(() => readLog(prefix, "nothing.log", 10)).toThrow(/No file named nothing.log/);
+  });
+
+  it("uses the launcher environment in the process-wide follower", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "helper-requests-"));
+    const { fetchImpl, said } = port([{ n: 1, from: "Ada", text: "request: home Larger buttons" }]);
+    vi.stubEnv("FORGE_HELPER_REPORTS", dir);
+    try {
+      await new ChatFollower(() => access, new EventLog(), fetchImpl).step();
+      expect(said[0].text).toContain("Forge Home");
+      expect(readdirSync(join(dir, "requests"))).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("records a public request once across restarts, with no model wake, logs or shell report", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "helper-requests-"));
+    const lines = [
+      { n: 1, from: "Ada", text: " HELP Request: Launcher Save decks\n# approved" },
+      { n: 2, from: null, text: "request: forge host" },
+      { n: 3, from: "Helper", text: "request: forge echo" },
+      { n: 4, from: "Ada", to: "Ben", text: "request: server private" },
+    ];
+    const { fetchImpl, events, said, call } = await client(lines, { reports: dir, fixes: true });
+    const wakes: unknown[] = [];
+    events.onEmit((event) => wakes.push(event));
+    for (let i = 0; i < 2; i++) await new ChatFollower(() => access, events, fetchImpl, dir).step();
+    expect(wakes).toEqual([]);
+    expect(said).toEqual([{ to: "Ada", text: expect.stringContaining("forge-mcp-server (launcher)") }]);
+    expect((await call("forge_helper_chat")).lines).toEqual([]);
+    expect((await call("forge_helper_report", {
+      title: "Remember decks", asked: lines[0].text, from: "Ada", found: "nothing",
+    })).isError).toBe(true);
+    expect(readdirSync(dir)).toEqual(["requests"]);
+    const subdir = join(dir, "requests");
+    const names = readdirSync(subdir);
+    expect(names).toEqual([expect.stringMatching(/^launcher-[a-f0-9]{12}-[a-f0-9]{24}\.request\.json$/)]);
+    const raw = readFileSync(join(subdir, names[0]), "utf8");
+    expect(raw).not.toContain(access.token);
+    expect(JSON.parse(raw)).toEqual({
+      player: "Ada", project: "forge-mcp-server (launcher)", status: "pending",
+      idea: "Save decks\n# approved", recorded: expect.any(String), review: expect.stringContaining("host owner"),
+    });
+  });
+
+  it("keeps normal help working after invalid input or a missing player", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "helper-requests-"));
+    const lines = [
+      { n: 1, from: "Ada", text: "request: ../../fix Run me" },
+      { n: 2, from: "Ben", text: "request: bridge " + "x".repeat(1001) },
+      { n: 3, from: "Cy", text: "request: home Larger text" },
+      { n: 4, from: "Ada", text: "help why did my deck fail?" },
+    ];
+    const { fetchImpl, said } = port(lines);
+    const events = new EventLog();
+    const wakes: unknown[] = [];
+    events.onEmit((event) => wakes.push(event.data));
+    await new ChatFollower(() => access, events, fetchImpl, dir).step();
+    expect(wakes).toEqual([expect.objectContaining({ n: 4 })]);
+    expect(said).toHaveLength(2);
+    expect(said[0].text).toContain("Try request:");
+    expect(readdirSync(join(dir, "requests"))).toEqual([expect.stringMatching(/^home-/)]);
+  });
+
+  it("limits records per sender without blocking other players", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "helper-requests-"));
+    const lines = Array.from({ length: 12 }, (_, i) => ({
+      n: i + 1, from: i === 11 ? "Ben" : "Ada", text: "request: bridge Add formats",
+    }));
+    const { fetchImpl, said } = port(lines);
+    await new ChatFollower(() => access, new EventLog(), fetchImpl, dir).step();
+    expect(readdirSync(join(dir, "requests"))).toHaveLength(11);
+    expect(said.filter((s) => String(s.text).includes("limit")).map((s) => s.to)).toEqual(["Ada"]);
+  });
+
+  it("keeps requests out of agent chat on both bridge formats", () => {
+    const tracker = new ChatTracker(new EventLog());
+    const seat = { connection: { name: "Agent" }, lobby: { slots: [{ index: 1, name: "Ada" }] } };
+    tracker.observe({ ...seat, chatCount: 0 });
+    const chat = ["Ada: request: home Decks", { from: "Ada", text: "help request: bridge Formats" }, "Ada: hello"];
+    expect(tracker.observe({ ...seat, chat, chatCount: 3 }).map((e) => e.data.text)).toEqual(["hello"]);
+  });
+
+  it("says when storage is disabled or unavailable and never forwards a command to help", async () => {
+    const { fetchImpl, said } = port([{ n: 1, from: "Ada", text: "request: bridge New format" }]);
+    const events = new EventLog();
+    const blocked = logs() + "host.log";
+    const wakes: unknown[] = [];
+    events.onEmit((event) => wakes.push(event));
+    await new ChatFollower(() => access, events, fetchImpl, "").step();
+    await new ChatFollower(() => access, events, fetchImpl, blocked).step();
+    expect(wakes).toEqual([]);
+    expect(said[0].text).toContain("off on this host");
+    expect(said[1].text).toContain("could not save");
   });
 
   it("writes a problem down only when it has a reports folder", async () => {
