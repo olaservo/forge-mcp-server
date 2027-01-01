@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { EventLog } from "../src/event-log.js";
 import { ChatFollower, HELP, type ChatLine, createHelperServer, isHelpLine, logFiles, readHelperSession, readLog } from "../src/helper.js";
@@ -145,6 +145,19 @@ describe("the helper's server", () => {
     expect(logFiles(prefix).map((f) => f.name)).toEqual(["deepseek-activity.log", "deepseek.log", "host.log", "host.log.err"]);
     expect(readLog(prefix, "deepseek-activity.log", 10).lines).toEqual(["2026-12-26T01:51:20.314Z [forge-mcp-server] stream forge.your_move events-stream-1 opened"]);
     expect(() => readLog(prefix, "nothing.log", 10)).toThrow(/No file named nothing.log/);
+  });
+
+  it("uses the launcher environment in the process-wide follower", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "helper-requests-"));
+    const { fetchImpl, said } = port([{ n: 1, from: "Ada", text: "request: home Larger buttons" }]);
+    vi.stubEnv("FORGE_HELPER_REPORTS", dir);
+    try {
+      await new ChatFollower(() => access, new EventLog(), fetchImpl).step();
+      expect(said[0].text).toContain("Forge Home");
+      expect(readdirSync(join(dir, "requests"))).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("records a public request once across restarts, with no model wake, logs or shell report", async () => {

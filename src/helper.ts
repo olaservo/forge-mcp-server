@@ -1,5 +1,5 @@
-import { createHmac } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createHmac, randomUUID } from "node:crypto";
+import { linkSync, mkdirSync, unlinkSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { McpServer, type ServerCapabilities } from "@modelcontextprotocol/server";
@@ -113,9 +113,19 @@ function recordRequest(reports: string | undefined, access: HelperAccess, line: 
   };
   try {
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, `${area}-${id}.request.json`), JSON.stringify(data, null, 2) + "\n", { flag: "wx", mode: 0o600 });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") return;
+    const temp = join(dir, randomUUID() + ".tmp");
+    try {
+      writeFileSync(temp, JSON.stringify(data, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+      try {
+        linkSync(temp, join(dir, `${area}-${id}.request.json`));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") return;
+        throw error;
+      }
+    } finally {
+      try { unlinkSync(temp); } catch { /* A failed write may have left no file. */ }
+    }
+  } catch {
     return "I could not save that request. Ask the host to check the reports folder.";
   }
   return `Saved a suggestion for ${project} on this PC. A host owner must review it. Nothing has been approved or changed.`;
@@ -133,7 +143,7 @@ export class ChatFollower {
     private readonly session: () => HelperAccess,
     private readonly events: EventLog,
     private readonly fetchImpl: typeof fetch = fetch,
-    private readonly reports?: string,
+    private readonly reports = process.env.FORGE_HELPER_REPORTS,
   ) {}
 
   async step(): Promise<void> {
@@ -144,16 +154,18 @@ export class ChatFollower {
       this.after = 0;
     }
     const { last, lines } = await ask<{ last: number; lines: ChatLine[] }>(access, `/chat?after=${this.after}`, this.fetchImpl);
+    const receipts: Promise<unknown>[] = [];
     for (const line of lines) {
       if (line.from && line.from !== HELPER_NAME && line.to == null && REQUEST.test(line.text)) {
         const text = recordRequest(this.reports, access, line);
         // A disconnected player cannot receive the receipt. Keep the file and process later lines.
-        if (text) await ask(access, "/say", this.fetchImpl, {
+        if (text) receipts.push(ask(access, "/say", this.fetchImpl, {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to: line.from, text }),
-        }).catch(() => undefined);
+        }).catch(() => undefined));
       } else if (isHelpLine(line)) this.events.emit(HELP, { from: line.from, text: line.text, n: line.n, at: line.at });
     }
     this.after = last;
+    await Promise.all(receipts);
   }
 
   /** Steps until stopped. With no host, or one that does not answer, it tries again every two seconds. */
