@@ -120,6 +120,8 @@ export class MoveTracker {
   private reported: string | undefined;
   /** The event that last reported the ask in `last`. */
   private lastEvent: EventOccurrence | undefined;
+  /** The exact observation being enriched or emitted, even if its key is later reused. */
+  private preparing: Move | undefined;
   /** The `promptCount` the seat was last seen waiting at, while the count stays there. */
   private awaited: number | undefined;
 
@@ -141,25 +143,40 @@ export class MoveTracker {
     this.last = move?.key;
     if (changed && move.data.kind === "game_over") this.reported = move.key;
     if (!changed) {
-      if (move === undefined) this.lastEvent = undefined;
+      if (!move) {
+        this.lastEvent = undefined;
+        // A repeated game result is filtered above. Keep its original read alive.
+        if (pending?.key !== this.preparing?.key) this.preparing = undefined;
+      }
       return undefined;
     }
+    this.lastEvent = undefined;
+    this.preparing = move;
     return move;
+  }
+
+  private publish(move: Move, extra?: Record<string, unknown>): EventOccurrence | undefined {
+    // A second status can arrive while a view is being read, or from an emit listener.
+    if (this.preparing !== move) return undefined;
+    const event = this.log.emit(YOUR_MOVE, present({ ...move.data, ...extra }));
+    if (this.preparing === move) {
+      this.preparing = undefined;
+      this.lastEvent = event;
+    }
+    return event;
   }
 
   observe(status: SeatStatus): EventOccurrence | undefined {
     const move = this.take(status);
-    return move && (this.lastEvent = this.log.emit(YOUR_MOVE, present(move.data)));
+    return move && this.publish(move);
   }
 
   /** Like `observe`, and the event also carries what `more` returns for it. An ask is reported with or without it. */
   async observeWith(status: SeatStatus, more: (data: MoveData) => Promise<Record<string, unknown> | undefined>): Promise<EventOccurrence | undefined> {
     const move = this.take(status);
     if (!move) return undefined;
-    // Until the event exists, the earlier one no longer reports what is pending.
-    this.lastEvent = undefined;
     const extra = await more(move.data).catch(() => undefined);
-    return (this.lastEvent = this.log.emit(YOUR_MOVE, present({ ...move.data, ...extra })));
+    return this.publish(move, extra);
   }
 
   /** The event that reported the ask pending at the last status, or undefined when there is none. A game result is not an ask here. */

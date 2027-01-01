@@ -19,6 +19,77 @@ const game = (promptCount: number, more = {}) => ({
 });
 const priority = (promptCount: number, more = {}) => ({ revision: promptCount, game: game(promptCount, more) });
 
+describe("pending event replay", () => {
+  it("never revives a superseded view when the old read finishes last", async () => {
+    for (const end of ["idle", "new", "same key again"] as const) {
+      const log = new EventLog();
+      const moves = new MoveTracker(log);
+      log.onPending(YOUR_MOVE, () => moves.current());
+      const cursor = log.head();
+      let finish!: (value: Record<string, unknown>) => void;
+      const late = moves.observeWith(priority(1), () => new Promise((resolve) => { finish = resolve; }));
+      const current = end === "idle" ? moves.observe({ revision: 0 }) : moves.observe(priority(2));
+      const wanted = end === "same key again" ? moves.observe(priority(1)) : current;
+      finish({ board: ["the old board"] });
+      expect(await late, end).toBeUndefined();
+      expect(moves.current(), end).toEqual(wanted);
+      expect(log.poll(YOUR_MOVE, null).events.map((e) => e.eventId)).toEqual(wanted ? [wanted.eventId] : []);
+      expect(JSON.stringify(log.poll(YOUR_MOVE, cursor))).not.toContain("the old board");
+    }
+  });
+
+  it("keeps a single in-flight ask on a duplicate status, including a final result", async () => {
+    for (const status of [priority(1), priority(1, { gameOver: true, winner: "Agent" })]) {
+      const log = new EventLog();
+      const moves = new MoveTracker(log);
+      const cursor = log.head();
+      const pending = moves.observeWith(status, async () => ({ extra: "from the first read" }));
+      expect(moves.observe(status)).toBeUndefined();
+      expect((await pending)?.data.extra).toBe("from the first read");
+      expect(log.poll(YOUR_MOVE, cursor).events).toHaveLength(1);
+    }
+  });
+
+  it("keeps a later ask observed synchronously by an event listener", () => {
+    const log = new EventLog();
+    const moves = new MoveTracker(log);
+    log.onEmit((e) => { if (e.data.revision === 1) moves.observe(priority(2)); });
+    moves.observe(priority(1));
+    expect(moves.current()?.data.revision).toBe(2);
+  });
+
+  it("replays every five-step sequence of two asks, idle and chat through the real event log", () => {
+    // A small independent model. Poll each cursor once, then compare a fresh subscriber against the live ask.
+    for (let code = 0; code < 4 ** 5; code++) {
+      const log = new EventLog(3);
+      const moves = new MoveTracker(log);
+      log.onPending(YOUR_MOVE, () => moves.current());
+      let pending = 0;
+      let cursor = log.head();
+      let id: string | undefined;
+      for (let step = 0; step < 5; step++) {
+        const op = (code >> (step * 2)) & 3;
+        const emits = (op === 1 || op === 2) && op !== pending;
+        if (op === 3) log.emit(CHAT, { text: "hello" });
+        else {
+          moves.observe(op ? priority(op) : { revision: 0 });
+          pending = op;
+        }
+        const delta = log.poll(YOUR_MOVE, cursor, 1);
+        const fresh = log.poll(YOUR_MOVE, null);
+        if (emits) id = delta.events[0]?.eventId;
+        if (!pending) id = undefined;
+        if (delta.truncated || delta.hasMore || delta.events.length !== Number(emits) ||
+            fresh.events.length !== Number(!!pending) || fresh.events[0]?.eventId !== id ||
+            (fresh.events[0]?.data.revision ?? 0) !== pending || delta.cursor !== log.head()) {
+          throw new Error(`Replay ${code.toString(4).padStart(5, "0")} (right to left), step ${step}`);
+        }
+        cursor = delta.cursor;
+      }
+    }
+  });
+});
+
 describe("events", () => {
   it("emits forge.your_move once per new ask and not while waiting", () => {
     const moves = new MoveTracker(new EventLog());
