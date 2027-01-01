@@ -91,12 +91,13 @@ describe("forge_game_act", () => {
     expect(await select(4, 41)).toMatchObject({ unchanged: true, blockAttempt: { sent: false } });
     expect(posts()).toBe(1);
     attacker.faceDown = true;
+    game.prompt = "Select creatures to block Morph.";
     const changed = await select(4, 41);
     expect(changed).toMatchObject({ blockAttempt: { sent: true } });
     expect(changed).not.toHaveProperty("blockAttempt.attackerText");
     expect(posts()).toBe(2);
     await select(6, 41);
-    await select(6);
+    expect(await select(6)).toMatchObject({ blockAttempt: { sent: true, attackerId: 67 } });
     expect(posts()).toBe(4);
     game.gamesOpened = 2;
     await select(6, 41);

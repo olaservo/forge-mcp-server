@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Bridge } from "../bridge.js";
 import * as out from "../schemas.js";
-import { memoryFor } from "../view.js";
+import { memoryFor, plainText } from "../view.js";
 import { acting, readOnly, run, type RegisterTool, type ToolConfig } from "./common.js";
 
 type Game = Record<string, unknown>;
@@ -12,15 +12,16 @@ const ignoredBlocks = new WeakMap<Bridge, { id: number; at: number; snapshot: st
 function blockAttempt(game: Game, id: number, sent: boolean): Game | undefined {
   if (game.phase !== "COMBAT_DECLARE_BLOCKERS" || game.priorityPrompt !== false || game.waiting !== false ||
       game.inGame !== true || game.finished || game.gameOver || game.pendingDecision || !Array.isArray(game.combat)) return;
+  const chosen = (game.selection as { chosen?: Game[] } | undefined)?.chosen?.find((c) => c.type === "card");
   const attack = (game.combat as Game[]).find((a) => a.blocksFinal === false &&
-    typeof a.attackerId === "number" && String(game.prompt).includes(`(${a.attackerId})`));
+    typeof a.attackerId === "number" && (chosen ? chosen.id === a.attackerId : String(game.prompt).includes(`(${a.attackerId})`)));
   if (!attack) return;
   const attacker = (Array.isArray(game.players) ? game.players as Game[] : [])
     .flatMap((p) => Array.isArray(p.battlefield) ? p.battlefield as Game[] : [])
     .find((c) => c.id === attack.attackerId && c.faceDown === false && c.name === attack.attacker);
   return {
     cardId: id, sent, attackerId: attack.attackerId,
-    ...(attacker?.text && typeof attacker.text === "string" ? { attackerText: attacker.text } : {}),
+    ...(attacker?.text && typeof attacker.text === "string" ? { attackerText: plainText(attacker.text) } : {}),
     next: "No visible change. Check the chosen attacker and current blockers. Choose a different card or press ok when finished.",
   };
 }
@@ -191,11 +192,12 @@ export function registerGameTools(tool: RegisterTool, bridge: Bridge): void {
         }
         const game = await bridge.get<Game>("/game");
         const view = await memory.view(bridge, game, { commit: true, stale: answer.stale === true, unchanged: answer.unchanged === true });
-        if (plainClick && answer.unchanged === true && !answer.stale && answer.promptCount === at && game.promptCount === at) {
+        if (action === "selectCard" && id !== undefined && answer.unchanged === true && !answer.stale &&
+            answer.promptCount === game.promptCount && (at === undefined || game.promptCount === at)) {
           const detail = blockAttempt(game, id, true);
           if (detail) {
             view.blockAttempt = detail;
-            if (typeof game.gamesOpened === "number") ignoredBlocks.set(bridge, { id, at, snapshot: JSON.stringify(game) });
+            if (plainClick && typeof game.gamesOpened === "number") ignoredBlocks.set(bridge, { id, at, snapshot: JSON.stringify(game) });
           }
         }
         return view;
