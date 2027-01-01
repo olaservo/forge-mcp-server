@@ -32,7 +32,7 @@ Claude Code 2.1.332 on Windows starts `npx` as it is. An older version may need 
 
 ### Prerelease
 
-For Forge 2.0.17 snapshots, use `@olaservo/forge-mcp-server@next`. [0.7.0-rc.27](https://github.com/olaservo/forge-mcp-server/releases/tag/v0.7.0-rc.27) bundles [bridge 0.1.12-rc.12](https://github.com/olaservo/forge-agent-bridge/releases/tag/v0.1.12-rc.12) and was tested on 2.0.17-SNAPSHOT-12.25. Keep every player on the same Forge build. See the [release notes](https://github.com/olaservo/forge-mcp-server/releases) for the tested versions.
+For Forge 2.0.17 snapshots, use `@olaservo/forge-mcp-server@next`. [0.7.1-rc.1](https://github.com/olaservo/forge-mcp-server/releases/tag/v0.7.1-rc.1) bundles [bridge 0.1.13-rc.1](https://github.com/olaservo/forge-agent-bridge/releases/tag/v0.1.13-rc.1) and was tested on 2.0.17-SNAPSHOT-12.27. Keep every player on the same Forge build. See the [release notes](https://github.com/olaservo/forge-mcp-server/releases) for the tested versions.
 
 ## Hosting
 
