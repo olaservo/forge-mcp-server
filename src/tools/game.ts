@@ -74,12 +74,14 @@ const configs = {
   forge_game_decide: {
     title: "Answer a decision",
     description:
+      "Pass the event’s `promptCount` as `at` to check the current prompt and decision id before answering. A mismatch returns `stale: true` without sending. " +
       "Answer the `pendingDecision` (a choice dialog: which cards to discard, a mode, yes/no, an ordering, a number or text). " +
       "`choices` are 0-based indices into the decision's options, between its min and max in count; for `order` kinds give all indices in the desired order, or, when `min` is below the number of options (scry, surveil), only the cards the prompt asks for. " +
       "`text` answers text or number prompts. A number can also come as kind `choices` with the numbers as options and \"Other...\", which leads to a number prompt. " +
       "For kind `assign`, which splits combat damage or a divided amount, give one number per option in `amounts`, adding up to the decision's `amount`. Returns what forge_game_act returns.",
     inputSchema: z.object({
       id: z.number().int().describe("The pendingDecision.id"),
+      at: z.number().int().optional().describe("The promptCount this decision answers"),
       choices: z.array(z.number().int().min(0)).default([]),
       text: z.string().optional(),
       amounts: z.array(z.number().int().min(0)).optional().describe("For kind assign: the amount for each option, in option order"),
@@ -114,7 +116,12 @@ export function registerGameTools(tool: RegisterTool, bridge: Bridge): void {
     configs.forge_game_state,
     async ({ full, allText }) => run(async () => {
       const game = await bridge.get<Record<string, unknown>>("/game");
-      return full ? game : memoryFor(bridge).state(bridge, game, allText);
+      memoryFor(bridge).observeStatus({ game } as import("../seat-events.js").SeatStatus);
+      if (full) {
+        memoryFor(bridge).forgetBoard();
+        return game;
+      }
+      return memoryFor(bridge).state(bridge, game, allText);
     }),
   );
 
@@ -130,7 +137,16 @@ export function registerGameTools(tool: RegisterTool, bridge: Bridge): void {
     async ({ action, id, color, pay, pass, once, endTurn, at, in: cardsIn, out: cardsOut }) =>
       run(async () => {
         const memory = memoryFor(bridge);
-        memory.saw(at);
+        // A wait can replace the ask before the prompt counter advances. Avoid posting an
+        // obsolete pass. The bridge still checks "at" under its action lock for races.
+        if (at !== undefined && (action === "ok" || action === "endTurn")) {
+          const now = await bridge.get<Record<string, unknown>>("/game");
+          if (now.pendingDecision == null) memory.saw(at);
+          if (now.promptCount !== at || !memory.canPass(now)) {
+            return memory.view(bridge, now, { commit: true, stale: true });
+          }
+        }
+        if (action !== "ok" && action !== "endTurn") memory.saw(at);
         const extras = { ...(pay && { pay }), ...(pass && { pass }), ...(once && { once }), ...(endTurn && { endTurn }), ...(at !== undefined && { at }) };
         const swap = { ...(cardsIn?.length && { in: cardsIn }), ...(cardsOut?.length && { out: cardsOut }) };
         if (Object.keys(swap).length > 0) {
@@ -164,10 +180,20 @@ export function registerGameTools(tool: RegisterTool, bridge: Bridge): void {
   tool(
     "forge_game_decide",
     configs.forge_game_decide,
-    async ({ id, choices, text, amounts }) =>
+    async ({ id, choices, text, amounts, at }) =>
       run(async () => {
+        const memory = memoryFor(bridge);
+        if (at !== undefined) {
+          const now = await bridge.get<Record<string, unknown>>("/game");
+          const pending = now.pendingDecision as { id?: number } | null | undefined;
+          // A dialog can change without a new priority prompt. The bridge checks id at send time too.
+          if (now.promptCount !== at || pending?.id !== id || now.gameOver || now.finished || now.inGame === false) {
+            return memory.view(bridge, now, { commit: true, stale: true });
+          }
+        }
+        memory.saw(at);
         await bridge.post("/game/decide", { id, choices, text, amounts });
-        return memoryFor(bridge).view(bridge, await bridge.get<Record<string, unknown>>("/game"), { commit: true });
+        return memory.view(bridge, await bridge.get<Record<string, unknown>>("/game"), { commit: true });
       }),
   );
 

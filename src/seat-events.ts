@@ -107,7 +107,7 @@ export function pendingMove(status: SeatStatus, awaited?: number): Move | undefi
 }
 
 /** The `promptCount` the seat was last seen waiting at, as of this status. `awaited` is the one from the status before, which stands while the count stays there. */
-function awaitedAfter(status: SeatStatus, awaited: number | undefined): number | undefined {
+export function awaitedAfter(status: SeatStatus, awaited: number | undefined): number | undefined {
   const game = status.game;
   if (game?.inGame && game.waiting) return game.promptCount ?? undefined;
   return game?.promptCount === awaited ? awaited : undefined;
@@ -227,7 +227,7 @@ export const EVENT_TYPES = [
     name: YOUR_MOVE,
     description:
       "Fires when the Forge seat is asked to act: a seat in the lobby that is not ready yet, a draft pick, a move at a draft table, a drafted or sealed pool to build a deck from, a priority prompt, a choice dialog, or the end of a game. " +
-      "For a priority prompt or a choice in a game the payload is what forge_game_act returns for that prompt, with the board: act on it, and pass its `promptCount` as `at`. " +
+      "For a priority prompt or a choice in a game the payload is what forge_game_act returns for that prompt, with the board unless boardUnchanged. With samePrompt use the matching tool result or read forge_game_state. Pass `promptCount` as `at`. " +
       "For a draft pick the payload is what forge_draft_pack returns: the pack, rules text for card names not sent before, the pick clock and counts of your picks. Pick from it with forge_draft_pick, and pass its `at`. " +
       "For a move at a draft table the payload is what forge_draft_table returns: what lies on the table and the `moves` open to you. Make one with forge_draft_move, and pass its `at`. " +
       "For a pool the payload has `pool`, what forge_draft_pool returns: build the deck from it with forge_draft_deck. " +
@@ -258,7 +258,7 @@ export const EVENT_TYPES = [
         pool: { type: ["object", "array"], description: "For kind deck: the pool, one entry per card name, with counts. For kind draft_move: the names of your pool, when a move costs some of it" },
         turn: { type: "integer" },
         phase: { type: "string" },
-        promptCount: { type: "integer", description: "For kinds priority and decision: the prompt this event reports. Pass it as `at` to forge_game_act." },
+        promptCount: { type: "integer", description: "For kinds priority and decision: the prompt this event reports. Pass it as `at` to forge_game_act or forge_game_decide." },
         matchOver: { type: "boolean", description: "For kind game_over: whether that game decided the match. False means another game follows." },
         score: { type: "object", description: "For kind game_over: games won in the match, by player name" },
         sideboarding: { type: "boolean", description: "For kind game_over: the seat may change its deck for the next game, with `in` and `out` on its `continue`" },
@@ -281,6 +281,8 @@ export const EVENT_TYPES = [
         actionable: { type: "array" },
         pendingDecision: { type: "object" },
         board: { type: "array", description: "Each player's battlefield and zone sizes" },
+        boardUnchanged: { type: "boolean", description: "Compact events only. Reuse the last board this turn." },
+        samePrompt: { type: "boolean", description: "Compact events only. The last game tool result already carried this exact ask. Read forge_game_state if missing." },
         cardText: { type: "object", description: "Rules text for card names not sent before" },
         since: { type: ["object", "array"], description: "What has happened since the seat's last game tool result, or at the draft table since its last view" },
       },

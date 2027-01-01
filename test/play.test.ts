@@ -29,6 +29,58 @@ const summary = {
 };
 const game = { ...summary, players: [{ id: 0, name: "Me", life: 20, isMe: true, mana: {}, battlefield: [], graveyard: [], hand: [] }], stack: [] };
 
+describe("prompt guards", () => {
+  it("distinguishes a real Waiting prompt from the gap after a wait", async () => {
+    const current = { ...game, priorityPrompt: false, prompt: "Waiting for the stack", waiting: false };
+    const { bridge, calls } = fakeBridge({ "GET /game": current, "POST /game/act": summary });
+    const client = await connect(bridge);
+    const ok = async () => client.callTool({ name: "forge_game_act", arguments: { action: "ok", at: 12 } });
+    expect((await ok()).isError).toBeFalsy();
+    current.prompt = " ";
+    expect((await ok()).structuredContent).toMatchObject({ stale: true });
+    current.waiting = true;
+    current.prompt = "Opponent acting";
+    await ok();
+    current.waiting = false;
+    expect((await ok()).structuredContent).toMatchObject({ stale: true });
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+    await client.close();
+  });
+
+  it.each(["ok", "endTurn"])("skips %s while waiting, even with the old prompt count", async (action) => {
+    const { bridge, calls } = fakeBridge({ "GET /game": { ...game, waiting: true } });
+    const client = await connect(bridge);
+    const res = await client.callTool({ name: "forge_game_act", arguments: { at: 12, action } });
+    expect(res.structuredContent).toMatchObject({ stale: true, waiting: true });
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    await client.close();
+  });
+
+  it("passes a live ask with the bridge's prompt guard intact", async () => {
+    const { bridge, calls } = fakeBridge({ "GET /game": game, "POST /game/act": { ...summary, stale: true } });
+    const client = await connect(bridge);
+    const res = await client.callTool({ name: "forge_game_act", arguments: { at: 12, action: "ok" } });
+    expect(calls.find((c) => c.path === "/game/act")?.body).toEqual({ action: "ok", at: 12 });
+    expect(res.structuredContent).toMatchObject({ stale: true });
+    await client.close();
+  });
+
+  it("checks the decision id as well as the prompt before posting", async () => {
+    const pendingDecision = { id: 4, prompt: "Choose", kind: "choices", min: 1, max: 1, options: ["A", "B"] };
+    const { bridge, calls } = fakeBridge({ "GET /game": { ...game, pendingDecision }, "POST /game/decide": summary });
+    const client = await connect(bridge);
+    for (const [at, id] of [[12, 3], [11, 4]]) {
+      const res = await client.callTool({ name: "forge_game_decide", arguments: { id, choices: [0], at } });
+      expect(res.structuredContent, JSON.stringify(res.content)).toMatchObject({ stale: true, pendingDecision });
+    }
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    const answer = await client.callTool({ name: "forge_game_decide", arguments: { id: 4, choices: [1], at: 12 } });
+    expect(answer.isError).toBeFalsy();
+    expect(calls.find((c) => c.path === "/game/decide")?.body).toEqual({ id: 4, choices: [1] });
+    await client.close();
+  });
+});
+
 describe("forge_game_act", () => {
   it("sends its arguments to the bridge and returns the view of the game after it", async () => {
     const { bridge, calls } = fakeBridge({ "POST /game/act": summary, "GET /game": game });
