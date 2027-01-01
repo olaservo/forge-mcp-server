@@ -38,6 +38,9 @@ interface Told {
   text: Map<string, string>;
   /** The seat's turn on which a view last carried the board. */
   boardTurn: number;
+  /** Only used in compact event mode. Both are scoped to this seat and game. */
+  boardKey?: string;
+  toolSnapshot?: string;
   /** Which game this is, when the bridge says: its count of games opened, or the game's number in its match. */
   game?: number;
 }
@@ -63,6 +66,8 @@ function brief(card: Card, zone?: string, controller?: unknown): Card {
  * and what has happened since the seat was last told. One per bridge, since it remembers what was told.
  */
 export class SeatMemory {
+  constructor(private readonly compactEvents = process.env.FORGE_COMPACT_EVENTS === "1") {}
+
   private told = fresh();
   /** Deck cards whose text the seat got when it set the deck. */
   private briefed = new Set<string>();
@@ -237,13 +242,26 @@ export class SeatMemory {
     const myMain = priority && me !== undefined && game.activePlayer === me.name && String(game.phase).startsWith("MAIN") && stack.length === 0;
     const turn = Number(game.turn ?? -1);
     if (asked && players.length && (opts.board || (myMain && told.boardTurn !== turn))) {
-      view.board = players.map((p) => ({
+      // Compare the actual board fields before stripping any text. A tap, a changed ability or
+      // a different zone size must refresh the board, even during the same prompt.
+      const board = players.map((p) => ({
         name: p.name,
         handSize: p.handSize,
         librarySize: p.librarySize,
         graveyardSize: p.graveyardSize,
-        battlefield: show(list(p.battlefield), "Battlefield", p.name),
+        battlefield: list(p.battlefield),
       }));
+      const key = this.compactEvents ? JSON.stringify([turn, board]) : undefined;
+      if (!opts.commit && key !== undefined && key === told.boardKey) {
+        view.boardUnchanged = true;
+        if (typeof game.promptCount === "number" && told.toolSnapshot === JSON.stringify(game)) {
+          // Keep the wake and the ask. A client missing the matching tool result can read the state.
+          return { promptCount: game.promptCount, samePrompt: true, boardUnchanged: true };
+        }
+      } else {
+        view.board = board.map((p) => ({ ...p, battlefield: show(p.battlefield, "Battlefield", p.name) }));
+        if (key !== undefined) told.boardKey = key;
+      }
       if (myMain) told.boardTurn = turn;
     }
     this.texts(shown, told, text);
@@ -258,6 +276,10 @@ export class SeatMemory {
     const since = await this.since(bridge, game, me, told);
     if (since) view.since = since;
 
+    if (this.compactEvents) {
+      // An event cannot stand in for a tool result. Peeks only become known when named by an action.
+      told.toolSnapshot = opts.commit && asked && players.length ? JSON.stringify(game) : undefined;
+    }
     if (opts.commit) {
       this.commit(told, game);
     } else if (typeof game.promptCount === "number") {
@@ -286,6 +308,7 @@ export class SeatMemory {
     if (since) compact.since = since;
     delete compact.messages;
     told.incorrect = Number(game.incorrectActions ?? 0);
+    if (this.compactEvents) told.toolSnapshot = undefined;
     this.commit(told, game);
     return compact;
   }
