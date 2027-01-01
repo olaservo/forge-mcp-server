@@ -255,6 +255,8 @@ function New-Game($last) {
     if (@($roster | ForEach-Object { $_.name }) -notcontains $game.agent) { $game.agent = $roster[0].name }
     if ($game.agentDeck -and $deckIds -cnotcontains $game.agentDeck) { $game.agentDeck = '' }
     if (-not $ourCubes.Count -and $game.format -ne 'constructed') { $game.format = 'constructed' }
+    # Table options are deliberately reset even when repeating the last game.
+    $game | Add-Member -NotePropertyMembers @{ strategy = 'Default'; clock = 0 }
     return $game
 }
 
@@ -355,6 +357,30 @@ function Get-Summary([string]$variant) {
 
 function Format-Line([int]$number, [string]$name, [string]$summary) { '  {0,4}  {1,-17} {2}' -f $number, $name, $summary }
 
+# Use fixed guidance, never a prompt supplied by a page, chat or saved game.
+function Seat-Strategy([string]$style, [int]$number) {
+    if (!$style -or $style -ceq 'Default') { return '' }
+    if ($style -ceq 'Varied') {
+        if ($number -lt 1 -or $number -gt 6) { throw 'Varied strategy needs a pod seat.' }
+        $style = @('Aggressive','Patient','Synergy')[($number - 1) % 3]
+    }
+    $guide = switch -CaseSensitive ($style) {
+        'Aggressive' { 'Favor early pressure and efficient attacks. Look for ways to finish the game.' }
+        'Patient' { 'Favor efficient trades, defense and card advantage. Plan for a long game.' }
+        'Synergy' { 'Favor cards that work together. Sequence plays to make the most of those interactions.' }
+        default { throw 'Unknown strategy.' }
+    }
+    return " Strategy for this seat this game only. $guide Apply it to picks, deck building and play when possible. Adapt to the deck and board. Use only your seat's information, keep private cards out of chat and follow all game rules."
+}
+
+function Pick-Clock($game) {
+    if (!$game.clock) { return }
+    if ($game.mode -ne 'host' -or $game.format -notin 'booster','pod' -or [string]$game.clock -notin '30','60','120') {
+        throw 'Pick clocks are for hosted booster drafts only.'
+    }
+    return '--timer', [string]$game.clock
+}
+
 # Which agent takes the seats.
 function Ask-Agent($game) {
     if ($roster.Count -lt 2) { return }
@@ -453,7 +479,15 @@ function Ask-Game($last, [string]$forge) {
     Say "`n$(Describe-Extras $game)"
     if (-not (Ask-YesNo 'Change any of that?' $false)) { Ask-AgentDeck $game; return $game }
     if ($game.format -ne 'pod') { $game.agentPlays = Ask-YesNo "`nShould an agent play?" ([bool]$game.agentPlays) }
-    if ($game.format -eq 'pod' -or $game.agentPlays) { Ask-Agent $game }
+    if ($game.format -eq 'pod' -or $game.agentPlays) {
+        Ask-Agent $game
+        $styles = @('Default','Aggressive','Patient','Synergy')
+        if ($game.format -eq 'pod') { $styles += 'Varied' }
+        $game.strategy = $styles[(Ask-Number 'Strategy for this game only' $styles 1)]
+    }
+    if ($game.format -in 'booster','pod') {
+        $game.clock = @(0,30,60,120)[(Ask-Number 'Pick clock for everyone (Forge takes the first card on timeout)' @('Off','30 seconds','60 seconds','120 seconds') 1)]
+    }
     Ask-AgentDeck $game
     $c = (Read-Host "Lobby name of a player who wants a copilot, or - for none [$(if ($game.copilot) { $game.copilot } else { 'none' })]").Trim()
     if ($c -eq '-') { $game.copilot = '' } elseif ($c) { $game.copilot = $c }
@@ -503,7 +537,7 @@ function Constructed-Task($game, [string]$address, [int]$gamePort, [string]$seat
     return "Join the two-player Constructed lobby at ${address}:$gamePort as $seatName. $deck Read the deck, then use forge_lobby_ready. If Forge refuses it, choose a legal precon and ready again. Keep your deck private. End your turn while waiting for the other player. Play the match to its end. Do not concede."
 }
 
-function Start-Seat([string]$name, [string]$task, [string[]]$extra, [string]$logs, [string]$stamp, [string]$forge) {
+function Start-Seat([string]$name, [string]$task, [string[]]$extra, [string]$logs, [string]$stamp, [string]$forge, [int]$seatNumber = 0) {
     Assert-NotStopped
     $dir = Join-Path $GameDir "seats\$name"
     New-Item -ItemType Directory -Force $dir | Out-Null
@@ -533,6 +567,7 @@ function Start-Seat([string]$name, [string]$task, [string[]]$extra, [string]$log
         '--wake-prompt', 'This seat already receives move and chat events. Act on the newest state if asked. When waiting, end your turn immediately. Do not poll.',
         '--usage', "$base.usage.json") + $extra
     $mine = if ($personalSkills.Count) { " The owner of this PC added skills of their own to the forge server: $($personalSkills -join ', '). Before you draft or play, read each one whose description fits." } else { '' }
+    $task += Seat-Strategy $game.strategy $seatNumber
     # A check sends no opening prompt, so the model is never called.
     if (-not $CheckOnly) { $argv += '--start', "$player`n`n$task This seat is already subscribed to forge.your_move and forge.chat. When waiting, end your turn immediately. Never probe or poll for changes. The forge-player skill is above, so you do not need to load it.$mine", '--export', "$base.jsonl" }
     return Start-Loop $dir $argv $base $keyName $seatKey
@@ -759,7 +794,7 @@ try {
             $moved = $true
             return
         }
-        Set-Setting $settings 'last' $game
+        Set-Setting $settings 'last' ($game | Select-Object -Property * -ExcludeProperty clock,strategy)
         Save-Settings $settings
         Set-PagePhase 'starting'
     }
@@ -873,6 +908,7 @@ try {
             if ($TABLES -contains $variant) { $event += '--grace', '600' }
         }
     }
+    $event += @(Pick-Clock $game)
     $hostArgs = @('-Djava.awt.headless=true', '-Dforge.agent.promptTiming=true', '-Dfile.encoding=UTF-8', '-Dio.netty.tryReflectionSetAccessible=true', '-Xmx2048m',
         '-cp', "$bridgeJar;$forgeJar", 'forge.agent.MatchHost', '--port', "$gamePort", '--seats', "$seats", '--games', '1') + $event
     if ($game.copilot) { $hostArgs += '--copilot', $game.copilot, '--copilot-session', $copilotSession }
@@ -955,7 +991,7 @@ try {
                 $extra = @('--max-turns', '1500', '--stop-on', 'kind=game_over', '--finish', 'The match is over. Send quit if you have not, then leave the lobby with forge_disconnect.')
             }
             $task = "Join the Forge lobby at 127.0.0.1:$gamePort as $seatName $n and ready up. The host runs a booster draft there for two people and six agents. The people may join after you and may take a while on a pick or a turn, so end your turn and wait for the next event.`n`nDraft. When your pool arrives, do not build your deck in the draft lobby and do not ready there. Leave with forge_disconnect, then join your table with forge_connect at 127.0.0.1 port $($gamePort + 9 + $t) under the same name. Your pool comes with you. Build your deck there with forge_draft_deck, ready up and end your turn. Do this in the turn the pool arrives in. $stay Play each match to its end and do not concede."
-            [void](Start-Seat "$seatName $n" $task $extra $logs $stamp $forge)
+            [void](Start-Seat "$seatName $n" $task $extra $logs $stamp $forge $n)
             Start-Sleep 3
         }
         Say "`nLeave this window open while you play. Close it when you are both done.`nLogs: $(Join-Path $logs "$stamp-*")"

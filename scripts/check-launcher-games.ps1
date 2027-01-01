@@ -49,6 +49,33 @@ $game = Ask-Game $join $scratch
 Check ($game.format -eq 'winston' -and $game.cube -eq 'Alpha' -and !$answers.Count) 'switch back to draft'
 $seat = Start-Seat 'Tester' 'draft' @() $scratch 'test' $scratch
 Check ($seat -contains 'skill://forge/forge-drafter/SKILL.md') 'draft skill'
+# The same agent can be launched with a different strategy next game.
+$game = Read-PageChoice '{"mode":"join","format":"constructed","agent":"Tester","address":"localhost","port":36743,"strategy":"Patient"}' (New-Game $null) $formats $scratch
+$seat = Start-Seat 'Tester' 'play' @() $scratch 'test' $scratch
+Check ($seat[1 + [array]::IndexOf($seat, '--start')] -match 'efficient trades') 'remote strategy'
+Check ((New-Game $game).strategy -eq 'Default') 'no strategy carried over'
+foreach ($bad in 'Varied','Other') {
+    $request = @{mode='host';format='constructed';agent='Tester';agentPlays=$true;strategy=$bad} | ConvertTo-Json
+    Check ((Read-PageChoice $request (New-Game $null) $formats $scratch) -is [string]) 'unknown or pod-only strategy'
+}
+New-Item -ItemType Directory -Path (Join-Path $scratch 'res\draft') -Force | Out-Null
+New-Item -ItemType File -Path (Join-Path $scratch 'res\draft\Alpha.draft') | Out-Null
+$game = Read-PageChoice '{"mode":"host","format":"pod","cube":"Alpha","agent":"Tester","strategy":"Varied","clock":30}' (New-Game $null) $formats $scratch
+Check (((Pick-Clock $game) -join ' ') -eq '--timer 30') 'shared clock'
+Check ((New-Game $game).clock -eq 0) 'no clock carried over'
+foreach ($i in 1..6) {
+    $seat = Start-Seat "Tester $i" 'draft' @() $scratch 'test' $scratch $i
+    $expect = @('early pressure','efficient trades','work together')[($i - 1) % 3]
+    Check ($seat[1 + [array]::IndexOf($seat, '--start')] -match $expect) "pod strategy $i"
+}
+$game = Read-PageChoice '{"mode":"host","format":"booster","cube":"Alpha","agentPlays":false,"strategy":"Patient","clock":60}' (New-Game $null) $formats $scratch
+Check ($game.strategy -eq 'Default' -and $game.clock -eq 60) 'clock only for two people'
+foreach ($request in '{"mode":"host","format":"winston","cube":"Alpha","clock":30}', '{"mode":"host","format":"booster","cube":"Alpha","clock":999}', '{"mode":"join","agent":"Tester","address":"localhost","port":36743,"format":"booster","clock":30}') {
+    Check ((Read-PageChoice $request (New-Game $null) $formats $scratch) -is [string]) 'refuse invalid clock'
+}
+foreach ($a in '1','3','','y','y','2','3','','','') { $answers.Enqueue($a) }
+$game = Ask-Game $null $scratch
+Check ($game.strategy -eq 'Aggressive' -and $game.clock -eq 60 -and !$answers.Count) 'typed booster options'
 $logLines = @($ast.FindAll({ param($node) $node -is [Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Say' -and $node.Extent.Text.Contains('Logs: ') }, $true))
 Check ($logLines.Count -eq 3) 'find log path messages'
 $logMessages = @()
