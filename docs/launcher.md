@@ -44,6 +44,14 @@ The page starts with who plays: one person against an agent, two people, two peo
 
 `Forge game.cmd -CheckOnly` hosts on port 36753 and starts an agent's seat that loads its skill and subscribes to the events but sends no prompt, so no model is called. `-Agent <name>` checks that agent's seat. The check does not show whether the model's name is right.
 
+### Strategy and pick clock
+
+On the page under **Which agent?** choose Aggressive for early pressure, Patient for defense and card advantage, or Synergy for cards that work together. Default leaves the choice to the model. With six agents, Varied assigns the three strategies in order and repeats for seats four through six. Each agent sees only its own guidance. Strategy is a preference for drafting, building and playing. It changes neither the rules nor what cards a seat can see. The same choices apply to a single agent sent to another host, except Varied.
+
+For a local **Booster** draft or a six-agent pod, **On this PC** offers a pick clock of 30, 60 or 120 seconds. Forge picks the first card for any seat that runs out of time. A slow model can miss its pick. Leave the clock off for untimed play. Two-player variants and Constructed do not have this option.
+
+These choices reset on the next launch, including a repeat of the previous game. In the typed menu, host a game and answer yes to **Change any of that?** to set them. For a remote agent use the page to choose strategy.
+
 ## After a game
 
 The launcher prints a short summary and saves `reviews/<stamp>.md` under the configured logs folder, including for a joining seat. If the launcher is killed, the next game on that PC checks for unfinished reviews and reads the last complete records. Checks and agent listings skip reviews. Keep reviews private. Everything runs locally, with no model calls, uploads, bug filings or changes to game settings.
@@ -104,7 +112,7 @@ Blue-red is spells, not artifacts. archetypes.md has the other pairs.
 
 `name` is the folder's name, in lowercase letters, digits and hyphens. The description decides when a seat reads the skill. The seat is shown each skill's name and description and reads the ones that fit what it is about to do, so say there what the skill is about and when to read it. fast-agent shows the first 240 characters. Other files in the folder are served with the skill, and `SKILL.md` can send the seat to them.
 
-When the folder has a skill, the launcher gives it to each seat's server as [`FORGE_SKILLS_DIR`](settings.md#personal-skills), says in its window which skills the seats get, and names them in the seat's opening task with the request to read each one whose description fits. The launcher does not make the folder. `play.ps1 -Agents` lists the skills it finds there and says why one is left out.
+When the folder has a skill, the launcher gives it to each seat's server as [`FORGE_SKILLS_DIR`](settings.md#personal-skills), lists the skill names on the choice page and again in its window at launch, and names them in the seat's opening task with the request to read each one whose description fits. The launcher does not make the folder. `play.ps1 -Agents` lists the skills it finds there and says why one is left out.
 
 - A folder named like a bundled skill, such as `forge-player`, is left out. A bundled skill cannot be replaced.
 - A skill whose `SKILL.md` is broken is left out, and the others are served.

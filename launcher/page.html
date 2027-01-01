@@ -146,6 +146,17 @@
       <label id="agentDeckRow" class="row" hidden>Agent’s deck
         <select id="agentDeck"><option value="">Let the agent choose a precon</option></select>
       </label>
+      <label class="row">Strategy
+        <select id="strategy">
+          <option value="Default">Default · Let the agent decide</option>
+          <option value="Aggressive">Aggressive · Early pressure</option>
+          <option value="Patient">Patient · Defense and card advantage</option>
+          <option value="Synergy">Synergy · Cards that work together</option>
+          <option value="Varied" id="varied">Varied · Two agents of each style</option>
+        </select>
+      </label>
+      <p class="note">Guidance for this game only. The rules stay the same.</p>
+      <p class="note" id="personalSkills"></p>
       <div id="problems" class="warn"></div>
       <details>
         <summary>Add or change agents</summary>
@@ -172,6 +183,17 @@
   <section class="mtg" id="extraStep"><div class="frame">
     <header><h2>On this PC</h2><span class="cost"></span></header>
     <div class="box">
+      <div id="clockRow" hidden>
+        <label class="row">Pick clock for everyone
+          <select id="clock">
+            <option value="0">Off</option>
+            <option value="30">30 seconds</option>
+            <option value="60">60 seconds</option>
+            <option value="120">120 seconds</option>
+          </select>
+        </label>
+        <p class="note">Forge picks the first card for a seat when time runs out. Applies to this draft only.</p>
+      </div>
       <label><input type="checkbox" id="openForge"> Open Forge here, for a person who plays on this PC</label>
       <label><input type="checkbox" id="helper"> A helper answers players who start a chat line with "help"</label>
       <label>A copilot for the player named <input type="text" id="copilot" size="16" maxlength="40" placeholder="nobody"></label>
@@ -304,6 +326,12 @@ function build() {
   }
   $("problems").textContent = info.problems.join(" ");
   $("agentsFile").textContent = info.agentsFile;
+  $("personalSkills").textContent = (info.personalSkills?.length
+    ? "Personal skills available to these agents on this PC · " + info.personalSkills.join(", ")
+    : "No personal skills loaded on this PC.") +
+    (info.skillsProblem ? " Run with -Agents to check skipped skills." : "");
+  $("strategy").value = "Default";
+  $("clock").value = "0";
   $("prompt").textContent = `Set up the agents for the Forge Bridge Launcher on this PC. Read ${info.agentsGuide} first and follow it. I want these models to play: `;
   $("chatKind").textContent = `${info.copilotModel} in the launcher window, paid per question`;
   for (const c of info.cubes) $("cube").append(new Option(c, c, false, c === game.cube));
@@ -325,9 +353,11 @@ function choice() {
   const constructed = w !== "six" && $("constructed").checked;
   const format = constructed ? "constructed" : w === "six" ? "pod" : formatId();
   const agentDeck = constructed && w !== "people" ? $("agentDeck").value : "";
-  if (w === "away") return { mode: "join", address: $("address").value.trim(), port: $("port").value, agent: agent().name, format, agentDeck };
+  const strategy = w === "people" ? "Default" : $("strategy").value;
+  const clock = format === "booster" || format === "pod" ? Number($("clock").value) : 0;
+  if (w === "away") return { mode: "join", strategy, address: $("address").value.trim(), port: $("port").value, agent: agent().name, format, agentDeck };
   return {
-    mode: "host", format, agentDeck, cube: constructed ? "" : cube(), agentPlays: w !== "people", agent: agent().name,
+    mode: "host", format, agentDeck, strategy, clock, cube: constructed ? "" : cube(), agentPlays: w !== "people", agent: agent().name,
     openForge: $("openForge").checked, helper: $("helper").checked, copilot: $("copilot").value.trim(), copilotKind: $("copilotKind").value,
   };
 }
@@ -343,6 +373,10 @@ function update() {
   $("extraStep").hidden = away;
   $("awayStep").hidden = !away;
   $("agentStep").hidden = w === "people";
+  $("varied").hidden = $("varied").disabled = w !== "six";
+  if (w === "people" || (w !== "six" && $("strategy").value === "Varied")) $("strategy").value = "Default";
+  $("clockRow").hidden = away || constructed || (w !== "six" && formatId() !== "booster");
+  if ($("clockRow").hidden) $("clock").value = "0";
   $("kindRow").hidden = !$("copilot").value.trim();
   let n = 1;
   for (const s of document.querySelectorAll("#choose > section:not([hidden]) .cost")) s.textContent = `${n++}`;
@@ -402,6 +436,8 @@ function update() {
     rows.push(["Paid", paid.length ? paid.join(", and ") + asked(w !== "people", chat) : "nothing"]);
     $("go").textContent = "Host this game";
   }
+  if (w !== "people" && c.strategy !== "Default") rows.push(["Strategy", c.strategy]);
+  if (c.clock) rows.push(["Pick clock", c.clock + " seconds for everyone"]);
   const list = $("aboutList");
   list.replaceChildren();
   for (const [k, v] of rows) {
