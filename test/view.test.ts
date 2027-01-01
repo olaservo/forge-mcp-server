@@ -73,6 +73,18 @@ const bridgeWith = (log = LOG) => fakeBridge({ "GET /game/log": { log } }).bridg
 
 describe("compact game events", () => {
   const event = { commit: false, board: true };
+  it("does not remember an event superseded during its log read", async () => {
+    const memory = new SeatMemory(true);
+    let active = true;
+    const late = memory.view(bridgeWith(), game(), { ...event, current: () => active });
+    active = false;
+    await late;
+    memory.saw(7);
+    const next = await memory.view(bridgeWith(), game({ promptCount: 8 }), event);
+    expect(next.board).toBeDefined();
+    expect(next.cardText).toBeDefined();
+  });
+
   it("keeps the wake for an exact tool result and only drops an acknowledged board", async () => {
     const memory = new SeatMemory(true);
     const bridge = bridgeWith();
