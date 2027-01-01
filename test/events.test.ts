@@ -20,6 +20,22 @@ const game = (promptCount: number, more = {}) => ({
 const priority = (promptCount: number, more = {}) => ({ revision: promptCount, game: game(promptCount, more) });
 
 describe("pending event replay", () => {
+  it("reports a game result once if idle interrupted the first read", async () => {
+    const moves = new MoveTracker(new EventLog());
+    const over = { revision: 9, game: { inGame: false, finished: true, gameOver: true, winner: "Agent", turn: 14 } };
+    let valid!: () => boolean;
+    const late = moves.observeWith(over, async (_, current) => {
+      valid = current;
+      return {};
+    });
+    expect(valid()).toBe(true);
+    moves.observe({ revision: 10 });
+    expect(moves.observe({ ...over, revision: 11 })?.data.kind).toBe("game_over");
+    expect(valid()).toBe(false);
+    expect(await late).toBeUndefined();
+    expect(moves.observe(over)).toBeUndefined();
+  });
+
   it("never revives a superseded view when the old read finishes last", async () => {
     for (const end of ["idle", "new", "same key again"] as const) {
       const log = new EventLog();

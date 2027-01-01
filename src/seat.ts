@@ -13,27 +13,30 @@ import { StatusWatcher } from "./watcher.js";
  * move at a draft table, what forge_draft_table returns. For a pool, what forge_draft_pool returns. For an ask in a game, what forge_game_act would return for it, with the
  * board once the game has begun. For the end of a game with sideboarding open, the sideboard.
  */
-export async function eventView(bridge: Bridge, memory: SeatMemory, status: SeatStatus, data: MoveData): Promise<Record<string, unknown> | undefined> {
+export async function eventView(bridge: Bridge, memory: SeatMemory, status: SeatStatus, data: MoveData, current = () => true): Promise<Record<string, unknown> | undefined> {
   const drafts = draftFor(bridge);
   if (data.kind === "draft_pick") {
     const draft = await bridge.get<Record<string, unknown>>("/draft/pack");
     // The seat has picked since this status, or the next pack has come. The next status reports it.
-    if (draft.pickPending !== true || draft.packNumber !== status.draft?.packNumber || draft.pickNumber !== status.draft?.pickNumber) return undefined;
+    if (!current() || draft.pickPending !== true || draft.packNumber !== status.draft?.packNumber || draft.pickNumber !== status.draft?.pickNumber) return undefined;
     drafts.lobby(status.lobby);
     return drafts.pack(draft, { commit: false });
   }
   if (data.kind === "draft_move") {
     const state = await bridge.get<Record<string, unknown>>("/table");
     // The seat has moved since this status.
-    if (state.at !== status.table?.at) return undefined;
+    if (!current() || state.at !== status.table?.at) return undefined;
     drafts.lobby(status.lobby);
     const { prompt: _same, ...view } = drafts.table(state, { commit: false });
     return view;
   }
-  if (data.kind === "deck") return { pool: drafts.pool(await bridge.get<Record<string, unknown>>("/draft/pool"), { commit: false }) };
+  if (data.kind === "deck") {
+    const pool = await bridge.get<Record<string, unknown>>("/draft/pool");
+    return current() ? { pool: drafts.pool(pool, { commit: false }) } : undefined;
+  }
   if (data.kind === "game_over") {
     if (data.sideboarding !== true) return undefined;
-    const { sideboard, cardText } = await memory.view(bridge, await bridge.get<Record<string, unknown>>("/game"), { commit: false });
+    const { sideboard, cardText } = await memory.view(bridge, await bridge.get<Record<string, unknown>>("/game"), { commit: false, current });
     // Without it the next game has begun since this status.
     return sideboard === undefined ? undefined : { sideboard, ...(cardText !== undefined && { cardText }) };
   }
@@ -42,7 +45,7 @@ export async function eventView(bridge: Bridge, memory: SeatMemory, status: Seat
   // The prompt has changed since this status. The next status reports the new one.
   if (game.promptCount !== status.game?.promptCount ||
       (game.pendingDecision as { id?: number } | null)?.id !== status.game?.pendingDecision?.id) return undefined;
-  return memory.view(bridge, game, { commit: false, board: Number(game.turn ?? 0) > 0 });
+  return memory.view(bridge, game, { commit: false, current, board: Number(game.turn ?? 0) > 0 });
 }
 
 const ASK_AGAIN_MS = 1000;
@@ -67,7 +70,7 @@ export function createSeat(log?: ActivityLog, bridge = new Bridge()) {
     if (sits && !seated && process.env.FORGE_AUTO_JOIN) void avatarOnJoin(bridge).catch(() => undefined);
     seated = sits;
     // A burn named with the pick before it is made by that call, and the call's answer has what comes next.
-    if (status.game?.inGame || !draftFor(bridge).isAnswered(status)) await moves.observeWith(status, (data) => eventView(bridge, memory, status, data));
+    if (status.game?.inGame || !draftFor(bridge).isAnswered(status)) await moves.observeWith(status, (data, current) => eventView(bridge, memory, status, data, current));
     chat.observe(status);
   };
   // The watcher has seen that status and reports it once, so this asks until the bridge answers.

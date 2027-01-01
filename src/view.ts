@@ -205,7 +205,9 @@ export class SeatMemory {
    * A tool result adds it by itself the first time it returns the seat's main phase in a turn. `stale` and
    * `unchanged` are what the bridge said of the action, which the game read after it does not hold.
    */
-  async view(bridge: Bridge, game: Json, opts: { commit: boolean; board?: boolean; stale?: boolean; unchanged?: boolean }): Promise<Json> {
+  async view(bridge: Bridge, game: Json, opts: { commit: boolean; board?: boolean; stale?: boolean; unchanged?: boolean; current?: () => boolean }): Promise<Json> {
+    // A superseded read can have the same prompt count as a later event.
+    if (opts.current && !opts.current()) return {};
     const told = this.start(game);
     if (opts.commit) this.observeStatus({ game } as SeatStatus);
     const baseline = this.told;
@@ -303,6 +305,7 @@ export class SeatMemory {
     if (Object.keys(text).length) view.cardText = text;
 
     const since = await this.since(bridge, game, me, told);
+    if (opts.current && !opts.current()) return {};
     if (since) view.since = since;
 
     if (this.compactEvents) {

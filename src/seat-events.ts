@@ -141,7 +141,6 @@ export class MoveTracker {
     const move = pending?.data.kind === "game_over" && pending.key === this.reported ? undefined : pending;
     const changed = move !== undefined && move.key !== this.last;
     this.last = move?.key;
-    if (changed && move.data.kind === "game_over") this.reported = move.key;
     if (!changed) {
       if (!move) {
         this.lastEvent = undefined;
@@ -158,6 +157,7 @@ export class MoveTracker {
   private publish(move: Move, extra?: Record<string, unknown>): EventOccurrence | undefined {
     // A second status can arrive while a view is being read, or from an emit listener.
     if (this.preparing !== move) return undefined;
+    if (move.data.kind === "game_over") this.reported = move.key;
     const event = this.log.emit(YOUR_MOVE, present({ ...move.data, ...extra }));
     if (this.preparing === move) {
       this.preparing = undefined;
@@ -172,10 +172,10 @@ export class MoveTracker {
   }
 
   /** Like `observe`, and the event also carries what `more` returns for it. An ask is reported with or without it. */
-  async observeWith(status: SeatStatus, more: (data: MoveData) => Promise<Record<string, unknown> | undefined>): Promise<EventOccurrence | undefined> {
+  async observeWith(status: SeatStatus, more: (data: MoveData, current: () => boolean) => Promise<Record<string, unknown> | undefined>): Promise<EventOccurrence | undefined> {
     const move = this.take(status);
     if (!move) return undefined;
-    const extra = await more(move.data).catch(() => undefined);
+    const extra = await more(move.data, () => this.preparing === move).catch(() => undefined);
     return this.publish(move, extra);
   }
 
