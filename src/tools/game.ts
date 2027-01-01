@@ -1,8 +1,30 @@
 import { z } from "zod";
 import type { Bridge } from "../bridge.js";
 import * as out from "../schemas.js";
-import { memoryFor } from "../view.js";
+import { memoryFor, plainText } from "../view.js";
 import { acting, readOnly, run, type RegisterTool, type ToolConfig } from "./common.js";
+
+type Game = Record<string, unknown>;
+const ignoredBlocks = new WeakMap<Bridge, { id: number; at: number; snapshot: string }>();
+
+/** A click can leave no trace in Forge. Show the actual attacker's visible text again,
+ * even if the seat got it many turns ago. Do not infer legality from English text. */
+function blockAttempt(game: Game, id: number, sent: boolean): Game | undefined {
+  if (game.phase !== "COMBAT_DECLARE_BLOCKERS" || game.priorityPrompt !== false || game.waiting !== false ||
+      game.inGame !== true || game.finished || game.gameOver || game.pendingDecision || !Array.isArray(game.combat)) return;
+  const chosen = (game.selection as { chosen?: Game[] } | undefined)?.chosen?.find((c) => c.type === "card");
+  const attack = (game.combat as Game[]).find((a) => a.blocksFinal === false &&
+    typeof a.attackerId === "number" && (chosen ? chosen.id === a.attackerId : String(game.prompt).includes(`(${a.attackerId})`)));
+  if (!attack) return;
+  const attacker = (Array.isArray(game.players) ? game.players as Game[] : [])
+    .flatMap((p) => Array.isArray(p.battlefield) ? p.battlefield as Game[] : [])
+    .find((c) => c.id === attack.attackerId && c.faceDown === false && c.name === attack.attacker);
+  return {
+    cardId: id, sent, attackerId: attack.attackerId,
+    ...(attacker?.text && typeof attacker.text === "string" ? { attackerText: plainText(attacker.text) } : {}),
+    next: "No visible change. Check the chosen attacker and current blockers. Choose a different card or press ok when finished.",
+  };
+}
 
 /** Built once for the process. Over HTTP a server is made for each request, and each one registers every tool. */
 const configs = {
@@ -53,7 +75,7 @@ const configs = {
       "With `sideboarding: true` you may change your deck for the next game as you continue: `in` names cards from `sideboard` to bring into your main deck and `out` names main deck cards to take out, one entry per copy. " +
       "A change that names a card you do not have, or leaves the deck outside its size limits, is an error and nothing is sent. `continue` without them keeps the deck. " +
       "`at` is the `promptCount` you are answering: if the prompt has changed, nothing is sent and the answer has `stale: true`. Pass it when you act on an event. " +
-      "`unchanged: true` after `selectCard`, `selectPlayer` or `selectStack` means the click changed nothing in the game: Forge ignores a click it cannot use and does not say so. Do not send the same click again. " +
+      "`unchanged: true` after `selectCard`, `selectPlayer` or `selectStack` means the click changed nothing in the game: Forge ignores a click it cannot use and does not say so. Do not send the same click again. During blocking, blockAttempt gives the current attacker and sent: false for an identical repeat skipped with at. " +
       "Returns what you are asked next, after the host has reacted: `prompt`, the enabled `buttons`, `life`, your `hand` when you have priority, the `stack` from the top down, floating `mana`, `selection` and `actionable` when the prompt offers cards, players or stack entries, " +
       "`board` the first time it returns your main phase in a turn, `cardText` for card names not sent before, and `since` with what happened since your last result. `waiting: true` means nothing is asked of you: send no action until you are asked. An `ok`, `endTurn`, `alphaStrike`, `useMana` or select sent then is refused with an error and not sent. So is `cancel`, unless the prompt says you are yielding, where it ends the yield. Send one action at a time.",
     inputSchema: z.object({
@@ -155,6 +177,17 @@ export function registerGameTools(tool: RegisterTool, bridge: Bridge): void {
           const { match } = await bridge.get<{ match?: { sideboarding?: boolean } | null }>("/game");
           if (match?.sideboarding === undefined) throw new Error("in and out need forge-agent-bridge 0.1.11 or later. Nothing was sent.");
         }
+        const previous = ignoredBlocks.get(bridge);
+        const plainClick = action === "selectCard" && id !== undefined && at !== undefined && Object.keys(extras).length === 1;
+        if (plainClick && previous?.id === id && previous.at === at) {
+          // Reading a new prompt or even a single changed field permits the click again.
+          const now = await bridge.get<Game>("/game");
+          if (JSON.stringify(now) === previous.snapshot) {
+            const view = await memory.view(bridge, now, { commit: true, unchanged: true });
+            return { ...view, blockAttempt: blockAttempt(now, id, false) };
+          }
+        }
+        ignoredBlocks.delete(bridge);
         let answer: Record<string, unknown>;
         try {
           answer = await bridge.post<Record<string, unknown>>("/game/act", { action, id, color, ...extras, ...swap });
@@ -173,7 +206,17 @@ export function registerGameTools(tool: RegisterTool, bridge: Bridge): void {
           const status = await bridge.get<{ lobby?: unknown; game?: { inGame?: boolean } }>("/status");
           if (!status.game?.inGame) return { left: true, lobby: status.lobby };
         }
-        return memory.view(bridge, await bridge.get<Record<string, unknown>>("/game"), { commit: true, stale: answer.stale === true, unchanged: answer.unchanged === true });
+        const game = await bridge.get<Game>("/game");
+        const view = await memory.view(bridge, game, { commit: true, stale: answer.stale === true, unchanged: answer.unchanged === true });
+        if (action === "selectCard" && id !== undefined && answer.unchanged === true && !answer.stale &&
+            answer.promptCount === game.promptCount) {
+          const detail = blockAttempt(game, id, true);
+          if (detail) {
+            view.blockAttempt = detail;
+            if (plainClick && game.promptCount === at && typeof game.gamesOpened === "number") ignoredBlocks.set(bridge, { id, at, snapshot: JSON.stringify(game) });
+          }
+        }
+        return view;
       }),
   );
 

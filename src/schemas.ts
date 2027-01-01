@@ -294,7 +294,10 @@ export const View = z.looseObject({
   /** The host flagged the action as incorrect. Forge 2.0.16 does not do this for a card click it ignores. */
   refused: bool,
   stale: bool,
-  /** The click was sent and changed nothing in the game. */
+  blockAttempt: z.object({
+    cardId: z.number(), sent: z.boolean(), attackerId: z.number(), attackerText: z.string().optional(), next: z.string(),
+  }).optional(),
+  /** The click changed nothing or was an identical repeat with blockAttempt.sent false. */
   unchanged: bool,
   inGame: bool,
   gameOver: bool,

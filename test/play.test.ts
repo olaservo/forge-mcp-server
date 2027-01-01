@@ -124,6 +124,70 @@ describe("forge_game_act", () => {
     await client.close();
   });
 
+  it("returns the attacker's visible rules on an ignored block and only skips identical replays", async () => {
+    const game = fixture("combatSignals-GET_game_plannedBlock.json");
+    const battlefield = (game.players as { battlefield: { id: number; text: string; faceDown: boolean }[] }[])
+      .flatMap((p) => p.battlefield);
+    const attacker = battlefield.find((card) => card.id === 67)!;
+    attacker.text = "This creature can't be blocked.";
+    const { bridge, calls } = fakeBridge({
+      "POST /game/act": { ...summary, promptCount: 41, unchanged: true }, "GET /game": game, "GET /game/log": { log: [] },
+    });
+    const client = await connect(bridge);
+    const select = async (id: number, at?: number) =>
+      (await client.callTool({ name: "forge_game_act", arguments: { action: "selectCard", id, at } })).structuredContent;
+    const posts = () => calls.filter((c) => c.method === "POST").length;
+    expect(await select(4, 41)).toMatchObject({
+      unchanged: true, blockAttempt: { cardId: 4, sent: true, attackerId: 67, attackerText: attacker.text },
+    });
+    expect(await select(4, 41)).toMatchObject({ unchanged: true, blockAttempt: { sent: false } });
+    expect(posts()).toBe(1);
+    attacker.faceDown = true;
+    game.prompt = "Select creatures to block Morph.";
+    const changed = await select(4, 41);
+    expect(changed).toMatchObject({ blockAttempt: { sent: true } });
+    expect(changed).not.toHaveProperty("blockAttempt.attackerText");
+    expect(posts()).toBe(2);
+    await select(6, 41);
+    expect(await select(6)).toMatchObject({ blockAttempt: { sent: true, attackerId: 67 } });
+    expect(posts()).toBe(4);
+    game.gamesOpened = 2;
+    await select(6, 41);
+    game.gamesOpened = 3;
+    await select(6, 41);
+    expect(posts()).toBe(6);
+    await client.close();
+  });
+
+  it("reports a no-op that advanced the prompt without caching the old click", async () => {
+    const game = { ...fixture("combatSignals-GET_game_plannedBlock.json"), promptCount: 42 };
+    const { bridge, calls } = fakeBridge({
+      "POST /game/act": { ...summary, promptCount: 42, unchanged: true }, "GET /game": game, "GET /game/log": { log: [] },
+    });
+    const client = await connect(bridge);
+    for (const at of [41, 42]) {
+      const result = await client.callTool({ name: "forge_game_act", arguments: { action: "selectCard", id: 4, at } });
+      expect(result.structuredContent).toMatchObject({ blockAttempt: { sent: true, attackerId: 67 } });
+    }
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(2);
+    await client.close();
+  });
+
+  it("does not suppress clicks after blockers are final or during a priority prompt", async () => {
+    const game = fixture("combatSignals-GET_game_blocked.json");
+    const { bridge, calls } = fakeBridge({
+      "POST /game/act": { ...summary, promptCount: 42, unchanged: true }, "GET /game": game, "GET /game/log": { log: [] },
+    });
+    const client = await connect(bridge);
+    for (let i = 0; i < 2; i++) {
+      const result = await client.callTool({ name: "forge_game_act", arguments: { action: "selectCard", id: 4, at: 42 } });
+      expect(result.structuredContent).toMatchObject({ unchanged: true });
+      expect(result.structuredContent).not.toHaveProperty("blockAttempt");
+    }
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(2);
+    await client.close();
+  });
+
   it("marks a click that changed nothing, from a recorded answer", async () => {
     const answer = fixture("combatSignals-POST_game_act_unchanged.json");
     expect(answer.unchanged).toBe(true);
