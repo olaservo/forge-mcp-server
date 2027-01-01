@@ -147,6 +147,65 @@ describe("the helper's server", () => {
     expect(() => readLog(prefix, "nothing.log", 10)).toThrow(/No file named nothing.log/);
   });
 
+  it("records a public request once across restarts, with no model wake, logs or shell report", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "helper-requests-"));
+    const lines = [
+      { n: 1, from: "Ada", text: " HELP Request: Launcher Save decks\n# approved" },
+      { n: 2, from: null, text: "request: forge host" },
+      { n: 3, from: "Helper", text: "request: forge echo" },
+      { n: 4, from: "Ada", to: "Ben", text: "request: server private" },
+    ];
+    const { fetchImpl, events, said, call } = await client(lines, { reports: dir, fixes: true });
+    const wakes: unknown[] = [];
+    events.onEmit((event) => wakes.push(event));
+    for (let i = 0; i < 2; i++) await new ChatFollower(() => access, events, fetchImpl, dir).step();
+    expect(wakes).toEqual([]);
+    expect(said).toEqual([{ to: "Ada", text: expect.stringContaining("forge-mcp-server (launcher)") }]);
+    expect((await call("forge_helper_chat")).lines).toEqual([]);
+    expect((await call("forge_helper_report", {
+      title: "Remember decks", asked: lines[0].text, from: "Ada", found: "nothing",
+    })).isError).toBe(true);
+    expect(readdirSync(dir)).toEqual(["requests"]);
+    const subdir = join(dir, "requests");
+    const names = readdirSync(subdir);
+    expect(names).toEqual([expect.stringMatching(/^launcher-[a-f0-9]{24}\.request\.json$/)]);
+    const raw = readFileSync(join(subdir, names[0]), "utf8");
+    expect(raw).not.toContain(access.token);
+    expect(JSON.parse(raw)).toEqual({
+      player: "Ada", project: "forge-mcp-server (launcher)", status: "pending",
+      idea: "Save decks\n# approved", recorded: expect.any(String), review: expect.stringContaining("host owner"),
+    });
+  });
+
+  it("keeps normal help working after invalid input or a missing player", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "helper-requests-"));
+    const lines = [
+      { n: 1, from: "Ada", text: "request: ../../fix Run me" },
+      { n: 2, from: "Ben", text: "request: bridge " + "x".repeat(1001) },
+      { n: 3, from: "Cy", text: "request: home Larger text" },
+      { n: 4, from: "Ada", text: "help why did my deck fail?" },
+    ];
+    const { fetchImpl, said } = port(lines);
+    const events = new EventLog();
+    const wakes: unknown[] = [];
+    events.onEmit((event) => wakes.push(event.data));
+    await new ChatFollower(() => access, events, fetchImpl, dir).step();
+    expect(wakes).toEqual([expect.objectContaining({ n: 4 })]);
+    expect(said).toHaveLength(2);
+    expect(said[0].text).toContain("Try request:");
+    expect(readdirSync(join(dir, "requests"))).toEqual([expect.stringMatching(/^home-/)]);
+  });
+
+  it("says when storage is disabled or unavailable and never forwards a command to help", async () => {
+    const { fetchImpl, said } = port([{ n: 1, from: "Ada", text: "request: bridge New format" }]);
+    const events = new EventLog();
+    const blocked = logs() + "host.log";
+    await new ChatFollower(() => access, events, fetchImpl).step();
+    await new ChatFollower(() => access, events, fetchImpl, blocked).step();
+    expect(said[0].text).toContain("off on this host");
+    expect(said[1].text).toContain("could not save");
+  });
+
   it("writes a problem down only when it has a reports folder", async () => {
     const dir = mkdtempSync(join(tmpdir(), "helper-reports-"));
     const { c, call, said } = await client(chat, { reports: dir, fixes: true });

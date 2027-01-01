@@ -542,7 +542,7 @@ $HELPER_PROMPT = 'A player asked for help in the Forge chat. Read the chat with 
     'Find the cause with forge_helper_logs: host.log.err has the host''s own lines, such as a deck it refused and why, and host.log has who joined and left. ' +
     'Answer that player with forge_helper_say and their name in `to`, in one or two short lines: what happened, and what to do next. ' +
     'If the logs do not show the cause, say so and say what you read. Never say what cards another player holds, drafted or plans. Then end your turn.'
-$REPORT_PROMPT = ' After you have answered: if the cause looks like a fault in the host, the server, the launcher or the draft''s web page, and not the player''s own mistake, a rule of the game or Forge''s own app, write it down with forge_helper_report. That tool tells the players what happens next.'
+$REPORT_PROMPT = ' For a feature idea, show the local syntax "request: launcher Remember my last decks" and never file it as a bug. After you have answered: if the cause looks like a fault in the host, the server, the launcher or the draft''s web page, and not the player''s own mistake, a rule of the game or Forge''s own app, write it down with forge_helper_report. That tool tells the players what happens next.'
 
 # The helper answers players who start a chat line with "help". It reads the host's chat and this game's logs through the server's helper mode, and has no seat.
 function Start-Helper([string]$logs, [string]$stamp, [string]$stopFile) {
@@ -925,6 +925,7 @@ try {
         $helperStop = Join-Path $logs "$stamp-helper.stop"
         $helper = Start-Helper $logs $stamp $helperStop
         Say "A helper reads the lobby chat, on $helperModel. A player who starts a chat line with `"help`" gets an answer from this game's logs."
+        Say 'For a suggestion, type "request: launcher Remember my last decks". A host owner reviews suggestions under reports\requests.'
     }
     if ($fixOn) {
         $fixKey = if (-not $fixKeyName) { '' } elseif ($fixKeyName -eq $helperKeyName) { $helperKey } else { Get-Key $settings $fixKeyName 'The fixing agent' }

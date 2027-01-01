@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -83,8 +84,45 @@ async function ask<T>(access: HelperAccess, path: string, fetchImpl: typeof fetc
   return body as T;
 }
 
+const REQUEST = /^\s*(?:help\s+)?request\s*:\s*/i;
+const PROJECTS = new Map([
+  ["launcher", "forge-mcp-server (launcher)"],
+  ["server", "forge-mcp-server"],
+  ["bridge", "forge-agent-bridge"],
+  ["home", "Forge Home"],
+  ["forge", "upstream Forge"],
+  ["other", "host review (project to be identified)"],
+]);
+const USAGE = "Try request: launcher Remember the last decks. Choose launcher, server, bridge, home, forge or other. Use 1 to 1000 characters for the idea.";
+
+/** An explicit chat command, handled locally before any model wake. No paths, shell or project names from chat. */
+function recordRequest(reports: string | undefined, access: HelperAccess, line: ChatLine): string | undefined {
+  if (!reports) return "Feature requests are off on this host.";
+  const match = /^(\w+)\s+(.+)$/s.exec(line.text.replace(REQUEST, "").trim());
+  const area = match?.[1]?.toLowerCase() ?? "";
+  const idea = match?.[2]?.trim();
+  const project = PROJECTS.get(area);
+  if (!project || !idea || idea.length > 1000) return USAGE;
+
+  // Chat can be replayed after a helper restart. A new host starts again at line one.
+  const id = createHmac("sha256", access.token).update(`request:${line.n}`).digest("hex").slice(0, 24);
+  const dir = join(reports, "requests");
+  const data = {
+    project, status: "pending", review: "A host owner must review this suggestion. Chat cannot approve changes.",
+    recorded: new Date().toISOString(), player: line.from, idea,
+  };
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${area}-${id}.request.json`), JSON.stringify(data, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return;
+    return "I could not save that request. Ask the host to check the reports folder.";
+  }
+  return `Saved a suggestion for ${project} on this PC. A host owner must review it. Nothing has been approved or changed.`;
+}
+
 /** A player's line that asks the helper: it begins with "help". The helper's own lines and the host's do not. */
-export const isHelpLine = (line: ChatLine): boolean => line.from != null && line.from !== HELPER_NAME && line.to == null && /^\s*help\b/i.test(line.text);
+export const isHelpLine = (line: ChatLine): boolean => line.from != null && line.from !== HELPER_NAME && line.to == null && !REQUEST.test(line.text) && /^\s*help\b/i.test(line.text);
 
 /** Follows one host's chat. `step` reads the lines after the last one seen, waiting for one, and emits an event for each that asks. */
 export class ChatFollower {
@@ -95,6 +133,7 @@ export class ChatFollower {
     private readonly session: () => HelperAccess,
     private readonly events: EventLog,
     private readonly fetchImpl: typeof fetch = fetch,
+    private readonly reports?: string,
   ) {}
 
   async step(): Promise<void> {
@@ -106,7 +145,13 @@ export class ChatFollower {
     }
     const { last, lines } = await ask<{ last: number; lines: ChatLine[] }>(access, `/chat?after=${this.after}`, this.fetchImpl);
     for (const line of lines) {
-      if (isHelpLine(line)) this.events.emit(HELP, { from: line.from, text: line.text, n: line.n, at: line.at });
+      if (line.from && line.from !== HELPER_NAME && line.to == null && REQUEST.test(line.text)) {
+        const text = recordRequest(this.reports, access, line);
+        // A disconnected player cannot receive the receipt. Keep the file and process later lines.
+        if (text) await ask(access, "/say", this.fetchImpl, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to: line.from, text }),
+        }).catch(() => undefined);
+      } else if (isHelpLine(line)) this.events.emit(HELP, { from: line.from, text: line.text, n: line.n, at: line.at });
     }
     this.after = last;
   }
@@ -231,20 +276,20 @@ export function createHelperServer(opts: HelperServerOptions = {}): McpServer {
     instructions: INSTRUCTIONS,
   });
   registerEvents(server, events, undefined, opts.log, HELPER_EVENT_TYPES);
-  if (opts.follow !== false) new ChatFollower(session, events, fetchImpl).start();
+  if (opts.follow !== false) new ChatFollower(session, events, fetchImpl, reports).start();
 
   server.registerTool(
     "forge_helper_chat",
     {
       title: "Read the chat",
-      description: "The newest lines of the lobby's chat that every player was sent, oldest first. `from` is a player's lobby name, Helper for your own lines, or null for a line of the host.",
+      description: "The newest lines of the public lobby chat, excluding local request commands, oldest first. `from` is a player's lobby name, Helper for your own lines, or null for a line of the host.",
       inputSchema: z.strictObject({ last: z.number().int().min(1).max(100).optional().describe("How many lines, 20 by default") }),
       annotations: readOnly,
     },
     ({ last }) =>
       run(async () => {
         const chat = await ask<{ last: number; lines: ChatLine[] }>(session(), "/chat", fetchImpl);
-        return { lines: chat.lines.slice(-(last ?? 20)) };
+        return { lines: chat.lines.filter((line) => !REQUEST.test(line.text)).slice(-(last ?? 20)) };
       }),
   );
   server.registerTool(
@@ -305,6 +350,7 @@ export function createHelperServer(opts: HelperServerOptions = {}): McpServer {
         description:
           "Writes down a problem that looks like a bug in the host, this server, the launcher or the draft's web page, after you have answered the player. " +
           "Not for a player's own mistake, a rule of the game, or a bug in Forge's own app, which nobody here can change. " +
+          "For a feature suggestion, explain the local command request: launcher Remember the last decks. Never file a suggestion as a bug. " +
           "Give what the player typed, word for word, and what you found: the log file, the lines and what they show. " +
           "The tool tells the players in chat that it is written down and what happens next, so do not say that yourself. " +
           next,
@@ -318,6 +364,7 @@ export function createHelperServer(opts: HelperServerOptions = {}): McpServer {
       },
       (report) =>
         run(async () => {
+          if (REQUEST.test(report.asked)) throw new Error("Feature requests are handled separately from bug reports.");
           const name = writeReport(reports, report, logs);
           const text = `Written down as a bug: ${report.title.replace(/\s+/g, " ")}. ${fixes ? "An agent on the host's PC will try to fix the code and say here what it did. A fix applies from the next game hosted." : "It is kept on the host's PC for the people who look after the code."}`;
           // The report is kept whether or not the host is still there to say so.
