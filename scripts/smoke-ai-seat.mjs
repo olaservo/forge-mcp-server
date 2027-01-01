@@ -58,12 +58,16 @@ const withHeaders = (target, init) => {
 let client;
 
 const counts = {};
+let lastView;
+let repeated = 0;
+let unchangedBoards = 0;
 /** Calls a tool. A tool error is thrown unless `allowError`, which returns its text. */
 async function call(tool, args = {}, allowError = false) {
   counts[tool] = (counts[tool] ?? 0) + 1;
   const res = await client.callTool({ name: tool, arguments: args }, { timeout: 240_000 });
   if (res.isError && allowError) return { error: JSON.stringify(res.content) };
   if (res.isError) throw new Error(`${tool} ${JSON.stringify(args)}: ${JSON.stringify(res.content)}`);
+  if (tool === "forge_game_act" || tool === "forge_game_decide") lastView = res.structuredContent;
   return res.structuredContent;
 }
 /** Without a cursor a poll answers the event for what the seat is asked now. With one, the events after it. */
@@ -71,7 +75,15 @@ async function poll(cursor = null) {
   const res = await client.request({ method: "events/poll", params: { name: "forge.your_move", arguments: {}, cursor } }, z.looseObject({}));
   return { events: (res.events ?? []).map((e) => e.data), cursor: res.cursor };
 }
-const events = async () => (await poll()).events;
+const events = async () => (await poll()).events.map((event) => {
+  if (event.boardUnchanged) unchangedBoards++;
+  if (!event.samePrompt) return event;
+  if (lastView?.promptCount !== event.promptCount || lastView?.pendingDecision) return event;
+  repeated++;
+  // The tool already reported the log, messages and flags for this prompt.
+  const { since, stale, refused, ...ask } = lastView;
+  return { ...ask, ...event };
+});
 
 let stale = 0;
 /** Prompts whose event had no buttons and no `selection`, where forge_game_state had one. */
@@ -122,7 +134,7 @@ async function act(s, given) {
     }
   }
   if (v.pendingDecision) {
-    const out = await call("forge_game_decide", { id: v.pendingDecision.id, choices: [0] });
+    const out = await call("forge_game_decide", { id: v.pendingDecision.id, choices: [0], at });
     show(`decide ${v.pendingDecision.kind} 0`, out);
     return out;
   }
@@ -359,6 +371,7 @@ try {
   console.log(`forge_host_stop -> ${JSON.stringify(await call("forge_host_stop"))}`);
   await call("forge_disconnect");
   console.log(`calls: ${JSON.stringify(counts)}`);
+  if (env.FORGE_COMPACT_EVENTS === "1") console.log(`compact events: ${unchangedBoards} unchanged boards, ${repeated} matching tool results`);
 } catch (e) {
   failures.push(String(e));
   console.log(`FAILED ${e.stack ?? e}`);

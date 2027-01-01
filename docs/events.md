@@ -6,6 +6,16 @@ An agent can wait for the seat's next ask in three ways: by calling `forge_wait`
 
 A watcher long-polls the bridge and pushes `notifications/resources/updated` for `forge://status` to `subscriptions/listen` subscribers (on stdio through the server, on HTTP through the handler's event bus), so a client that subscribes does not need `forge_wait`. The same watcher emits the events below.
 
+## Compact events for one playing seat
+
+Set `FORGE_COMPACT_EVENTS=1` on that seat's server to try shorter game events. Leave it unset for full events. Use it with one agent that keeps the conversation through a game. A second reader or a fresh context might lack the earlier view.
+
+- `boardUnchanged: true` means the board matches the last board this turn in a tool result or an event the seat acknowledged with `at`. The event omits the board. Hand, selection, stack, decisions and other prompt details still travel when the game has changed.
+- `samePrompt: true` means the game snapshot matches the latest committed game view exactly. The wake still carries its kind, prompt and prompt count. Act from the matching result once. If either earlier view is missing, call `forge_game_state`.
+- A changed battlefield, zone size, turn or game brings the board back. An unacknowledged event alone cannot shorten the next one. Drafts, chat and game-over events are unchanged.
+
+Pass the current `promptCount` as `at` when answering a decision or passing. Before posting a decision, the server checks both the prompt count and the pending decision ID. The bridge checks the ID when it receives the answer. With `at`, an OK or end-turn against a wait or expired ask returns the current view marked `stale`. Wait for the next event if nothing is asked.
+
 ## MCP Events
 
 `events/list`, `events/poll` and `events/stream` from [SEP-3415](https://modelcontextprotocol.io/seps/3415-events-extension) (Final, merged 2026-11-19), declared as `capabilities.extensions["io.modelcontextprotocol/events"]` and registered as custom methods in `src/events.ts`. They were written on SDK 2.4.0, which had no events support. SDK 2.6.0, which `package.json` asks for, has an experimental `EventsExtension` in `@modelcontextprotocol/server/ext/events`. The server does not use it.

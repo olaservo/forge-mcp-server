@@ -71,6 +71,57 @@ function game(more: Record<string, unknown> = {}): Record<string, unknown> {
 const LOG = ["Turn: Turn 3 (Me)", "Phase: Me's Upkeep step", "Mana: Mountain (5) - {T}: Add {R}.", "Land: Me played Mountain (5)"];
 const bridgeWith = (log = LOG) => fakeBridge({ "GET /game/log": { log } }).bridge;
 
+describe("compact game events", () => {
+  const event = { commit: false, board: true };
+  it("keeps the wake for an exact tool result and only drops an acknowledged board", async () => {
+    const memory = new SeatMemory(true);
+    const bridge = bridgeWith();
+    const first = await memory.view(bridge, game(), event);
+    expect(first.board).toBeDefined();
+    expect((await memory.view(bridge, game(), event)).board).toBeDefined();
+    memory.saw(7);
+    const next = await memory.view(bridge, game({ promptCount: 8 }), event);
+    expect(next).toMatchObject({ boardUnchanged: true, promptCount: 8, life: { Me: 18 } });
+    expect(next.board).toBeUndefined();
+    expect(next.hand).toBeDefined();
+    expect(next.samePrompt).toBeUndefined();
+    await memory.view(bridge, game({ promptCount: 8 }), { commit: true });
+    const repeat = await memory.view(bridge, game({ promptCount: 8 }), event);
+    expect(repeat).toEqual({ promptCount: 8, samePrompt: true, boardUnchanged: true });
+    expect(JSON.stringify(repeat).length).toBeLessThan(JSON.stringify(first).length / 2);
+    const different = await memory.view(bridge, game({ promptCount: 8, actionable: [20] }), event);
+    expect(different).toMatchObject({ boardUnchanged: true, actionable: [20] });
+    expect(different.samePrompt).toBeUndefined();
+  });
+
+  it("sends a fresh board after a state read and keeps decision identity", async () => {
+    const memory = new SeatMemory(true);
+    const bridge = bridgeWith();
+    await memory.view(bridge, game(), { commit: true, board: true });
+    const decision = game({ pendingDecision: { id: 9, kind: "choices", prompt: "Choose" } });
+    const ask = await memory.view(bridge, decision, event);
+    expect(ask.samePrompt).toBeUndefined();
+    expect(ask.pendingDecision).toMatchObject({ id: 9 });
+    await memory.state(bridge, game(), false);
+    expect((await memory.view(bridge, game(), event)).board).toBeDefined();
+  });
+
+  it("restores a changed board and resets for turns and games, even with a reused prompt count", async () => {
+    const memory = new SeatMemory(true);
+    const bridge = bridgeWith();
+    await memory.view(bridge, game({ gamesOpened: 1 }), { commit: true });
+    const changed = game({ gamesOpened: 1 });
+    const players = changed.players as { battlefield: { tapped: boolean }[] }[];
+    players[1].battlefield[0].tapped = false;
+    expect((await memory.view(bridge, changed, event)).board).toBeDefined();
+    expect((await memory.view(bridge, game({ gamesOpened: 1, turn: 4 }), event)).board).toBeDefined();
+    expect((await memory.view(bridge, game({ gamesOpened: 2 }), event)).board).toBeDefined();
+    const full = new SeatMemory(false);
+    await full.view(bridge, game(), { commit: true });
+    expect((await full.view(bridge, game(), event)).board).toBeDefined();
+  });
+});
+
 describe("plainText", () => {
   it("joins Forge's blank Windows lines and marks text that does not apply", () => {
     expect(plainText('Double strike\r\n\r\n<span style="color:gray;">Haste</span>\r\n\r\nWhen it dies, draw a card.')).toBe("Double strike\n[inactive] Haste\nWhen it dies, draw a card.");

@@ -146,6 +146,22 @@ function Read-PageChoice([string]$json, $game, [string[]]$formats, [string]$forg
     $game.mode = [string]$c.mode
     if ($c.mode -in 'move', 'quit') { return $game }
     $names = @($roster | ForEach-Object { $_.name })
+    $game.clock = 0
+    $game.strategy = 'Default'
+    if ($c.mode -eq 'join' -or $c.agentPlays -or $c.format -eq 'pod') {
+        $styles = @('Default','Aggressive','Patient','Synergy')
+        if ($c.mode -eq 'host' -and $c.format -eq 'pod') { $styles += 'Varied' }
+        if ($null -ne $c.strategy) {
+            if ($styles -cnotcontains [string]$c.strategy) { return 'Choose an available agent strategy.' }
+            $game.strategy = [string]$c.strategy
+        }
+    }
+    if ($null -ne $c.clock -and [string]$c.clock -ne '0') {
+        if ($c.mode -ne 'host' -or $c.format -notin 'booster','pod' -or [string]$c.clock -notin '30','60','120') {
+            return 'Choose an available pick clock for a booster draft.'
+        }
+        $game.clock = [int]$c.clock
+    }
     $constructed = $c.format -eq 'constructed'
     if ($constructed -and ($c.mode -eq 'join' -or $c.agentPlays)) {
         $id = [string]$c.agentDeck
@@ -194,7 +210,9 @@ function Ask-GamePage($last, [string]$forge) {
     if ($game.cube -and $cubes -notcontains $game.cube) { $cubes += $game.cube }
     # Each agent with where its key comes from, and what to give an agent on this PC to change them.
     $offered = @($roster | ForEach-Object { @{ name = $_.name; model = $_.model; note = $_.note; key = (Get-KeyName $_.model); keySet = (Test-Key $settings (Get-KeyName $_.model)) } })
+    $personal = Read-PersonalSkills
     $info = @{
+        personalSkills = @($personal.names); skillsProblem = [bool]($personal.problem -or $personal.notes.Count)
         forge = $pin.forge; server = $package.version; daily = $daily; canMove = [bool]$canMove; formats = $list; cubes = $cubes; deckIds = @($deckIds); game = $game
         agents = $offered; fastAgent = $pin.fastAgent.version; copilotModel = $copilotModel; copilotKeySet = (Test-Key $settings 'ANTHROPIC_API_KEY')
         helperModel = $helperModel; helperKey = (Get-KeyName $helperModel); helperKeySet = (Test-Key $settings (Get-KeyName $helperModel))

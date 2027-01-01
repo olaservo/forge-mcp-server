@@ -29,6 +29,58 @@ const summary = {
 };
 const game = { ...summary, players: [{ id: 0, name: "Me", life: 20, isMe: true, mana: {}, battlefield: [], graveyard: [], hand: [] }], stack: [] };
 
+describe("prompt guards", () => {
+  it("distinguishes a real Waiting prompt from the gap after a wait", async () => {
+    const current = { ...game, priorityPrompt: false, prompt: "Waiting for the stack", waiting: false };
+    const { bridge, calls } = fakeBridge({ "GET /game": current, "POST /game/act": summary });
+    const client = await connect(bridge);
+    const ok = async () => client.callTool({ name: "forge_game_act", arguments: { action: "ok", at: 12 } });
+    expect((await ok()).isError).toBeFalsy();
+    current.prompt = " ";
+    expect((await ok()).structuredContent).toMatchObject({ stale: true });
+    current.waiting = true;
+    current.prompt = "Opponent acting";
+    await ok();
+    current.waiting = false;
+    expect((await ok()).structuredContent).toMatchObject({ stale: true });
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+    await client.close();
+  });
+
+  it.each(["ok", "endTurn"])("skips %s while waiting, even with the old prompt count", async (action) => {
+    const { bridge, calls } = fakeBridge({ "GET /game": { ...game, waiting: true } });
+    const client = await connect(bridge);
+    const res = await client.callTool({ name: "forge_game_act", arguments: { at: 12, action } });
+    expect(res.structuredContent).toMatchObject({ stale: true, waiting: true });
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    await client.close();
+  });
+
+  it("passes a live ask with the bridge's prompt guard intact", async () => {
+    const { bridge, calls } = fakeBridge({ "GET /game": game, "POST /game/act": { ...summary, stale: true } });
+    const client = await connect(bridge);
+    const res = await client.callTool({ name: "forge_game_act", arguments: { at: 12, action: "ok" } });
+    expect(calls.find((c) => c.path === "/game/act")?.body).toEqual({ action: "ok", at: 12 });
+    expect(res.structuredContent).toMatchObject({ stale: true });
+    await client.close();
+  });
+
+  it("checks the decision id as well as the prompt before posting", async () => {
+    const pendingDecision = { id: 4, prompt: "Choose", kind: "choices", min: 1, max: 1, options: ["A", "B"] };
+    const { bridge, calls } = fakeBridge({ "GET /game": { ...game, pendingDecision }, "POST /game/decide": summary });
+    const client = await connect(bridge);
+    for (const [at, id] of [[12, 3], [11, 4]]) {
+      const res = await client.callTool({ name: "forge_game_decide", arguments: { id, choices: [0], at } });
+      expect(res.structuredContent, JSON.stringify(res.content)).toMatchObject({ stale: true, pendingDecision });
+    }
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    const answer = await client.callTool({ name: "forge_game_decide", arguments: { id: 4, choices: [1], at: 12 } });
+    expect(answer.isError).toBeFalsy();
+    expect(calls.find((c) => c.path === "/game/decide")?.body).toEqual({ id: 4, choices: [1] });
+    await client.close();
+  });
+});
+
 describe("forge_game_act", () => {
   it("sends its arguments to the bridge and returns the view of the game after it", async () => {
     const { bridge, calls } = fakeBridge({ "POST /game/act": summary, "GET /game": game });
@@ -69,6 +121,70 @@ describe("forge_game_act", () => {
     const client = await connect(fakeBridge({ "POST /game/act": { ...summary, stale: true }, "GET /game": game }).bridge);
     const res = await client.callTool({ name: "forge_game_act", arguments: { action: "ok", at: 3 } });
     expect(res.structuredContent).toMatchObject({ stale: true, promptCount: 12 });
+    await client.close();
+  });
+
+  it("returns the attacker's visible rules on an ignored block and only skips identical replays", async () => {
+    const game = fixture("combatSignals-GET_game_plannedBlock.json");
+    const battlefield = (game.players as { battlefield: { id: number; text: string; faceDown: boolean }[] }[])
+      .flatMap((p) => p.battlefield);
+    const attacker = battlefield.find((card) => card.id === 67)!;
+    attacker.text = "This creature can't be blocked.";
+    const { bridge, calls } = fakeBridge({
+      "POST /game/act": { ...summary, promptCount: 41, unchanged: true }, "GET /game": game, "GET /game/log": { log: [] },
+    });
+    const client = await connect(bridge);
+    const select = async (id: number, at?: number) =>
+      (await client.callTool({ name: "forge_game_act", arguments: { action: "selectCard", id, at } })).structuredContent;
+    const posts = () => calls.filter((c) => c.method === "POST").length;
+    expect(await select(4, 41)).toMatchObject({
+      unchanged: true, blockAttempt: { cardId: 4, sent: true, attackerId: 67, attackerText: attacker.text },
+    });
+    expect(await select(4, 41)).toMatchObject({ unchanged: true, blockAttempt: { sent: false } });
+    expect(posts()).toBe(1);
+    attacker.faceDown = true;
+    game.prompt = "Select creatures to block Morph.";
+    const changed = await select(4, 41);
+    expect(changed).toMatchObject({ blockAttempt: { sent: true } });
+    expect(changed).not.toHaveProperty("blockAttempt.attackerText");
+    expect(posts()).toBe(2);
+    await select(6, 41);
+    expect(await select(6)).toMatchObject({ blockAttempt: { sent: true, attackerId: 67 } });
+    expect(posts()).toBe(4);
+    game.gamesOpened = 2;
+    await select(6, 41);
+    game.gamesOpened = 3;
+    await select(6, 41);
+    expect(posts()).toBe(6);
+    await client.close();
+  });
+
+  it("reports a no-op that advanced the prompt without caching the old click", async () => {
+    const game = { ...fixture("combatSignals-GET_game_plannedBlock.json"), promptCount: 42 };
+    const { bridge, calls } = fakeBridge({
+      "POST /game/act": { ...summary, promptCount: 42, unchanged: true }, "GET /game": game, "GET /game/log": { log: [] },
+    });
+    const client = await connect(bridge);
+    for (const at of [41, 42]) {
+      const result = await client.callTool({ name: "forge_game_act", arguments: { action: "selectCard", id: 4, at } });
+      expect(result.structuredContent).toMatchObject({ blockAttempt: { sent: true, attackerId: 67 } });
+    }
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(2);
+    await client.close();
+  });
+
+  it("does not suppress clicks after blockers are final or during a priority prompt", async () => {
+    const game = fixture("combatSignals-GET_game_blocked.json");
+    const { bridge, calls } = fakeBridge({
+      "POST /game/act": { ...summary, promptCount: 42, unchanged: true }, "GET /game": game, "GET /game/log": { log: [] },
+    });
+    const client = await connect(bridge);
+    for (let i = 0; i < 2; i++) {
+      const result = await client.callTool({ name: "forge_game_act", arguments: { action: "selectCard", id: 4, at: 42 } });
+      expect(result.structuredContent).toMatchObject({ unchanged: true });
+      expect(result.structuredContent).not.toHaveProperty("blockAttempt");
+    }
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(2);
     await client.close();
   });
 

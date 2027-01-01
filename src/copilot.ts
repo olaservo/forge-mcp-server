@@ -69,13 +69,17 @@ function logOf(body: Json): Bridge {
 }
 
 /** What the agent has been told of the watched seat's game, kept while the same host runs. */
-const memories = new WeakMap<LobbyHost, { token: string; memory: SeatMemory }>();
+const memories = new WeakMap<LobbyHost, { access: CopilotAccess; memory: SeatMemory }>();
+
+export function sameAccess(a: CopilotAccess, b: CopilotAccess | undefined): boolean {
+  return b !== undefined && a.token === b.token && a.url === b.url && a.seat === b.seat;
+}
 
 function memoryFor(host: LobbyHost, access: CopilotAccess): SeatMemory {
   const kept = memories.get(host);
-  if (kept?.token === access.token) return kept.memory;
+  if (kept && sameAccess(kept.access, access)) return kept.memory;
   const memory = new SeatMemory();
-  memories.set(host, { token: access.token, memory });
+  memories.set(host, { access, memory });
   return memory;
 }
 
@@ -109,7 +113,9 @@ async function read(access: CopilotAccess, fetchImpl: typeof fetch): Promise<Jso
     throw new Error("The host's copilot port did not answer. The host may have stopped.");
   }
   if (!res.ok) throw new Error(`The host's copilot port answered ${res.status}.`);
-  return (await res.json()) as Json;
+  const body = await res.json() as Json | null;
+  if (!body || body.seat !== access.seat) throw new Error("The host did not confirm the watched seat. No view was returned.");
+  return body;
 }
 
 export interface CopilotViewOptions {
@@ -126,28 +132,37 @@ export interface CopilotViewOptions {
  * copilot port has no route that acts, and nothing here reaches the seat's controls.
  */
 export async function copilotView(host: LobbyHost, bridge: Bridge, opts: CopilotViewOptions = {}): Promise<Json> {
-  const access = host.copilot();
-  if (!access) {
+  const current = host.copilot();
+  if (!current) {
     return { watching: false, message: "This server's host has no copilot. Start one with forge_host and `copilot` set to the lobby name of the seat to watch." };
   }
+  const access = { ...current };
   await refuseSeated(host, bridge);
-  return watchSeat(access, memoryFor(host, access), { ...opts, check: () => refuseSeated(host, bridge) });
+  return watchSeat(access, memoryFor(host, access), { ...opts, session: () => host.copilot(), check: () => refuseSeated(host, bridge) });
 }
 
 /** A seat's view from a host's copilot port, with the memory that shortens what was already said. */
-export async function watchSeat(access: CopilotAccess, memory: SeatMemory, opts: CopilotViewOptions & { check?: () => Promise<void> } = {}): Promise<Json> {
+export async function watchSeat(access: CopilotAccess, memory: SeatMemory, opts: CopilotViewOptions & {
+  session?: () => CopilotAccess | undefined;
+  check?: () => Promise<void>;
+} = {}): Promise<Json> {
   const fetchImpl = opts.fetch ?? fetch;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const deadline = Date.now() + (opts.timeout ?? 0) * 1000;
+  const verify = () => {
+    if (opts.session && !sameAccess(access, opts.session())) throw new Error("The copilot session changed. Ask again for the current seat.");
+  };
   let body = await read(access, fetchImpl);
-  let waited = false;
+  verify();
   while (opts.since !== undefined && body.revision === opts.since && Date.now() < deadline) {
     await sleep(POLL_MS);
+    verify();
     body = await read(access, fetchImpl);
-    waited = true;
+    verify();
   }
-  // A seat taken during the wait gets no view either.
-  if (waited) await opts.check?.();
+  // A bridge can join during the first fetch as well as during a long poll.
+  await opts.check?.();
+  verify();
   if (body.watching !== true) {
     // Before the seat's game: its draft, its draft at a web page, or its pool and deck. A host before 0.1.12-rc.3 has no stage.
     if (typeof body.stage === "string") return { ...body, seat: access.seat, watching: false };
@@ -157,6 +172,12 @@ export async function watchSeat(access: CopilotAccess, memory: SeatMemory, opts:
   // The caller has read this revision, so the view is not built or sent again.
   if (opts.since !== undefined && body.revision === opts.since) return { seat: access.seat, stage: "match", revision: body.revision, unchanged: true };
   const view = await memory.view(logOf(body), asGame(body), { commit: true, board: true });
+  try {
+    verify();
+  } catch (error) {
+    memory.reset();
+    throw error;
+  }
   const out: Json = { seat: access.seat, watching: true, stage: "match", revision: body.revision, ...view };
   if (body.waiting === true) out.waiting = true;
   for (const key of ["dialog", "lastAnswer", "lastReveal"]) if (body[key] !== null && body[key] !== undefined) out[key] = body[key];
