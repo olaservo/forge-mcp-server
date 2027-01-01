@@ -17,3 +17,5 @@ What is particular to this plugin:
 4. To have Claude Code woken on the seat's turn, the user installs `mcp-events@forge-mcp-server`. This plugin already sets the `FORGE_MCP_PORT` the mod polls. Several sessions and the mailbox: https://github.com/olaservo/forge-mcp-server/blob/main/docs/claude-code.md
 
 If the README and what you see disagree, use the forge-feedback skill.
+
+For an OpenClaw push seat on Windows, use the bundle's `openclaw/seat.py` launcher and follow the OpenClaw section of the plugin README. It loads standing seat instructions, selects the installed lobster wizard, and connects move and chat events to the seat conversation.
