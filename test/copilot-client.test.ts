@@ -44,6 +44,48 @@ describe("the copilot-only server", () => {
     expect(acting).toBe(true);
   });
 
+  it("refuses an absent or different seat before returning cards or committing its memory", async () => {
+    const recorded = { ...inGame, log: ["Land: Johnny played Mountain (5)"], logStart: 0, logCount: 1 };
+    const { c, view } = await client([
+      { ...recorded, seat: "Another player" },
+      { stage: "draft", pack: [{ name: "Private" }] },
+      { stage: "table", seat: "Other", table: { moves: ["Private"] } },
+      { stage: "deck", seat: "Other", pool: { Private: 1 } },
+      recorded,
+    ]);
+    for (let i = 0; i < 4; i++) {
+      const reply = await c.callTool({ name: "forge_copilot_view", arguments: {} });
+      expect(reply.isError).toBe(true);
+      expect(JSON.stringify(reply)).toContain("did not confirm the watched seat");
+      expect(JSON.stringify(reply)).not.toMatch(/Private|Another player|cardText/);
+    }
+    const good = await view();
+    expect(good.cardText).toBeDefined();
+    expect(good.since).toMatchObject({ log: recorded.log });
+  });
+
+  it("resets rules and log memory on a seat or port change with the same token", async () => {
+    const session = { ...access };
+    const recorded = { ...inGame, log: ["Land: Johnny played Mountain (5)"], logStart: 0, logCount: 1 };
+    const next = { ...recorded, seat: "Ola" };
+    const { view } = await client([recorded, recorded, next, next], () => session);
+    const first = await view();
+    expect((await view()).cardText).toBeUndefined();
+    session.seat = "Ola";
+    expect((await view()).cardText).toEqual(first.cardText);
+    session.url = "http://127.0.0.1:41235/copilot";
+    expect((await view()).since).toEqual(first.since);
+  });
+
+  it("discards a read when the session file changes in flight", async () => {
+    let reads = 0;
+    const { c } = await client([inGame], () => reads++ ? { ...access, token: "replacement" } : access);
+    const result = await c.callTool({ name: "forge_copilot_view", arguments: {} });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result)).toContain("session changed");
+    expect(JSON.stringify(result)).not.toContain("cardText");
+  });
+
   it("follows the seat from its draft to its deck to its game", async () => {
     const draft = { seat: "Johnny", watching: false, stage: "draft", pack: [{ name: "Shock" }], packSize: 1, picks: { Opt: 1 }, picksCount: 1 };
     const deck = { seat: "Johnny", watching: false, stage: "deck", pool: { Opt: 1, Shock: 1 }, poolCount: 2, ready: false, cards: {} };
