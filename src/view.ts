@@ -69,6 +69,13 @@ export class SeatMemory {
   /** What the seat would have been told had it read an event's view, by that view's prompt count. */
   private peeks = new Map<number, Told>();
 
+  /** A copilot read finished after the watched session changed. Forget any undelivered text. */
+  reset(): void {
+    this.told = fresh();
+    this.peeks.clear();
+    this.briefed.clear();
+  }
+
   /** The seat's deck was described to it: the game need not send these cards' text again. */
   brief(names: Iterable<string>): void {
     this.briefed = new Set(names);

@@ -89,6 +89,12 @@ export class CopilotChat {
     private readonly rules?: string,
   ) {}
 
+  private clearSession(): void {
+    this.history = [];
+    this.access = undefined;
+    this.seat = undefined;
+  }
+
   /** What to print for one line the player typed, or undefined for an empty line. */
   async answer(line: string): Promise<string | undefined> {
     let question = line.trim();
@@ -97,6 +103,7 @@ export class CopilotChat {
     try {
       view = await this.view();
     } catch (e) {
+      this.clearSession();
       return `The view could not be read, so nothing was asked: ${(e as Error).message}`;
     }
     const origin = origins.get(view);
@@ -110,7 +117,7 @@ export class CopilotChat {
     if (typeof stage !== "string") return `${describe(view)} Nothing was asked.`;
     if (question === "/pick") {
       if (stage === "deck") return "There is no pick to make while building a deck. Try /build. Nothing was asked.";
-      if (stage === "draft" && view.action === "wait") return "Wait for the next pack. Nothing was asked.";
+      if (stage === "draft" && (view.action === "wait" || (Array.isArray(view.pack) && !view.pack.length))) return "Wait for the next pack. Nothing was asked.";
       if (stage === "draft" && view.action === "burn") {
         question = "Which card should I burn and why? It leaves the draft and does not enter my pool.";
       } else {
@@ -143,8 +150,12 @@ export class CopilotChat {
     if (origin) {
       const changed = "The copilot session changed. Ask again for the current seat.";
       try {
-        if (!sameAccess(origin.access, origin.session()) || !sameAccess(origin.access, this.access)) return changed;
+        if (!sameAccess(origin.access, origin.session()) || !sameAccess(origin.access, this.access)) {
+          this.clearSession();
+          return changed;
+        }
       } catch {
+        this.clearSession();
         return changed;
       }
     }

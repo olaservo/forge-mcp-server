@@ -172,6 +172,12 @@ export async function watchSeat(access: CopilotAccess, memory: SeatMemory, opts:
   // The caller has read this revision, so the view is not built or sent again.
   if (opts.since !== undefined && body.revision === opts.since) return { seat: access.seat, stage: "match", revision: body.revision, unchanged: true };
   const view = await memory.view(logOf(body), asGame(body), { commit: true, board: true });
+  try {
+    verify();
+  } catch (error) {
+    memory.reset();
+    throw error;
+  }
   const out: Json = { seat: access.seat, watching: true, stage: "match", revision: body.revision, ...view };
   if (body.waiting === true) out.waiting = true;
   for (const key of ["dialog", "lastAnswer", "lastReveal"]) if (body[key] !== null && body[key] !== undefined) out[key] = body[key];

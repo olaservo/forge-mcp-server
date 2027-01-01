@@ -58,9 +58,27 @@ describe("CopilotChat", () => {
     await chat.answer("/pick");
     view = { ...draft, format: "Pancake", action: "wait", pack: [] };
     expect(await chat.answer("/pick")).toContain("Wait for the next pack");
+    view = { ...draft, pack: [] };
+    expect(await chat.answer("/pick")).toContain("Wait for the next pack");
     view = { stage: "deck", ready: false };
     expect(await chat.answer("/build")).toContain("cannot see a pool");
     expect(sent).toHaveLength(2);
+  });
+
+  it("forgets history even if the same seat returns immediately after a late reply", async () => {
+    const session = { url: "http://127.0.0.1:41234/copilot", token: "one", seat: "Ola" };
+    const read = questionView(() => session, async () => Response.json(draft));
+    const sizes: number[] = [];
+    const chat = new CopilotChat(read, async (_, messages) => {
+      sizes.push(messages.length);
+      if (sizes.length === 2) session.seat = "Other";
+      return "reply";
+    });
+    await chat.answer("first");
+    expect(await chat.answer("second")).toContain("session changed");
+    session.seat = "Ola";
+    await chat.answer("third");
+    expect(sizes).toEqual([1, 3, 1]);
   });
 
   it("answers /view from the view alone", async () => {

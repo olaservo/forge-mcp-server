@@ -86,6 +86,15 @@ describe("the copilot-only server", () => {
     expect(JSON.stringify(result)).not.toContain("cardText");
   });
 
+  it("checks again after shaping the match and drops the undelivered cache", async () => {
+    let reads = 0;
+    const { c, view } = await client([inGame], () => ++reads === 4 ? { ...access, seat: "Other" } : access);
+    const result = await c.callTool({ name: "forge_copilot_view", arguments: {} });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result)).not.toContain("cardText");
+    expect((await view()).cardText).toBeDefined();
+  });
+
   it("follows the seat from its draft to its deck to its game", async () => {
     const draft = { seat: "Johnny", watching: false, stage: "draft", pack: [{ name: "Shock" }], packSize: 1, picks: { Opt: 1 }, picksCount: 1 };
     const deck = { seat: "Johnny", watching: false, stage: "deck", pool: { Opt: 1, Shock: 1 }, poolCount: 2, ready: false, cards: {} };
