@@ -40,7 +40,8 @@ export async function eventView(bridge: Bridge, memory: SeatMemory, status: Seat
   if (data.kind !== "priority" && data.kind !== "decision") return undefined;
   const game = await bridge.get<Record<string, unknown>>("/game");
   // The prompt has changed since this status. The next status reports the new one.
-  if (game.promptCount !== status.game?.promptCount) return undefined;
+  if (game.promptCount !== status.game?.promptCount ||
+      (game.pendingDecision as { id?: number } | null)?.id !== status.game?.pendingDecision?.id) return undefined;
   return memory.view(bridge, game, { commit: false, board: Number(game.turn ?? 0) > 0 });
 }
 

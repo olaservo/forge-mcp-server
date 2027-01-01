@@ -78,7 +78,7 @@ async function poll(cursor = null) {
 const events = async () => (await poll()).events.map((event) => {
   if (event.boardUnchanged) unchangedBoards++;
   if (!event.samePrompt) return event;
-  if (lastView?.promptCount !== event.promptCount) throw new Error("Missing tool result for a compact event");
+  if (lastView?.promptCount !== event.promptCount || lastView?.pendingDecision) return event;
   repeated++;
   // The tool already reported the log, messages and flags for this prompt.
   const { since, stale, refused, ...ask } = lastView;

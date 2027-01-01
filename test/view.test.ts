@@ -94,6 +94,18 @@ describe("compact game events", () => {
     expect(different.samePrompt).toBeUndefined();
   });
 
+  it("sends a fresh board after a state read and keeps decision identity", async () => {
+    const memory = new SeatMemory(true);
+    const bridge = bridgeWith();
+    await memory.view(bridge, game(), { commit: true, board: true });
+    const decision = game({ pendingDecision: { id: 9, kind: "choices", prompt: "Choose" } });
+    const ask = await memory.view(bridge, decision, event);
+    expect(ask.samePrompt).toBeUndefined();
+    expect(ask.pendingDecision).toMatchObject({ id: 9 });
+    await memory.state(bridge, game(), false);
+    expect((await memory.view(bridge, game(), event)).board).toBeDefined();
+  });
+
   it("restores a changed board and resets for turns and games, even with a reused prompt count", async () => {
     const memory = new SeatMemory(true);
     const bridge = bridgeWith();

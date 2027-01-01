@@ -69,6 +69,13 @@ export class SeatMemory {
   constructor(private readonly compactEvents = process.env.FORGE_COMPACT_EVENTS === "1") {}
 
   private told = fresh();
+  private lastToolCount?: number;
+
+  forgetBoard(): void {
+    if (!this.compactEvents) return;
+    this.told = { ...this.told, boardKey: undefined, toolSnapshot: undefined };
+    this.peeks.clear();
+  }
   /** Deck cards whose text the seat got when it set the deck. */
   private briefed = new Set<string>();
   /** What the seat would have been told had it read an event's view, by that view's prompt count. */
@@ -89,6 +96,7 @@ export class SeatMemory {
   private commit(told: Told, game: Json): void {
     this.told = told;
     const count = game.promptCount;
+    this.lastToolCount = typeof count === "number" ? count : undefined;
     if (typeof count === "number") for (const peeked of [...this.peeks.keys()]) if (peeked <= count) this.peeks.delete(peeked);
   }
 
@@ -178,8 +186,9 @@ export class SeatMemory {
    * A tool result adds it by itself the first time it returns the seat's main phase in a turn. `stale` and
    * `unchanged` are what the bridge said of the action, which the game read after it does not hold.
    */
-  async view(bridge: Bridge, game: Json, opts: { commit: boolean; board?: boolean; stale?: boolean; unchanged?: boolean }): Promise<Json> {
+  async view(bridge: Bridge, game: Json, opts: { commit: boolean; board?: boolean; stale?: boolean; unchanged?: boolean; refresh?: boolean }): Promise<Json> {
     const told = this.start(game);
+    const baseline = this.told;
     const players = list(game.players);
     const me = players.find((p) => p.isMe === true);
     const over = game.gameOver === true || game.finished === true;
@@ -252,9 +261,9 @@ export class SeatMemory {
         battlefield: list(p.battlefield),
       }));
       const key = this.compactEvents ? JSON.stringify([turn, board]) : undefined;
-      if (!opts.commit && key !== undefined && key === told.boardKey) {
+      if (!opts.commit && !opts.refresh && key !== undefined && key === told.boardKey) {
         view.boardUnchanged = true;
-        if (typeof game.promptCount === "number" && told.toolSnapshot === JSON.stringify(game)) {
+        if (game.pendingDecision == null && typeof game.promptCount === "number" && told.toolSnapshot === JSON.stringify(game)) {
           // Keep the wake and the ask. A client missing the matching tool result can read the state.
           return { promptCount: game.promptCount, samePrompt: true, boardUnchanged: true };
         }
@@ -282,7 +291,14 @@ export class SeatMemory {
     }
     if (opts.commit) {
       this.commit(told, game);
+    } else if (this.compactEvents && !opts.refresh && baseline !== this.told) {
+      // A tool delivered a new baseline during the asynchronous log read. Send a full board.
+      return this.view(bridge, game, { ...opts, refresh: true });
     } else if (typeof game.promptCount === "number") {
+      if (this.compactEvents && (game.promptCount === this.lastToolCount || game.pendingDecision != null)) {
+        this.forgetBoard();
+        return view;
+      }
       this.peeks.set(game.promptCount, told);
       for (const count of [...this.peeks.keys()].slice(0, -PEEKS)) this.peeks.delete(count);
     }
@@ -308,7 +324,11 @@ export class SeatMemory {
     if (since) compact.since = since;
     delete compact.messages;
     told.incorrect = Number(game.incorrectActions ?? 0);
-    if (this.compactEvents) told.toolSnapshot = undefined;
+    if (this.compactEvents) {
+      told.toolSnapshot = undefined;
+      told.boardKey = undefined;
+      this.peeks.clear();
+    }
     this.commit(told, game);
     return compact;
   }
