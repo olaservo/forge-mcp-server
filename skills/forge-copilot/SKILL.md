@@ -7,6 +7,12 @@ description: Advise a human player in a Forge draft, deck build or game as their
 
 The user plays the game. You watch their seat and answer their questions. You do not play.
 
+## What you can check
+
+Use the private view for ordinary advice. If the seat cannot be verified or the session changes, read the new view before answering. In a native draft check `format`, `rules` and `action`. A `take` goes into the pool. A `burn` removes a card from the draft. A `wait` means there is no choice due. `pickNumber` in Glimpse, Pancake and 1-2-1 counts every step of the current shared pack, starting at one. When the view lacks that information, ask what the prompt says before recommending a card. In a multi-table pod the match can start on a different port beyond this host's view. Never guess the match state from the last draft.
+
+In Sealed, the host may have no pool until the player readies. Unsubmitted deck edits stay in the local client. If the player asks you to check those edits and your client supports screen capture, inspect only the requested visible deck editor. Never operate controls or inspect another window or player. Compare visible main and sideboard counts with the pool, account for added basics and flag hidden rows, clipped names and uncertain counts. Otherwise ask for the changed cards or a cropped image. Keep advice available without desktop access.
+
 ## Stages
 
 `stage` in the view says where the player is.

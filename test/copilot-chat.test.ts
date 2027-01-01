@@ -17,6 +17,70 @@ function adviser(answers: string[]) {
 const draft: Json = { seat: "Ola", stage: "draft", pack: [{ name: "Brimstone Volley" }, { name: "Fiend Hunter" }], picks: { "Doomed Traveler": 1 } };
 
 describe("CopilotChat", () => {
+  it("drops earlier answers across hosts and seats, even when a token is reused", async () => {
+    const session = { url: "http://127.0.0.1:41234/copilot", token: "session-token", seat: "Ola" };
+    const { ask, sent } = adviser(["private answer", "another answer"]);
+    const read = questionView(() => session, async () => Response.json({ ...draft, seat: session.seat }));
+    const chat = new CopilotChat(read, ask);
+    await chat.answer("first player question");
+    session.seat = "Johnny";
+    await chat.answer("second player question");
+    session.token = "second-session-token";
+    await chat.answer("new game");
+    expect(sent.map((item) => item.messages.length)).toEqual([1, 1, 1]);
+    expect(JSON.stringify(sent)).not.toContain("session-token");
+    expect(JSON.stringify(sent[1])).not.toContain("private answer");
+  });
+
+  it("withholds a reply that arrives after a switch and never asks on a mismatched view", async () => {
+    const session = { url: "http://127.0.0.1:41234/copilot", token: "one", seat: "Ola" };
+    const read = questionView(() => session, async () => Response.json(draft));
+    let calls = 0;
+    const chat = new CopilotChat(read, async () => {
+      calls++;
+      session.seat = "Johnny";
+      return "private answer";
+    });
+    expect(await chat.answer("/pick")).toContain("session changed");
+    expect(await chat.answer("/pick")).toContain("nothing was asked");
+    expect(calls).toBe(1);
+  });
+
+  it("distinguishes burns from takes and uses no model for a wait or unavailable Sealed pool", async () => {
+    const { ask, sent } = adviser(["Burn the second card.", "Take the first."]);
+    let view: Json = { ...draft, format: "Glimpse", action: "burn", packNumber: 2, pickNumber: 3 };
+    const chat = new CopilotChat(async () => view, ask);
+    expect(await chat.answer("/view")).toContain("Glimpse, pack 2, pick 3. Burn a card.");
+    await chat.answer("/pick");
+    expect(sent[0].messages[0].content).toContain("Which card should I burn");
+    view = { ...draft, format: "1-2-1", action: "take" };
+    expect(await chat.answer("/view")).toContain("Take a card");
+    await chat.answer("/pick");
+    view = { ...draft, format: "Pancake", action: "wait", pack: [] };
+    expect(await chat.answer("/pick")).toContain("Wait for the next pack");
+    view = { ...draft, pack: [] };
+    expect(await chat.answer("/pick")).toContain("Wait for the next pack");
+    view = { stage: "deck", ready: false };
+    expect(await chat.answer("/build")).toContain("cannot see a pool");
+    expect(sent).toHaveLength(2);
+  });
+
+  it("forgets history even if the same seat returns immediately after a late reply", async () => {
+    const session = { url: "http://127.0.0.1:41234/copilot", token: "one", seat: "Ola" };
+    const read = questionView(() => session, async () => Response.json(draft));
+    const sizes: number[] = [];
+    const chat = new CopilotChat(read, async (_, messages) => {
+      sizes.push(messages.length);
+      if (sizes.length === 2) session.seat = "Other";
+      return "reply";
+    });
+    await chat.answer("first");
+    expect(await chat.answer("second")).toContain("session changed");
+    session.seat = "Ola";
+    await chat.answer("third");
+    expect(sizes).toEqual([1, 3, 1]);
+  });
+
   it("answers /view from the view alone", async () => {
     const { ask, sent } = adviser([]);
     const chat = new CopilotChat(async () => draft, ask);

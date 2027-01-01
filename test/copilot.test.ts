@@ -215,6 +215,19 @@ describe("a copilot session holds no seat in the game it watches", () => {
     expect(await copilotView(host, fakeBridge({}).bridge, { fetch: port.fetch })).toMatchObject({ watching: true });
   });
 
+  it("does not poll a superseded session or accept a mismatched intermediate reply", async () => {
+    const { host } = copilotHost();
+    await host.start(settings);
+    const port = copilotPort(host, [recorded, { ...recorded, seat: "Other" }]);
+    const opts = { since: Number(recorded.revision), timeout: 30, fetch: port.fetch, sleep: async () => undefined };
+    await expect(copilotView(host, unseated, opts)).rejects.toThrow("did not confirm the watched seat");
+    const again = copilotPort(host, [recorded]);
+    await expect(copilotView(host, unseated, { ...opts, fetch: again.fetch, sleep: async () => {
+      host.copilot()!.seat = "Other";
+    } })).rejects.toThrow("session changed");
+    expect(again.calls).toHaveLength(1);
+  });
+
   it("a seat taken while forge_copilot_view waits gets no view", async () => {
     const { host } = copilotHost();
     await host.start(settings);
